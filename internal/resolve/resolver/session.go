@@ -212,7 +212,9 @@ type ResolveSession struct {
 	supertypesCache *ts.CorrespondingSupertypesCache
 	typeContext     atomic.Pointer[ts.Context]
 	classMemo       idMemo[sema.ClassId, sema.ClassSymbol]
-	packageMemo     idMemo[sema.FqName, uint32]
+	// aliases mirror classMemo for ExpandTypeAlias (aliasbits.go).
+	aliases     aliasBits
+	packageMemo idMemo[sema.FqName, uint32]
 	// callableMemo are the top-level callables by (package, name): the session's sources, Java
 	// sources, source dependencies, libraries and built-ins (cleared with classMemo).
 	callableMemo memo[packageAndName, []sema.CallableSymbol]
@@ -446,6 +448,7 @@ func (r *Resolver) generatedNestedClass(session sema.SessionId, id sema.ClassId)
 func (r *Resolver) ClearClassMemos() {
 	for _, s := range r.Sessions {
 		s.classMemo.clear()
+		s.aliases.clear()
 		s.callableMemo.clear()
 	}
 }
@@ -969,22 +972,25 @@ func (e SessionEnv) ExpandTypeAlias(t sema.TypeId) (sema.TypeId, bool) {
 	if t.Kind() != sema.KClass {
 		return 0, false
 	}
-	if _, sampled := aliasLookupTime.Start(); sampled {
-		// The lookup a "not an alias" bit could skip: a memoized one (the first lookup of a
-		// class builds it, which the bit would not save).
-		_, ok := e.R.TypeAlias(e.S, t.ClassId())
-		start := perfcount.Now()
-		e.R.TypeAlias(e.S, t.ClassId())
-		end := perfcount.Now()
-		if ok {
-			aliasHits.Add(64)
-		} else {
-			aliasLookupTime.StopAt(start, end)
-		}
-		aliasLookups.Add(64)
+	id := t.Data().Class
+	s := e.R.Session(e.S)
+	state := s.aliases.get(id)
+	if perfcount.On {
+		countAliasLookup(state)
 	}
-	if _, ok := e.R.TypeAlias(e.S, t.ClassId()); !ok {
+	switch state {
+	case aliasNot:
 		return 0, false
+	case aliasUnknown:
+		// The lookup is memoized (classMemo): its answer stands until ClearClassMemos.
+		state = aliasNot
+		if _, ok := e.R.TypeAlias(e.S, id); ok {
+			state = aliasIs
+		}
+		s.aliases.set(id, state)
+		if state == aliasNot {
+			return 0, false
+		}
 	}
 	return e.R.FullyExpandedType(e.S, t, e.R.AliasExpansion), true
 }
