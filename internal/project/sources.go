@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -112,9 +113,9 @@ func listRoot(r SourceRoot, out *[]string) error {
 	return walk(r.Dir, nil)
 }
 
-// listSources replaces the sources of the compilations and detekt tasks that have source roots
-// by the files listed now (ListSources).
-func (m *GradleModel) listSources() error {
+// listCompilationSources replaces the sources of the compilations that have source roots by the
+// files listed now (ListSources).
+func (m *GradleModel) listCompilationSources() error {
 	for i := range m.Compilations {
 		c := &m.Compilations[i]
 		s, err := ListSources(c.Sources, c.SourceRoots)
@@ -123,11 +124,17 @@ func (m *GradleModel) listSources() error {
 		}
 		c.Sources = s
 	}
+	return nil
+}
+
+// ListDetektSources replaces the sources of the detekt tasks that have source roots by the files
+// listed now (ListSources). Call it only when linting: a type check never reads them.
+func (m *GradleModel) ListDetektSources() error {
 	for i := range m.Detekt {
 		t := &m.Detekt[i]
 		s, err := ListSources(t.Sources, t.SourceRoots)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s:%s: listing the source roots: %w", strings.TrimRight(t.Project, ":"), t.Task, err)
 		}
 		t.Sources = s
 	}

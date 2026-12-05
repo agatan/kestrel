@@ -62,6 +62,13 @@ func TestSourceRootsAreListedAtLoadTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The detekt tasks keep their exported list until the lint asks for a listing.
+	if got := m.Detekt[0].Sources; !slices.Equal(got, []string{abs("a/src/main/kotlin/p/A.kt"), abs("a/src/main/kotlin/p/B.kt")}) {
+		t.Errorf("detekt sources listed by LoadModel: %v", got)
+	}
+	if err := m.ListDetektSources(); err != nil {
+		t.Fatal(err)
+	}
 	p, err := FromModel(m)
 	if err != nil {
 		t.Fatal(err)

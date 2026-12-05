@@ -116,6 +116,11 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pktrs.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
 		groupsOK = false
 	default:
+		if err := model.ListDetektSources(); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			groupsOK = false
+			break
+		}
 		selection, err := detektTaskSelection(model.RootDir, o.DetektTasks)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)

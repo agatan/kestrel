@@ -141,8 +141,9 @@ type Compilation struct {
 	SourceRoots []SourceRoot `json:"sourceRoots"`
 }
 
-// LoadModel reads and decodes a model file, and lists the sources of the source roots it
-// records (files added or removed since the export).
+// LoadModel reads and decodes a model file, and lists the sources of the compilations' source
+// roots (files added or removed since the export). The detekt tasks' roots are listed by
+// ListDetektSources, only when the lint runs.
 func LoadModel(path string) (*GradleModel, error) {
 	text, err := os.ReadFile(path)
 	if err != nil {
@@ -152,7 +153,7 @@ func LoadModel(path string) (*GradleModel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := m.listSources(); err != nil {
+	if err := m.listCompilationSources(); err != nil {
 		return nil, fmt.Errorf("%s: listing the source roots: %w", path, err)
 	}
 	return m, nil
