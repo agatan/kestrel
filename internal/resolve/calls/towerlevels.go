@@ -563,19 +563,33 @@ func shouldSkipCandidateWithInconsistentExtensionReceiver(t *towerContext, scope
 	if r == 0 || r.Kind() != sema.KClass {
 		return false
 	}
-	star := make([]sema.Projection, len(r.TypeArguments()))
-	for i := range star {
-		star[i] = sema.Projection{Kind: sema.ProjStar}
-	}
-	starProjected := sema.ClassType(r.ClassId(), star, true)
 	e := given.typeOf(t.h)
 	if e.Kind() != sema.KClass {
 		return false
 	}
+	// Wave 2 W3b: decided by the class hierarchy where it can (StarProjectedSubtypeByHierarchy:
+	// never for a type alias R, whose star projection keeps the arguments the alias fixes).
+	x := t.h.Session().Ctx
+	if subtype, decided := ts.StarProjectedSubtypeByHierarchy(x, e, r); decided {
+		if VerifyHierarchy && subtype != x.IsSubtypeOfTypes(e, starProjectedNullable(r), false) {
+			panic(fmt.Sprintf("calls: %v <: %v? by the class hierarchy: %v", sema.RenderType(e), sema.RenderType(r), subtype))
+		}
+		return !subtype
+	}
+	starProjected := starProjectedNullable(r)
 	if start, ok := skipCheckTime.Start(); ok {
 		defer skipCheckTime.Stop(start)
 	}
 	return !t.h.Session().Ctx.IsSubtypeOfTypes(e, starProjected, false)
+}
+
+// starProjectedNullable is R<*, ..., *>? for the class type r.
+func starProjectedNullable(r sema.TypeId) sema.TypeId {
+	star := make([]sema.Projection, len(r.TypeArguments()))
+	for i := range star {
+		star[i] = sema.Projection{Kind: sema.ProjStar}
+	}
+	return sema.ClassType(r.ClassId(), star, true)
 }
 
 type dispatchReceiverToUse uint8

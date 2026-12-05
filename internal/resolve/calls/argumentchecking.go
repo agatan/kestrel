@@ -1155,21 +1155,53 @@ func (r *fastRejects) supertypeClasses(x ts.Context, t sema.TypeId) ([]sema.Clas
 		argument = x.FullyExpandedType(x.LowerBoundIfFlexible(argument))
 	}
 	if argument.Kind() == sema.KClass && !x.IsSomeFunctionType(argument) && argument.ClassId() != sema.StandardClassIDs().Nothing {
-		e.ok = true
-		x.AnySuperTypeConstructor(argument, func(s sema.TypeId) bool {
-			s = x.FullyExpandedType(s)
-			if s.Kind() != sema.KClass || x.IsSomeFunctionType(s) {
-				e.ok = false
-				return true
+		// The superclasses of the argument's class, from the class hierarchy cache (Wave 2
+		// W3b: the walk below once per resolution).
+		e.classes, e.ok = ts.Superclasses(x, argument.ClassId())
+		if VerifyHierarchy {
+			classes, ok := walkedSuperclasses(x, argument)
+			// Undecided by the index (a supertype without class info) only leaves the
+			// candidate to CheckArguments; a decided answer must be the walk's.
+			if e.ok && (!ok || !sameClassSet(classes, e.classes)) {
+				panic(fmt.Sprintf("calls: superclasses of %v: walked %v %v, indexed %v %v", sema.RenderType(argument), classes, ok, e.classes, e.ok))
 			}
-			if !slices.Contains(e.classes, s.ClassId()) {
-				e.classes = append(e.classes, s.ClassId())
-			}
-			return false
-		})
+		}
 	}
 	r.supers = append(r.supers, e)
 	return e.classes, e.ok
+}
+
+// walkedSuperclasses are the classes of the supertypes of argument by a supertype walk (what
+// ts.Superclasses must equal; KTRS_VERIFY_HIERARCHY).
+func walkedSuperclasses(x ts.Context, argument sema.TypeId) ([]sema.ClassId, bool) {
+	var classes []sema.ClassId
+	ok := true
+	x.AnySuperTypeConstructor(argument, func(s sema.TypeId) bool {
+		s = x.FullyExpandedType(s)
+		if s.Kind() != sema.KClass || x.IsSomeFunctionType(s) {
+			ok = false
+			return true
+		}
+		if !slices.Contains(classes, s.ClassId()) {
+			classes = append(classes, s.ClassId())
+		}
+		return false
+	})
+	return classes, ok
+}
+
+func sameClassSet(a, b []sema.ClassId) bool {
+	for _, c := range a {
+		if !slices.Contains(b, c) {
+			return false
+		}
+	}
+	for _, c := range b {
+		if !slices.Contains(a, c) {
+			return false
+		}
+	}
+	return true
 }
 
 type rejectedCandidate struct {

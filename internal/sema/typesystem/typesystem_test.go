@@ -445,3 +445,52 @@ func TestSubstitutionOfSelfReferentialCapturedType(t *testing.T) {
 	sup := d.Constructor.Supertypes()
 	check(t, len(sup) == 2 && sup[0] == gen("test/Inv", inv(capT)) && sup[1] == list(str), "self-referential supertype kept, others substituted")
 }
+
+// The class hierarchy decides e <: R<*>? only where the subtype checker would agree, and never
+// for a type alias R: Alias<T> = Pair<String, T> star-projects to Pair<String, *>, which
+// Pair<Int, Int> is not a subtype of, while it is of Pair<*, *>.
+func TestStarProjectedSubtypeByHierarchy(t *testing.T) {
+	f := fixture()
+	env := f.ctx.Env.(*MapEnv)
+	a, b := tp("A", Out), tp("B", Out)
+	env.AddClass(id("kotlin/Pair"), classInfo(KindClass, Final), []TypeParamId{a, b}, []TypeId{ty("kotlin/Any")})
+	pt := tp("T", Invariant)
+	env.AddAlias(id("test/Alias"), gen("kotlin/Pair", inv(ty("kotlin/String")), inv(TypeParameterType(pt, false))))
+	pairIntInt := gen("kotlin/Pair", inv(ty("kotlin/Int")), inv(ty("kotlin/Int")))
+	starOf := func(r TypeId) TypeId {
+		return ClassType(r.ClassId(), []Projection{{Kind: ProjStar}, {Kind: ProjStar}}, true)
+	}
+	alias := ClassType(id("test/Alias"), []Projection{inv(ty("kotlin/Int"))}, false)
+	if _, decided := StarProjectedSubtypeByHierarchy(f.ctx, pairIntInt, alias); decided {
+		t.Error("decided for a type alias receiver")
+	}
+	if f.sub(pairIntInt, ClassType(id("test/Alias"), []Projection{{Kind: ProjStar}}, true)) {
+		t.Error("Pair<Int, Int> <: Alias<*>? (Pair<String, *>?)")
+	}
+	pair := gen("kotlin/Pair", inv(ty("kotlin/String")), inv(ty("kotlin/String")))
+	for _, c := range []struct {
+		e, r TypeId
+		want bool
+	}{
+		{pairIntInt, pair, true},
+		{ty("kotlin/Int"), ty("kotlin/Number"), true},
+		{ty("kotlin/String"), ty("kotlin/Number"), false},
+		{ty("kotlin/Nothing"), pair, true},
+		{ty("kotlin/String"), ty("kotlin/Any"), true},
+		{gen("kotlin/collections/List", inv(ty("kotlin/Int"))), gen("kotlin/collections/Collection", inv(ty("kotlin/String"))), true},
+		{alias, pair, true}, // e may be an alias: it is expanded
+	} {
+		got, decided := StarProjectedSubtypeByHierarchy(f.ctx, c.e, c.r)
+		r := c.r
+		if len(r.TypeArguments()) == 1 {
+			r = ClassType(r.ClassId(), []Projection{{Kind: ProjStar}}, true)
+		} else if len(r.TypeArguments()) == 2 {
+			r = starOf(r)
+		} else {
+			r = ClassType(r.ClassId(), nil, true)
+		}
+		if !decided || got != c.want || got != f.sub(c.e, r) {
+			t.Errorf("%v <: %v?: hierarchy %v (decided %v), want %v, checker %v", c.e, r, got, decided, c.want, f.sub(c.e, r))
+		}
+	}
+}

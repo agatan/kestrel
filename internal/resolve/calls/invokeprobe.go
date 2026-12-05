@@ -111,3 +111,7 @@ func checkPredictedEmpty(t *towerTask, name sema.Name) {
 		panic(fmt.Sprintf("calls: the invoke receiver task of %v was predicted empty but found %d candidates", name, len(c.candidates)))
 	}
 }
+
+// VerifyHierarchy (KTRS_VERIFY_HIERARCHY=1; tests set it) checks the answers taken from the
+// class hierarchy cache against the walks they replace (Wave 2 W3b).
+var VerifyHierarchy = os.Getenv("KTRS_VERIFY_HIERARCHY") != ""

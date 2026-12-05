@@ -9,7 +9,9 @@ package typesystem
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/agatan/ktrs/internal/perfcount"
 	. "github.com/agatan/ktrs/internal/sema"
@@ -17,8 +19,8 @@ import (
 
 type supertypesMap map[ClassId][]TypeId
 
-// correspondingTime: GetCorrespondingSupertypes (KTRS_PERF_COUNTERS; the
-// Wave 2 W3 gate, times inclusive of the supertype maps computed on the way).
+// correspondingTime: GetCorrespondingSupertypes (KTRS_PERF_COUNTERS; the Wave 2 W3 gate, times
+// inclusive of the supertype maps computed on the way).
 var correspondingTime perfcount.Sampled
 
 func init() {
@@ -28,31 +30,109 @@ func init() {
 	})
 }
 
-// CorrespondingSupertypesCache is FirCorrespondingSupertypesCache.
+// CorrespondingSupertypesCache is FirCorrespondingSupertypesCache: per class, its supertypes map,
+// in a lock-free table by class id (Wave 2 W3a: the session's workers read it all the time;
+// a shared RWMutex made them contend). An entry is published once computed (the first one
+// wins) and never changes.
 type CorrespondingSupertypesCache struct {
-	mu    sync.RWMutex
-	cache map[ClassId]supertypesMap // nil value: unresolved
+	dir atomic.Pointer[[]atomic.Pointer[[supertypesChunk]atomic.Pointer[supertypesEntry]]]
+	mu  sync.Mutex
+}
+
+const supertypesChunk = 1 << 10
+
+type supertypesEntry struct {
+	m supertypesMap // nil: a supertype is unresolved
+	// classes are the classes of the class and of all its supertypes (superclasses), with ok
+	// false when a supertype is not a class type or is a function type (made on first use).
+	classes atomic.Pointer[superclasses]
+}
+
+type superclasses struct {
+	classes []ClassId
+	ok      bool
 }
 
 func NewCorrespondingSupertypesCache() *CorrespondingSupertypesCache {
-	return &CorrespondingSupertypesCache{cache: map[ClassId]supertypesMap{}}
+	return &CorrespondingSupertypesCache{}
+}
+
+func (s *CorrespondingSupertypesCache) load(class ClassId) *supertypesEntry {
+	d := s.dir.Load()
+	if d == nil || int(uint32(class)/supertypesChunk) >= len(*d) {
+		return nil
+	}
+	c := (*d)[uint32(class)/supertypesChunk].Load()
+	if c == nil {
+		return nil
+	}
+	return c[uint32(class)%supertypesChunk].Load()
+}
+
+func (s *CorrespondingSupertypesCache) entry(c Context, class ClassId) *supertypesEntry {
+	if e := s.load(class); e != nil {
+		return e
+	}
+	// Computed without the lock (the computation may re-enter the checker).
+	computed := &supertypesEntry{m: computeSupertypesMap(c, class)}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ci := int(uint32(class) / supertypesChunk)
+	d := s.dir.Load()
+	if d == nil || ci >= len(*d) {
+		n := max(ci+1, 64)
+		if d != nil {
+			n = max(n, 2*len(*d))
+		}
+		grown := make([]atomic.Pointer[[supertypesChunk]atomic.Pointer[supertypesEntry]], n)
+		if d != nil {
+			for i := range *d {
+				grown[i].Store((*d)[i].Load())
+			}
+		}
+		d = &grown
+		s.dir.Store(d)
+	}
+	ch := (*d)[ci].Load()
+	if ch == nil {
+		ch = new([supertypesChunk]atomic.Pointer[supertypesEntry])
+		(*d)[ci].Store(ch)
+	}
+	slot := &ch[uint32(class)%supertypesChunk]
+	if e := slot.Load(); e != nil {
+		return e
+	}
+	slot.Store(computed)
+	return computed
 }
 
 func (s *CorrespondingSupertypesCache) getValue(c Context, class ClassId) supertypesMap {
-	s.mu.RLock()
-	v, ok := s.cache[class]
-	s.mu.RUnlock()
-	if ok {
-		return v
+	return s.entry(c, class).m
+}
+
+// Superclasses are the class and the classes of all its supertypes (ok false: a supertype is
+// unresolved, not a class type, or a function type), computed once per class.
+func Superclasses(c Context, class ClassId) ([]ClassId, bool) {
+	e := c.Env.CorrespondingSupertypesCache().entry(c, class)
+	if sc := e.classes.Load(); sc != nil {
+		return sc.classes, sc.ok
 	}
-	computed := computeSupertypesMap(c, class)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if v, ok := s.cache[class]; ok {
-		return v
+	sc := &superclasses{}
+	if e.m != nil {
+		sc.ok = true
+		sc.classes = append(sc.classes, class)
+		for super, types := range e.m {
+			for _, t := range types {
+				if x := c.FullyExpandedType(t); x.Kind() != KClass || c.IsSomeFunctionType(x) {
+					sc.ok = false
+				}
+			}
+			sc.classes = append(sc.classes, super)
+		}
+		slices.Sort(sc.classes)
 	}
-	s.cache[class] = computed
-	return computed
+	e.classes.CompareAndSwap(nil, sc)
+	return e.classes.Load().classes, e.classes.Load().ok
 }
 
 // GetCorrespondingSupertypes is getCorrespondingSupertypes(type, supertypeConstructor); false
@@ -74,7 +154,8 @@ func GetCorrespondingSupertypes(c Context, t TypeId, superConstructor TypeConstr
 	}
 	results := m[superConstructor.Class]
 	if len(d.Args()) == 0 {
-		return append([]TypeId(nil), results...), true
+		// Shared with the cache: callers only read it (a full slice: an append copies).
+		return results[:len(results):len(results)], true
 	}
 	policy := c.SubstitutionSupertypePolicy(captureForSubtyping(c, t))
 	out := make([]TypeId, len(results))
@@ -127,4 +208,41 @@ func computeSupertypesMap(c Context, subtypeClass ClassId) supertypesMap {
 	// Optimization: no mapping from MyClass to MyClass itself.
 	delete(result, subtypeClass)
 	return result
+}
+
+// HasSuperclass reports whether class super is class sub or the class of one of its supertypes
+// (resolved false: a supertype of sub is unresolved, the cache knows nothing then).
+func HasSuperclass(c Context, sub, super ClassId) (has, resolved bool) {
+	if sub == super {
+		return true, true
+	}
+	m := c.Env.CorrespondingSupertypesCache().getValue(c, sub)
+	if m == nil {
+		return false, false
+	}
+	_, has = m[super]
+	return has, true
+}
+
+// StarProjectedSubtypeByHierarchy decides e <: R<*, ..., *>? (r: the class type R) by the class
+// hierarchy, when it can (decided false otherwise, for the subtype checker to decide):
+//   - not when r is a type alias: the star projection of an alias keeps the arguments it fixes
+//     (Alias<T> = Pair<String, T> gives Pair<String, *>);
+//   - not when e does not expand to a class type, or a supertype of its class is unresolved.
+//
+// Otherwise e is a subtype iff its class is Nothing, R is Any, or R is e's class or the class of
+// one of its supertypes (a star projection accepts any argument).
+func StarProjectedSubtypeByHierarchy(c Context, e, r TypeId) (subtype, decided bool) {
+	if r.Kind() != KClass || c.FullyExpandedType(r) != r {
+		return false, false
+	}
+	ee := c.FullyExpandedType(e)
+	if ee.Kind() != KClass {
+		return false, false
+	}
+	ids := StandardClassIDs()
+	if ee.ClassId() == ids.Nothing || r.ClassId() == ids.Any {
+		return true, true
+	}
+	return HasSuperclass(c, ee.ClassId(), r.ClassId())
 }
