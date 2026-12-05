@@ -88,9 +88,10 @@ func parallel[T any](items []T, f func(T)) {
 // RunHeaderPhases runs the header phases for every file of every session.
 func RunHeaderPhases(r *Resolver) HeaderTimings { return RunHeaderPhasesDeferringImportChecks(r, nil) }
 
-// RunHeaderPhasesDeferringImportChecks is RunHeaderPhases without the import checks of the files
-// of the sessions deferred selects (nil: none): their caller runs CheckImports for each such
-// file itself, later, and owns its diagnostics (they never reach the sink).
+// RunHeaderPhasesDeferringImportChecks is RunHeaderPhases where the files of the sessions
+// deferred selects (nil: none) get only the import checks that read header-phase state
+// (CheckImportsPart with ImportsOfHeaderState): their caller runs the rest (ImportsOfFixedState)
+// for each such file itself, later, and owns those diagnostics (they never reach the sink).
 func RunHeaderPhasesDeferringImportChecks(r *Resolver, deferred func(sema.SessionId) bool) HeaderTimings {
 	// Largest files first (see largestFilesFirst). The phases' diagnostics render the symbols of
 	// other files when they are taken (DeferredSymRendering), so the order changes no text.
@@ -114,6 +115,8 @@ func RunHeaderPhasesDeferringImportChecks(r *Resolver, deferred func(sema.Sessio
 	parallel(files, func(f fileRef) {
 		if deferred == nil || !deferred(f.session) {
 			r.Sink.ReportAll(CheckImports(r, f.session, f.idx))
+		} else {
+			r.Sink.ReportAll(CheckImportsPart(r, f.session, f.idx, ImportsOfHeaderState))
 		}
 	})
 	t5 := time.Now()

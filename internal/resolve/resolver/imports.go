@@ -199,6 +199,59 @@ func segment(n uint32) Positioning { return Positioning{Kind: PositionImportSegm
 
 // CheckImports is FirImportsChecker + FirUnresolvedInMiddleOfImportChecker for one file.
 func CheckImports(r *Resolver, session sema.SessionId, fileIdx uint32) []Diagnostic {
+	return checkImports(r, session, fileIdx, importsAll)
+}
+
+// ImportCheckPart selects the imports CheckImportsPart checks.
+type ImportCheckPart uint8
+
+const (
+	importsAll ImportCheckPart = iota
+	// ImportsOfHeaderState are the imports whose checks read state that STATUS, IMPLICIT_TYPES
+	// or BODY changes (see importReadsHeaderState): they are checked in the header phases.
+	ImportsOfHeaderState
+	// ImportsOfFixedState are the others (and the conflicting imports check): they read only
+	// library and builtin declarations, whose state is fixed when built, and whether classes
+	// exist, so they give the same diagnostics at any time after the header phases.
+	ImportsOfFixedState
+)
+
+// CheckImportsPart is CheckImports over part of the file's imports: the diagnostics of the
+// two parts together are CheckImports'.
+func CheckImportsPart(r *Resolver, session sema.SessionId, fileIdx uint32, part ImportCheckPart) []Diagnostic {
+	if part == importsAll {
+		panic("resolver: CheckImportsPart of all imports")
+	}
+	return checkImports(r, session, fileIdx, part)
+}
+
+// importReadsHeaderState: the checks of imp may read the state of a declaration of the
+// project's sources (Kotlin or Java, of the session or its dependencies; plugin-generated
+// classes too), whose status, implicit types and signatures STATUS, IMPLICIT_TYPES and BODY
+// set: an INVISIBLE_REFERENCE renders the declaration and its visibility can be inherited.
+// Those checks must run in the header phases, where they always ran. Conservatively, so is
+// every import of a class's member or nested declaration (a library class's member scope can
+// reach a source supertype) and every star import.
+func importReadsHeaderState(r *Resolver, session sema.SessionId, imp *hir.Import, ri *ResolvedImport) bool {
+	if imp.IsAllUnder {
+		return true
+	}
+	if ri != nil {
+		if _, ok := ri.ResolvedParentClassId(); ok {
+			return true
+		}
+	}
+	fq := imp.FqName
+	name := fq.ShortName()
+	parent, _ := fq.Parent()
+	if name.IsSpecial() || name.String() == "" {
+		return false
+	}
+	return r.sourceClassLikeExists(session, sema.NewClassId(parent, sema.FqRoot.Child(name), false)) ||
+		r.sourceTopLevelCallablesExist(session, parent, name)
+}
+
+func checkImports(r *Resolver, session sema.SessionId, fileIdx uint32, part ImportCheckPart) []Diagnostic {
 	s := r.Session(session)
 	file := s.File(fileIdx)
 	fid := file.Id
@@ -215,6 +268,9 @@ func CheckImports(r *Resolver, session sema.SessionId, fileIdx uint32) []Diagnos
 		}
 		fq := imp.FqName
 		ri := bySource[imp.Source]
+		if part != importsAll && importReadsHeaderState(r, session, imp, ri) != (part == ImportsOfHeaderState) {
+			continue
+		}
 		if ri != nil {
 			if referenced, ok := ri.ResolvedParentClassId(); ok {
 				if _, ok := r.ClassLike(session, referenced); !ok {
@@ -265,6 +321,9 @@ func CheckImports(r *Resolver, session sema.SessionId, fileIdx uint32) []Diagnos
 		} else {
 			out = checkCanBeImported(r, session, fid, imp, fq, ri, out)
 		}
+	}
+	if part == ImportsOfHeaderState {
+		return out
 	}
 	return checkConflictingImports(r, session, fid, resolved.Imports, out)
 }

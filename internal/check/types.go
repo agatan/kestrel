@@ -127,9 +127,12 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		analyzed[i] = analyze[o]
 	}
 	t1 := time.Now()
-	// The import checks of the analyzed files run in the pipeline (W5a: no barrier before the
-	// STATUS phase): each file's run owns its diagnostics, merged into the file's header-phase
-	// diagnostics in the sink's order; they never reach the sink.
+	// The import checks of the analyzed files that read only fixed state (library and builtin
+	// declarations, class existence: resolver.ImportsOfFixedState) run in the pipeline (W5a:
+	// their library class builds no longer hold up STATUS); each file's run owns those
+	// diagnostics, merged into the file's header-phase diagnostics in the sink's order; they
+	// never reach the sink. The checks that read source declarations stay in the header phases,
+	// so their visibility and renderings are the header phases'.
 	var deferImports func(sema.SessionId) bool
 	if pipelinedImportChecks {
 		deferImports = func(s sema.SessionId) bool { return analyzed[s] }
@@ -174,7 +177,7 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		fileHeader := pipeline.HeaderOf(f)
 		if pipelinedImportChecks {
 			session, idx := r.FileLoc(f)
-			imports := resolver.CheckImports(r, session, idx)
+			imports := resolver.CheckImportsPart(r, session, idx, resolver.ImportsOfFixedState)
 			importDiags[f.Idx()] = imports
 			fileHeader = resolver.SortDiagnostics(r, append(slices.Clone(fileHeader), imports...))
 		}

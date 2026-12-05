@@ -476,6 +476,56 @@ func (r *Resolver) TopLevelCallables(dst []sema.CallableSymbol, session sema.Ses
 	return append(dst, found...)
 }
 
+// sourceClassLikeExists: id names a class-like of the project's sources visible from session
+// (Kotlin or Java, of the session or a dependency, or plugin-generated); local ids count.
+func (r *Resolver) sourceClassLikeExists(session sema.SessionId, id sema.ClassId) bool {
+	if id.IsLocal() {
+		return true
+	}
+	s := r.Session(session)
+	if _, ok := s.Sources.ClassLike(id); ok {
+		return true
+	}
+	if _, ok := r.generatedNestedClass(s.Id, id); ok {
+		return true
+	}
+	if p := s.Providers.JavaSources; p != nil {
+		if _, ok := p.ClassLike(id); ok {
+			return true
+		}
+	}
+	for _, d := range s.Dependencies {
+		dep := r.Session(d)
+		if _, ok := dep.Sources.ClassLike(id); ok {
+			return true
+		}
+		if p := dep.Providers.JavaSources; p != nil {
+			if _, ok := p.ClassLike(id); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sourceTopLevelCallablesExist: the project's sources visible from session declare a top-level
+// callable pkg.name.
+func (r *Resolver) sourceTopLevelCallablesExist(session sema.SessionId, pkg sema.FqName, name sema.Name) bool {
+	s := r.Session(session)
+	if len(s.Sources.TopLevelCallables(nil, pkg, name)) != 0 {
+		return true
+	}
+	if p := s.Providers.JavaSources; p != nil && len(p.TopLevelCallables(nil, pkg, name)) != 0 {
+		return true
+	}
+	for _, d := range s.Dependencies {
+		if len(r.Session(d).Sources.TopLevelCallables(nil, pkg, name)) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // HasPackage is hasPackage.
 func (r *Resolver) HasPackage(session sema.SessionId, pkg sema.FqName) bool {
 	s := r.Session(session)

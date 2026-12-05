@@ -5,94 +5,170 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/agatan/ktrs/internal/harness"
 )
 
-// The import checks of the analyzed files run in the body pipeline (Wave 2 W5a), each file's
-// diagnostics merged into its header-phase diagnostics: the report (type check and lint, cold
-// and cached) is the one of the import check barrier.
+// importPipelineProject writes two modules (:lib, :app on it) whose imports reach every kind of
+// target: source declarations of another file with an inferred return type, private and
+// protected (inherited by an override in an object), library classes and callables, missing
+// packages and classes. A detekt task lints them with a typed rule and an autocorrected one.
+func importPipelineProject(t *testing.T, dir string, jars []string) (appFile string) {
+	abs := func(name string) string { return filepath.Join(dir, name) }
+	files := map[string]string{
+		"lib/src/a.kt": `package p
+import q.Missing
+import kotlin.collections.nothere.X
+import kotlin.collections.List
+import p.B.Companion.make
+import p.hidden
+import p.O.f
+fun a(x: List<Int>): Int = x.size + make();
+`,
+		"lib/src/b.kt": `package p
+import kotlin.io.println
+import r.s.Gone
+import java.util.concurrent.ConcurrentHashMap
+import java.util.Locale.ROOT
+class B { companion object { fun make() = 1 } }
+private class Hidden
+private fun hidden() = listOf(ConcurrentHashMap<String, Int>())
+open class Base { protected open fun f() = 1 }
+object O : Base() { override fun f() = 2 }
+fun b() = println(B.make())
+fun three(x: Int, y: Int, z: Int) = x + y + z
+fun callsThree() = three(1, 2, 3)
+`,
+		"app/src/c.kt": `package o
+import p.Hidden
+import p.hidden
+import p.a
+import p.O.f
+import java.util.Locale.ROOT
+import kotlin.text.Regex
+fun c() = a(listOf(1))
+`,
+		"config/detekt.yml": "complexity:\n  NamedArguments:\n    active: true\n    allowedArguments: 1\nktlint:\n  active: true\n  NoSemicolons:\n    active: true\n    autoCorrect: true\n",
+	}
+	for rel, src := range files {
+		if err := os.MkdirAll(filepath.Dir(abs(rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs(rel), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	libOut := abs("lib/build/classes/kotlin/main")
+	compilation := func(name string, sources, libraries []string, out string) map[string]any {
+		return map[string]any{"project": ":" + name, "projectDir": abs(name), "task": "compileKotlin", "sources": sources,
+			"libraries": libraries, "friendPaths": []string{}, "destination": out, "outputs": []string{out}}
+	}
+	libSources := []string{abs("lib/src/a.kt"), abs("lib/src/b.kt")}
+	appSources := []string{abs("app/src/c.kt")}
+	detekt := func(name string, sources []string) map[string]any {
+		return map[string]any{"project": ":" + name, "task": "detektMain", "sources": sources, "config": []string{abs("config/detekt.yml")},
+			"buildUponDefaultConfig": false, "classpath": jars}
+	}
+	model := map[string]any{"rootDir": dir, "gradleVersion": "9",
+		"compilations": []any{
+			compilation("lib", libSources, jars, libOut),
+			compilation("app", appSources, append([]string{libOut}, jars...), abs("app/build/classes/kotlin/main")),
+		},
+		"detekt": []any{detekt("lib", libSources), detekt("app", appSources)},
+	}
+	b, err := json.Marshal(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(abs("build/ktrs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs("build/ktrs/model.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return abs("app/src/c.kt")
+}
+
+// The import checks that read only fixed state run in the body pipeline (Wave 2 W5a), the
+// ones that read source declarations in the header phases: the report is the import check
+// barrier's in every mode (type check only, typed lint, --fix, cached, partly cached, any
+// GOMAXPROCS), including the renderings of source declarations with inferred types and
+// visibilities STATUS changes.
 func TestPipelinedImportChecksMatchBarrier(t *testing.T) {
 	requireJdk(t)
 	jars := harness.KotlinLibraryJars()
 	if len(jars) == 0 {
 		skipEnv(t, "no kotlin-stdlib jar")
 	}
-	dir := t.TempDir()
-	sources := map[string]string{
-		"src/a.kt": `package p
-import q.Missing
-import kotlin.collections.nothere.X
-import kotlin.collections.List
-import p.B.Companion.make
-fun a(x: List<Int>): Int = x.size + make()
-`,
-		"src/b.kt": `package p
-import kotlin.io.println
-import r.s.Gone
-class B { companion object { fun make() = 1 } }
-private class Hidden
-fun b() = println(B.make())
-`,
-		"src/c.kt": `package o
-import p.Hidden
-import p.a
-fun c() = a(listOf(1))
-`,
+	type result struct {
+		code     int
+		out      string
+		appFixed string
 	}
-	var files []string
-	for rel, src := range sources {
-		file := filepath.Join(dir, rel)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+	// scenario runs the modes in order on a fresh project, with or without the pipeline.
+	scenario := func(pipelined bool, procs int) []result {
+		defer func(v bool) { pipelinedImportChecks = v }(pipelinedImportChecks)
+		pipelinedImportChecks = pipelined
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(procs))
+		dir := t.TempDir()
+		app := importPipelineProject(t, dir, jars)
+		run := func(o Options) result {
+			var out, errOut bytes.Buffer
+			o.Format, o.Version = FormatText, "test"
+			code := Run(dir, o, &out, &errOut)
+			if code == 2 || strings.Contains(errOut.String(), "panic") || strings.Contains(errOut.String(), "internal error") {
+				t.Fatalf("pipelined %v (exit %d): %s", pipelined, code, errOut.String())
+			}
+			fixed, err := os.ReadFile(app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result{code, strings.ReplaceAll(out.String(), dir, "<dir>"), string(fixed)}
+		}
+		var rs []result
+		rs = append(rs, run(Options{TypesOnly: true})) // cold
+		rs = append(rs, run(Options{TypesOnly: true})) // cached
+		rs = append(rs, run(Options{}))                // typed lint (the type check cached)
+		// Partly cached: :app changes, :lib is reused.
+		if err := os.WriteFile(app, []byte(strings.Replace(mustRead(t, app), "fun c() = a(listOf(1))", "fun c() = a(listOf(1, 2));", 1)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, file)
+		rs = append(rs, run(Options{}))
+		rs = append(rs, run(Options{Fix: true}))
+		rs = append(rs, run(Options{TypesOnly: true}))
+		return rs
 	}
-	model := map[string]any{"rootDir": dir, "gradleVersion": "9", "detekt": []any{}, "compilations": []any{map[string]any{
-		"project": ":m", "projectDir": dir, "task": "compileKotlin", "sources": files, "libraries": jars,
-		"friendPaths": []string{}, "destination": filepath.Join(dir, "out"), "outputs": []string{filepath.Join(dir, "out")},
-	}}}
-	b, err := json.Marshal(model)
+	barrier := scenario(false, runtime.GOMAXPROCS(0))
+	for _, want := range []string{"a.kt:2:8 Unresolved reference 'q'", "a.kt:3:27 Unresolved reference 'nothere'",
+		"b.kt:3:8 Unresolved reference 'r'", "c.kt:2:10 Cannot access", "c.kt:3:10 Cannot access 'fun hidden()"} {
+		if !strings.Contains(barrier[0].out, want) {
+			t.Errorf("no import diagnostic %q:\n%s", want, barrier[0].out)
+		}
+	}
+	if !strings.Contains(barrier[2].out, "NamedArguments") || !strings.Contains(barrier[2].out, "NoSemicolons") {
+		t.Errorf("the lint reports no typed or autocorrectable finding:\n%s", barrier[2].out)
+	}
+	if barrier[4].appFixed == barrier[3].appFixed {
+		t.Errorf("--fix changed nothing:\n%s", barrier[4].appFixed)
+	}
+	for _, procs := range []int{1, 2, 4, runtime.GOMAXPROCS(0)} {
+		got := scenario(true, procs)
+		for i := range barrier {
+			if got[i] != barrier[i] {
+				t.Fatalf("GOMAXPROCS %d, step %d: barrier (exit %d):\n%s\n%s\npipelined (exit %d):\n%s\n%s", procs, i,
+					barrier[i].code, barrier[i].out, barrier[i].appFixed, got[i].code, got[i].out, got[i].appFixed)
+			}
+		}
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run := func(pipelined, cold bool, typesOnly bool) (int, string) {
-		defer func(v bool) { pipelinedImportChecks = v }(pipelinedImportChecks)
-		pipelinedImportChecks = pipelined
-		if cold {
-			if err := os.RemoveAll(filepath.Join(dir, "build/ktrs/go-cache")); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var out, errOut bytes.Buffer
-		code := Run(dir, Options{Format: FormatText, TypesOnly: typesOnly, Version: "test"}, &out, &errOut)
-		if strings.Contains(errOut.String(), "panic") || strings.Contains(errOut.String(), "internal error") {
-			t.Fatalf("pipelined %v: %s", pipelined, errOut.String())
-		}
-		return code, out.String()
-	}
-	for _, typesOnly := range []bool{true, false} {
-		code, barrier := run(false, true, typesOnly)
-		pcode, pipelined := run(true, true, typesOnly)
-		wcode, warm := run(true, false, typesOnly)
-		if code != pcode || barrier != pipelined || code != wcode || barrier != warm {
-			t.Fatalf("types only %v: barrier (exit %d):\n%s\npipelined (exit %d):\n%s\ncached (exit %d):\n%s", typesOnly, code, barrier, pcode, pipelined, wcode, warm)
-		}
-		for _, want := range []string{"a.kt:2:8 Unresolved reference 'q'", "a.kt:3:27 Unresolved reference 'nothere'", "b.kt:3:8 Unresolved reference 'r'", "c.kt:2:10 Cannot access"} {
-			if !strings.Contains(barrier, want) {
-				t.Errorf("types only %v: no import diagnostic on %s:\n%s", typesOnly, want, barrier)
-			}
-		}
-	}
+	return string(b)
 }

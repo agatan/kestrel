@@ -3642,6 +3642,32 @@ tail. 10 cold rounds against 77df9bfb: wall pilot -2.1%, komga -5.1%, Exposed +0
 +1.1%, -1.6% and 0.0%. `oracle.sh` (byte identity, cached runs, `--fix`, determinism at
 GOMAXPROCS 1/2/4/12) passes.
 
+*Review fix of W5a.* Run after BODY, an import check of a source declaration read state that
+STATUS, IMPLICIT_TYPES and BODY set. One case was the inferred return type of a private
+function in another file (`fun hidden():` became `fun hidden(): List<...>`, depending on which
+files were already resolved). Another was the visibility an override inherits. The import
+checks are now split by what they read (`CheckImportsPart`):
+- *Header phase.* The checks of imports that can reach a declaration of the project's sources
+  stay there. These are a Kotlin or Java source class, a top-level source callable or a
+  plugin-generated class, of the session or a dependency. Conservatively, so does every import
+  of a class member or nested class, and every star import: a library class can have a source
+  supertype.
+- *Pipeline.* The rest read only library and builtin declarations, whose state is fixed when
+  built, and whether classes exist. They run in the pipeline, together with the conflicting
+  imports check.
+
+`TestPipelinedImportChecksMatchBarrier` now covers both modules of a two-module project. It
+includes that private inferred function and an object override of a protected member, and
+runs the type check, typed lint (`NamedArguments`), `--fix`, the cached and the partly cached
+run at GOMAXPROCS 1, 2, 4 and all cores. Against the 7adc4c16 code it fails on the rendering.
+Komga's import checks are mostly members of large library classes (assertj `Assertions`, jOOQ
+`DSL`), so they stay in the header phase and komga gives up its W5a gain. Against the barrier,
+cold wall is pilot -3.0% and komga +1.7 to +2.2% (within 7 ms), Exposed +0.8%. Against
+5a1d93c5, cold wall is pilot 0.400 -> 0.383 s (-4.2%), Exposed 0.615 -> 0.585 s (-4.9%), komga
+0.417 -> 0.390 s (-6.4%), and CPU is -7.1 / -4.4 / -15.8% (10 rounds). These replace the wall
+row of the table below, which was measured at 7adc4c16. `oracle.sh` passes against both the
+barrier build and 5a1d93c5.
+
 **Wave 2 against `origin/main` (5a1d93c5) and the zero-base plan's start, final HEAD 7adc4c16.**
 - 10 interleaved cold rounds: wall and CPU are interquartile means, max RSS (`time -l`) a median.
 - 10 rounds at 1 thread (medians); IPC is instructions over cycles elapsed.
@@ -3667,8 +3693,8 @@ FP 3 / FN 2 / CRASH 0 / VERDICT 0.
 | OS peak footprint | 1,432 -> **1,126 MB (-21.4%)** | 2,344 -> **1,566 MB (-33.2%)** | 1,922 -> **1,131 MB (-41.1%)** |
 | warm (cached) wall | 16.2 -> 16.3 ms | 20.1 -> 19.7 ms | 9.9 -> 10.2 ms |
 
-The zero-base plan cut memory and left wall unchanged; Wave 2 took cold wall down 5-12% on top
-of it. Warm runs read the cache and did not change. IPC fell by 2%, because the instructions
+The zero-base plan cut memory and left wall unchanged; Wave 2 took cold wall down 4-6% on top
+of it (after the W5a review fix; 5-12% as measured at 7adc4c16). Warm runs read the cache and did not change. IPC fell by 2%, because the instructions
 removed were mostly cheap hits in memo tables and name sets. The consensus targets (Exposed
 < 0.44 s, pilot < 0.30 s) are not reached. The body phase is CPU-bound at 97.5-99% utilization
 (W0), so going further takes cutting work, not removing barriers.
