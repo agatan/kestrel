@@ -375,7 +375,11 @@ func (sh *codedShard) grow() {
 // whether a stored value encodes to key (the value mk makes must). key is not retained.
 func (in *CodedInterner[V]) Intern(key []byte, eq func(*V) bool, mk func() V) uint32 {
 	h64 := maphash.Bytes(in.seed, key)
-	sh, h := &in.shards[h64&shardMask], uint32(h64>>32)
+	return in.internHashed(&in.shards[h64&shardMask], uint32(h64>>32), eq, mk)
+}
+
+// internHashed is Intern with hash h into shard sh.
+func (in *CodedInterner[V]) internHashed(sh *codedShard, h uint32, eq func(*V) bool, mk func() V) uint32 {
 	if id, _ := in.find(*sh.slots.Load(), h, eq); id != 0 {
 		return id
 	}

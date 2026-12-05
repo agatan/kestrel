@@ -193,3 +193,39 @@ func TestCodedInternerConcurrent(t *testing.T) {
 		t.Fatalf("equal hashes: B interned again as %d, want %d", again, b)
 	}
 }
+
+// With the type tables' real equality (re-encoding the stored value with its key function),
+// distinct keys forced into one hash slot get distinct ids, and the same key interned again
+// (from a fresh value) gets its first id, also after the table grew past them.
+func TestCodedInternerReencodingEquality(t *testing.T) {
+	in := NewCodedInterner[Attrs]()
+	intern := func(a Attrs, h uint32) uint32 {
+		var buf [64]byte
+		key := a.key(buf[:0])
+		return in.internHashed(&in.shards[0], h, func(stored *Attrs) bool {
+			var b [256]byte
+			return string(stored.key(b[:0])) == string(key)
+		}, func() Attrs { return a })
+	}
+	attrs := func(i int) Attrs {
+		return Attrs{Flags: uint16(i), Annotations: []ClassId{ParseClassId(fmt.Sprintf("a/A%d", i))}}
+	}
+	const n = 200 // past the first growth of the 64-slot table
+	ids := make([]uint32, n)
+	for i := range ids {
+		ids[i] = intern(attrs(i), 7) // the same hash for every key
+	}
+	for i := range ids {
+		if again := intern(attrs(i), 7); again != ids[i] {
+			t.Fatalf("key %d interned again as %d, want %d", i, again, ids[i])
+		}
+		for j := range i {
+			if ids[j] == ids[i] {
+				t.Fatalf("keys %d and %d share id %d", i, j, ids[i])
+			}
+		}
+		if got := in.Get(ids[i]); got.Flags != uint16(i) {
+			t.Fatalf("id %d holds flags %d, want %d", ids[i], got.Flags, i)
+		}
+	}
+}
