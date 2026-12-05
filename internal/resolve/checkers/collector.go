@@ -8,7 +8,9 @@ package checkers
 //
 
 import (
+	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/agatan/ktrs/internal/hir"
 	"github.com/agatan/ktrs/internal/perfcount"
@@ -31,6 +33,8 @@ type collector struct {
 	// (insideContractBody).
 	contractCall    callOrAssignment
 	hasContractCall bool
+	// direct: checkExpression takes the generated direct calls (JVM's lists, unprofiled).
+	direct bool
 	// exprNodes backs the node of every visited expression (checkers take its address).
 	exprNodes slab.Slab[ExprNode]
 }
@@ -169,7 +173,8 @@ func checkersOnly(in FileInput, checkers *Checkers, calls *callLog) []resolver.D
 	if ctx.Settings == nil {
 		ctx.Settings = DefaultDiagnosticSettings
 	}
-	c := &collector{ctx: ctx, checkers: checkers, reporter: &Reporter{File: file.Id}, calls: calls}
+	c := &collector{ctx: ctx, checkers: checkers, reporter: &Reporter{File: file.Id}, calls: calls,
+		direct: checkers == JVM && !perfcount.On && directExprDispatch()}
 	c.visitFile()
 	return c.reporter.Diagnostics
 }
@@ -705,87 +710,41 @@ func (c *collector) visitResolvedTypeRef(a Arena, tr *hir.TypeRef) {
 
 // ------------------------------------------------------------------------------ expressions
 
+// checkExpression runs the expression checkers of e's FIR expression classes (the dispatch is
+// generated from exprDispatch in exprdispatch_test.go).
 func (c *collector) checkExpression(e *ExprNode) {
-	ec := &c.checkers.Expressions
-	c.runExpr(ec.Basic, e)
-	switch k := e.Expr.Kind.(type) {
-	case *hir.QualifiedAccess:
-		switch k.Callee.Kind {
-		case hir.RefThis, hir.RefBoundThis, hir.RefImplicitThis:
-			c.runExpr(ec.ThisReceiverExpression, e)
-		}
-		c.runExpr(ec.QualifiedAccessExpression, e)
-		c.runExpr(ec.PropertyAccessExpression, e)
-	case *hir.Call:
-		c.runExpr(ec.QualifiedAccessExpression, e)
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.FunctionCall, e)
-	case *hir.ComponentCall:
-		c.runExpr(ec.QualifiedAccessExpression, e)
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.FunctionCall, e)
-		c.runExpr(ec.ComponentCall, e)
-	case *hir.IntegerLiteralOperatorCall:
-		c.runExpr(ec.IntegerLiteralOperatorCall, e)
-	case *hir.CallableReference:
-		c.runExpr(ec.QualifiedAccessExpression, e)
-		c.runExpr(ec.CallableReferenceAccess, e)
-	case *hir.Assignment:
-		c.runExpr(ec.VariableAssignment, e)
-	case *hir.Try:
-		c.runExpr(ec.TryExpression, e)
-	case *hir.When:
-		c.runExpr(ec.WhenExpression, e)
-	case *hir.While, *hir.DoWhile:
-		c.runExpr(ec.LoopExpression, e)
-	case *hir.Break, *hir.Continue:
-		c.runExpr(ec.LoopJump, e)
-	case *hir.BooleanOperator:
-		c.runExpr(ec.BooleanOperatorExpression, e)
-	case *hir.Return:
-		c.runExpr(ec.ReturnExpression, e)
-	case *hir.Block:
-		c.runExpr(ec.Block, e)
-	case *hir.AnnotationCall:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.AnnotationCall, e)
-	case *hir.CheckNotNull:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.CheckNotNullCall, e)
-	case *hir.Elvis:
-		c.runExpr(ec.ElvisExpression, e)
-	case *hir.GetClass:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.GetClassCall, e)
-	case *hir.SafeCall:
-		c.runExpr(ec.SafeCallExpression, e)
-	case *hir.SmartCast:
-		c.runExpr(ec.SmartCastExpression, e)
-	case *hir.TypeOperatorCall:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.TypeOperatorCall, e)
-	case *hir.ResolvedQualifierExpr:
-		c.runExpr(ec.ResolvedQualifier, e)
-	case *hir.Equality:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.EqualityOperatorCall, e)
-	case *hir.StringConcatenation:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.StringConcatenationCall, e)
-	case *hir.Throw:
-		c.runExpr(ec.ThrowExpression, e)
-	case *hir.Literal:
-		c.runExpr(ec.LiteralExpression, e)
-	case *hir.AnonymousFunctionExpr:
-		c.runExpr(ec.AnonymousFunctionAsExpression, e)
-	case *hir.DelegatedConstructorCall:
-		c.runExpr(ec.Call, e)
-		c.runExpr(ec.DelegatedConstructorCall, e)
-	case *hir.CollectionLiteral:
-		c.runExpr(ec.CollectionLiteral, e)
-	case *hir.InaccessibleReceiver:
-		c.runExpr(ec.InaccessibleReceiver, e)
+	if c.direct {
+		c.checkExpressionDirect(e)
+		return
 	}
+	c.checkExpressionLists(e)
+}
+
+// beginCall and endCall number one checker call as runExpr does.
+func (c *collector) beginCall() bool { return c.calls == nil || c.calls.begin() }
+func (c *collector) endCall() {
+	if c.calls != nil {
+		c.calls.end(c.reporter)
+	}
+}
+
+// directExprDispatch: checkExpressionDirect calls exactly JVM's expression lists (an init
+// appending to them after generation makes the lists the dispatch).
+var directExprDispatch = sync.OnceValue(directExprDispatchMatches)
+
+func directExprDispatchMatches() bool {
+	same := func(a, b []ExpressionChecker) bool {
+		return slices.EqualFunc(a, b, func(x, y ExpressionChecker) bool {
+			return reflect.ValueOf(x).Pointer() == reflect.ValueOf(y).Pointer()
+		})
+	}
+	j, d := reflect.ValueOf(JVM.Expressions), reflect.ValueOf(directExprCheckers)
+	for i := range j.NumField() {
+		if !same(j.Field(i).Interface().([]ExpressionChecker), d.Field(i).Interface().([]ExpressionChecker)) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *collector) visitExpr(a Arena, id sema.ExprId) {
