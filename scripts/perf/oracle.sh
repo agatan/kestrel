@@ -60,7 +60,12 @@ for w in "$@"; do
     if [ $side = base ]; then bin=$base; else bin=$cand; fi
     c="$dr/fix-$side"
     rm -rf "$c"
-    cp -cR "$w" "$c" 2> /dev/null || cp -R "$w" "$c" || { echo "COPY failed"; fail=1; continue; }
+    # The real workload path is copied (cp -R copies a symbolic link given as source as a link).
+    cp -cR "$wr" "$c" 2> /dev/null || cp -R "$wr" "$c" || { echo "COPY failed"; fail=1; continue; }
+    # The copy itself must be a directory of its own, not a link (to the workload or anywhere).
+    if [ -L "$c" ] || [ ! -d "$c" ] || [ "$(cd "$c" && pwd -P)" != "$c" ]; then
+      echo "FIX skipped ($side): the copy $c is a link or not a directory of its own"; fail=1; continue
+    fi
     # First of all (before anything deletes or writes in the copy): no symbolic link in the
     # copy may lead outside it, or removing the cache or rewriting the model could act there.
     if ! python3 -I - "$c" <<'PY'
