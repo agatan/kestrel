@@ -37,7 +37,7 @@ func (c Context) GetOriginalTypeVariable(stub TypeId) TypeVarId {
 
 // IsStubTypeForVariableInSubtypingOrCaptured is RigidTypeMarker.isStubTypeForVariableInSubtypingOrCaptured().
 func (c Context) IsStubTypeForVariableInSubtypingOrCaptured(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KStub:
 		return d.ForSubtyping

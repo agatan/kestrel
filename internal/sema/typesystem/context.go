@@ -588,7 +588,7 @@ func (c Context) hasRawSuperTypeInternal(cc CapturedConstructorId, seen map[Type
 	}
 	for _, s := range cc.Supertypes() {
 		if IsRaw(s) || c.Contains(s, func(x TypeId) bool {
-			d := x.Data()
+			d := x.Value()
 			if d.Kind != KCaptured {
 				return false
 			}
@@ -645,7 +645,7 @@ func (c Context) IsPrimitiveType(t TypeId) bool { return IsPrimitive(t) }
 func (c Context) IsStubType(t TypeId) bool      { return t.Kind() == KStub }
 
 func (c Context) IsStubTypeForVariableInSubtyping(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	return d.Kind == KStub && d.ForSubtyping
 }
 
@@ -878,7 +878,7 @@ func (c Context) typeDepthOfArguments(t TypeId) int {
 }
 
 func (c Context) TypeDepthForApproximation(t TypeId) int {
-	if d := t.Data(); d.Kind == KCaptured {
+	if d := t.Value(); d.Kind == KCaptured {
 		if p := d.Constructor.Data().Projection; p.Kind != ProjStar {
 			return c.TypeDepth(p.Type)
 		}

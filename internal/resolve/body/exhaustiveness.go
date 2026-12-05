@@ -135,7 +135,7 @@ func (b *Transformer) exhaustivenessForType(id sema.ExprId, subjectType sema.Typ
 // unwrapTypeParameterAndIntersectionTypes is unwrapTypeParameterAndIntersectionTypes.
 func (b *Transformer) unwrapTypeParameterAndIntersectionTypes(t sema.TypeId) []sema.TypeId {
 	improved := b.Supports(ts.ImprovedExhaustivenessChecksIn21)
-	d := t.Data()
+	d := t.Value()
 	switch {
 	case d.Kind == sema.KIntersection:
 		return append([]sema.TypeId(nil), d.Types()...)

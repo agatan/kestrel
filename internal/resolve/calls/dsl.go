@@ -213,7 +213,7 @@ func collectDslMarkers(h Host, t sema.TypeId, out []sema.ClassId, visited *[]sem
 	}
 	out = addDslAnnotations(h, t.Attrs().Annotations, out)
 	ss := h.Session()
-	d := t.Data()
+	d := t.Value()
 	switch t.Kind() {
 	case sema.KFlexible:
 		out = collectDslMarkers(h, d.Lower, out, visited)

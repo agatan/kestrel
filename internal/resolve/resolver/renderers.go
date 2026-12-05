@@ -162,7 +162,7 @@ func (r *TypeRenderer) Render(t sema.TypeId) string {
 // type reference (declared types of the symbol renderers).
 func (r *TypeRenderer) RenderTypeRef(t sema.TypeId) string {
 	var b strings.Builder
-	d := t.Data()
+	d := t.Value()
 	if d.Kind == sema.KClass && len(d.Args()) > 0 {
 		if kind, ok := sema.FunctionTypeKindOf(d.Class); ok && !kind.IsReflectType() {
 			r.renderPossibleFunctionType(t, kind, d.Args(), d.Nullable, &b)
@@ -519,7 +519,7 @@ func couldBenefitFromParenthesizing(p sema.Projection) bool {
 	if p.Kind != sema.ProjInvariant {
 		return true
 	}
-	d := p.Type.Data()
+	d := p.Type.Value()
 	switch d.Kind {
 	case sema.KDefinitelyNotNull:
 		return true

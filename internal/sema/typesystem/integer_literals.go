@@ -254,7 +254,7 @@ func FindCommonIntegerLiteralIntersectionType(types []TypeId) (TypeId, bool) {
 }
 
 func iltFold(left, right TypeId) (TypeId, bool) {
-	l, r := left.Data(), right.Data()
+	l, r := left.Value(), right.Value()
 	switch {
 	case l.Kind == KIntegerLiteral && r.Kind == KIntegerLiteral:
 		if l.Lit.Possible&r.Lit.Possible == r.Lit.Possible {

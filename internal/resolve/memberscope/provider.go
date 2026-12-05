@@ -278,7 +278,7 @@ func (ss *ScopeSession) TypeScope(t sema.TypeId, calc CallableCopyTypeCalculator
 }
 
 func (ss *ScopeSession) typeScopeImpl(t sema.TypeId) TypeScope {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KClass:
 		return ss.classScope(t)

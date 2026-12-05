@@ -789,7 +789,7 @@ func isSourceOfDesugaredConvention(s sema.Source) bool {
 // memberProjectedOut is the MEMBER_PROJECTED_OUT case of argumentTypeMismatch: the expected type
 // is a type captured from an out / star projection of the candidate's receiver.
 func memberProjectedOut(h Host, candidate *Candidate, expected sema.TypeId) ([]string, bool) {
-	d := expected.Data()
+	d := expected.Value()
 	if d.Kind != sema.KCaptured {
 		return nil, false
 	}

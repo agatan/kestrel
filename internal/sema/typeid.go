@@ -1,11 +1,5 @@
 package sema
 
-import (
-	"fmt"
-
-	"github.com/agatan/ktrs/internal/perfcount"
-)
-
 // The layout of a TypeId (32 bits). The four upper bits are a tag (see docs/GO_REWRITE.md,
 // "Zero-base plan, P0" and "P5"):
 //
@@ -126,10 +120,8 @@ func (t TypeId) Stub() (v TypeVarId, forSubtyping bool, ok bool) {
 // Nullability is the marked nullability of t (IsMarkedNullable).
 func (t TypeId) Nullability() bool { return t.IsMarkedNullable() }
 
-var directDataCopies = perfcount.NewCounter("type: Data() copies of directly encoded types")
-
-// Value is the stored form of t by value: no allocation for an encoded type, where the
-// caller keeps it local (Data copies it to the heap).
+// Value is the stored form of t by value, for any type (Data only has those of the table):
+// no allocation where the caller keeps it local.
 func (t TypeId) Value() TypeData {
 	switch t.Tag() {
 	case TypeIdTagTypeVariable:
@@ -139,16 +131,4 @@ func (t TypeId) Value() TypeData {
 			ForSubtyping: uint32(t)>>stubKindShift&1 != 0}
 	}
 	return *t.Data()
-}
-
-// directData is the stored form of an encoded type: a fresh copy (never in the table).
-func (t TypeId) directData() *TypeData {
-	if perfcount.On {
-		directDataCopies.Add(1)
-	}
-	if t.Tag() != TypeIdTagTypeVariable && t.Tag() != TypeIdTagStub {
-		panic(fmt.Sprintf("sema: type id %#x has no stored form", uint32(t)))
-	}
-	d := t.Value()
-	return &d
 }

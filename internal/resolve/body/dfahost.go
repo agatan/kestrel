@@ -855,7 +855,7 @@ func (b *Transformer) collectSymbolsForType(t sema.TypeId, out *[]sema.ClassSymb
 // reaches here, e.g. through a captured type, must not recurse forever).
 func (b *Transformer) collectSymbolsForTypeVisiting(t sema.TypeId, out *[]sema.ClassSymbol, visited *[]sema.TypeParamId) {
 	t = b.TC.FullyExpandedType(t.LowerBoundIfFlexible())
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KDefinitelyNotNull:
 		b.collectSymbolsForTypeVisiting(d.Original(), out, visited)

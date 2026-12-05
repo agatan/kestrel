@@ -694,7 +694,7 @@ func (s *FileSemantic) TypeKind(ty api.TypeHandle) api.TypeKind {
 			t = x
 		}
 	}
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KClass:
 		k := api.TypeKind{Tag: api.TypeClass, FqName: d.Class.FqName().String(), Nullable: d.Nullable}

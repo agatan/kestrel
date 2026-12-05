@@ -1,6 +1,11 @@
 package sema
 
-import "testing"
+import (
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+)
 
 // Interned types use tag 0 only: the tags above it stay free for directly encoded types.
 func TestInternedTypesAreGlobal(t *testing.T) {
@@ -45,14 +50,14 @@ func TestDirectlyEncodedTypes(t *testing.T) {
 			if !ok || sv != v || ssub != sub || st.Kind() != KStub || st.TypeVar() != v || st.Nullability() != nullable {
 				t.Errorf("stub type %#x reads back as %v %v %v", uint32(st), sv, ssub, ok)
 			}
-			// Data is a copy with the same contents; changing it changes no type.
-			d := st.Data()
+			// Value is a copy with the same contents; changing it changes no type.
+			d := st.Value()
 			if d.Kind != KStub || d.Var != v || d.Nullable != nullable || d.ForSubtyping != sub {
-				t.Errorf("Data of %#x = %+v", uint32(st), *d)
+				t.Errorf("Value of %#x = %+v", uint32(st), d)
 			}
 			d.Var = 0
-			if st.Data().Var != v {
-				t.Error("Data of an encoded type is shared")
+			if st.Value().Var != v {
+				t.Error("Value of an encoded type is shared")
 			}
 			if Intern(d.Spec()) == st {
 				t.Error("a changed copy is the encoded type")
@@ -127,6 +132,56 @@ func TestDirectEncodingKeepsKeyFields(t *testing.T) {
 		}
 		if Intern(plain) == x {
 			t.Errorf("%+v is the same type as %+v", spec, plain)
+		}
+	}
+}
+
+// Data has only the types of the table: an encoded id panics (it indexes past the chunk
+// directory) instead of reading another type.
+func TestDataOfEncodedTypePanics(t *testing.T) {
+	for _, x := range []TypeId{TypeVariableType(AllocTypeVar(Name(0), 0, 0), false), StubType(1, true, true)} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Data of %#x did not panic", uint32(x))
+				}
+			}()
+			_ = x.Data().Kind
+		}()
+		if x.Value().Kind != x.Kind() {
+			t.Errorf("Value of %#x", uint32(x))
+		}
+	}
+}
+
+// The accessors read all over the type system inline (Wave 2 W1a: a Data that calls out does
+// not, and neither do the accessors built on it).
+func TestHotAccessorsInline(t *testing.T) {
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	want := map[string][]string{
+		"github.com/agatan/ktrs/internal/sema": {"TypeId.Data", "TypeId.Kind", "TypeId.Attrs", "TypeId.IsMarkedNullable",
+			"TypeId.LowerBoundIfFlexible", "TypeId.UpperBoundIfFlexible", "TypeId.Value", "(*TypeData).Attrs"},
+		"github.com/agatan/ktrs/internal/sema/typesystem": {"FlexibleBounds"},
+	}
+	for pkg, fns := range want {
+		out, err := exec.Command(gobin, "build", "-gcflags=-m", pkg).CombinedOutput()
+		if err != nil {
+			t.Fatalf("go build %s: %v\n%s", pkg, err, out)
+		}
+		for _, fn := range fns {
+			re := regexp.MustCompile(`(?m)can inline ` + regexp.QuoteMeta(fn) + `( |$)`)
+			if !re.Match(out) {
+				var lines []string
+				for _, l := range strings.Split(string(out), "\n") {
+					if strings.Contains(l, fn) {
+						lines = append(lines, l)
+					}
+				}
+				t.Errorf("%s is not inlined:\n%s", fn, strings.Join(lines, "\n"))
+			}
 		}
 	}
 }

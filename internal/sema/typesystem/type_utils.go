@@ -169,7 +169,7 @@ func UnwrapLowerBound(t TypeId) TypeId {
 
 func UnwrapToSimpleTypeUsingLowerBound(t TypeId) TypeId {
 	l := t.LowerBoundIfFlexible()
-	if d := l.Data(); d.Kind == KDefinitelyNotNull {
+	if d := l.Value(); d.Kind == KDefinitelyNotNull {
 		return d.Lower
 	}
 	return l
@@ -367,7 +367,7 @@ func WithAttributes(t TypeId, a Attrs) TypeId {
 	if own.Equal(&a) {
 		return t
 	}
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KClass, KError, KTypeParameter, KTypeVariable, KCaptured:
 		return t.WithAttrs(&a)
@@ -689,7 +689,7 @@ func (c Context) makesSenseToBeDefinitelyNotNull(t TypeId, avoidComprehensiveChe
 // CreateDefinitelyNotNull is ConeDefinitelyNotNullType.create(original, typeContext,
 // avoidComprehensiveCheck); false when it makes no sense.
 func (c Context) CreateDefinitelyNotNull(original TypeId, avoidComprehensiveCheck bool) (TypeId, bool) {
-	d := original.Data()
+	d := original.Value()
 	switch d.Kind {
 	case KDefinitelyNotNull:
 		return original, true
@@ -734,7 +734,7 @@ func (c Context) canBeNullRec(t TypeId, consider bool, visited map[TypeId]struct
 		return false
 	}
 	visited[t] = struct{}{}
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KFlexible, KDynamic:
 		return c.canBeNullRec(d.Upper, consider, visited)

@@ -604,7 +604,7 @@ func typeVariablesInExplicitReceivers(h Host, c *Candidate, sink *CheckerSink) {
 }
 
 func obtainTypeVariable(t sema.TypeId) (sema.TypeVarId, bool) {
-	d := t.Data()
+	d := t.Value()
 	switch t.Kind() {
 	case sema.KFlexible, sema.KDefinitelyNotNull:
 		return obtainTypeVariable(d.Lower)

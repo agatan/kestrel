@@ -137,7 +137,7 @@ func expectedTypeOfParameter(a *Atom, p *sema.ValueParam) sema.TypeId {
 func prepareImplicitArgument(h Host, receiver *Atom, expectedType sema.TypeId) sema.TypeId {
 	t := captureFromTypeParameterUpperBoundIfNeeded(h, receiver.ResolvedType(h), expectedType)
 	t = prepareCapturedType(h, t)
-	if d := t.Data(); d.Kind == sema.KIntegerLiteral && d.Lit.IsOperatorResult {
+	if d := t.Value(); d.Kind == sema.KIntegerLiteral && d.Lit.IsOperatorResult {
 		possible := h.Session().Ctx.PossibleIntegerTypes(t)
 		if len(possible) == 0 {
 			panic("calls: integer operator type has no possible types")

@@ -127,7 +127,7 @@ func (c Context) CaptureArguments(t TypeId, status CaptureStatus) ([]Projection,
 			// Intersecting the bounds and the projection type eliminates "redundant" supertypes;
 			// only for FROM_EXPRESSION, against infinite loops with recursive types.
 			x := IntersectTypes(c, upper, 0)
-			if d := x.Data(); d.Kind == KIntersection {
+			if d := x.Value(); d.Kind == KIntersection {
 				supertypes = append([]TypeId(nil), d.Types()...)
 			} else {
 				supertypes = []TypeId{x}
@@ -145,7 +145,7 @@ func (c Context) CaptureArguments(t TypeId, status CaptureStatus) ([]Projection,
 
 // CaptureFromExpression is captureFromExpression(type) (captureFromExpressionInternal).
 func (c Context) CaptureFromExpression(t TypeId) (TypeId, bool) {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KCaptured:
 		return c.captureCapturedType(t)

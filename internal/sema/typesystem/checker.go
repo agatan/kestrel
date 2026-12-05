@@ -212,7 +212,7 @@ func ClearTypeFromUnnecessaryAttributes(c Context, t TypeId) TypeId {
 }
 
 func dropEnhancedNullability(c Context, t TypeId) TypeId {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KFlexible:
 		l, u := dropEnhancedNullability(c, d.Lower), dropEnhancedNullability(c, d.Upper)

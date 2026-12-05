@@ -17,7 +17,7 @@ func RenderType(t TypeId) string {
 }
 
 func renderInto(t TypeId, b *strings.Builder) {
-	d := t.Data()
+	d := t.Value()
 	q := func(nullable bool) {
 		if nullable {
 			b.WriteByte('?')

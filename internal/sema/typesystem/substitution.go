@@ -462,7 +462,7 @@ func RemoveTypeVariableTypesToErrors(c Context, t TypeId, returnTypeVariableName
 		if !t.IsGlobal() && t.Kind() != KTypeVariable {
 			return 0, false
 		}
-		d := t.Data()
+		d := t.Value()
 		switch d.Kind {
 		case KTypeVariable:
 			for _, v := range skipped {

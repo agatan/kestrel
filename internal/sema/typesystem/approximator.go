@@ -170,7 +170,7 @@ func (c Conf) ShouldApproximateCapturedType(ctx Context, captured TypeId) bool {
 		}
 		// isK2
 		return ctx.Contains(captured, func(nested TypeId) bool {
-			d := nested.Data()
+			d := nested.Value()
 			return d.Kind == KCaptured && base(d.Constructor)
 		})
 	}

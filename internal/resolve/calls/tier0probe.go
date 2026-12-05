@@ -128,7 +128,7 @@ func Tier0Classify(h Host, c *Candidate, mode Mode, numCandidates int) Tier0Reas
 
 // tier0ProperType: a class type (nullable when allowed) whose arguments are proper too.
 func tier0ProperType(t sema.TypeId, nullable bool) bool {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != sema.KClass || (d.Nullable && !nullable) {
 		return false
 	}

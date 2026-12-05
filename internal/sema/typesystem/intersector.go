@@ -16,7 +16,7 @@ func IntersectTypes(c Context, types []TypeId, upperBoundForApproximation TypeId
 	}
 	var input []TypeId
 	for _, t := range types {
-		if d := t.Data(); d.Kind == KIntersection {
+		if d := t.Value(); d.Kind == KIntersection {
 			input = append(input, d.Types()...)
 		} else {
 			input = append(input, t)
@@ -96,7 +96,7 @@ func removeIfNonSingleErrorOrInRelation(c Context, list []TypeId, predicate func
 			return false
 		}
 		simple := UnwrapToSimpleTypeUsingLowerBound(t)
-		d := simple.Data()
+		d := simple.Value()
 		if d.Kind != KCaptured || !d.Constructor.HasSupertypes() {
 			return false
 		}

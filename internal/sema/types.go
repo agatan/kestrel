@@ -389,7 +389,8 @@ func (d *TypeData) Attrs() *Attrs {
 	if d.attrsID == 0 {
 		return &noAttrs
 	}
-	return attrsTable.Get(d.attrsID)
+	// attrsTable.Get without the generic call (it inlines this way).
+	return &attrsTable.vals.chunks[d.attrsID>>chunkBits].Load()[d.attrsID&(chunkSize-1)]
 }
 
 // Spec is the description of the stored type (to derive another type from it).
@@ -588,13 +589,15 @@ func Intern(d TypeSpec) TypeId {
 	}))
 }
 
-// Data is the stored form of t. For a directly encoded type it is a fresh copy: the hot paths
-// use the accessors (Kind, TypeVar, Stub, Nullability, Attrs), which never allocate.
+// Data is the stored form of a type of the table. A directly encoded type (a type variable or
+// stub type) has none: its id indexes past the table's chunk directory, and Data panics on the
+// bounds check instead of reading another type. Code that may see one reads it through Value
+// or the accessors (Kind, TypeVar, Stub, Nullability, Attrs). Data calls nothing, so it inlines
+// (inline cost 20, checked by TestHotAccessorsInline): it is read all over the type system.
 func (t TypeId) Data() *TypeData {
-	if t.Tag() != TypeIdTagGlobal {
-		return t.directData()
-	}
-	return typeTable.Get(uint32(t))
+	// The chunk of a published id is set before the id is handed out (a nil chunk would panic
+	// too, never read another type).
+	return &typeTable.vals.chunks[uint32(t)>>chunkBits].Load()[uint32(t)&(chunkSize-1)]
 }
 
 func (t TypeId) Kind() TypeKind {
@@ -604,14 +607,14 @@ func (t TypeId) Kind() TypeKind {
 	case TypeIdTagStub:
 		return KStub
 	}
-	return typeTable.Get(uint32(t)).Kind
+	return t.Data().Kind
 }
 
 func (t TypeId) Attrs() *Attrs {
 	if t.Tag() != TypeIdTagGlobal {
 		return &noAttrs
 	}
-	return typeTable.Get(uint32(t)).Attrs()
+	return t.Data().Attrs()
 }
 
 func ClassType(class ClassId, args []Projection, nullable bool) TypeId {
@@ -686,21 +689,19 @@ func NewCapturedType(projection Projection, lower TypeId, status CaptureStatus, 
 
 // IsMarkedNullable is isMarkedNullable (it does not look into flexible bounds).
 func (t TypeId) IsMarkedNullable() bool {
-	switch t.Tag() {
-	case TypeIdTagTypeVariable:
-		return uint32(t)>>typeVarNullableShift&1 != 0
-	case TypeIdTagStub:
-		return uint32(t)>>stubNullableShift&1 != 0
+	if tag := t.Tag(); tag != TypeIdTagGlobal {
+		// The nullability bit of tag 1 is bit 26, of tag 2 bit 24 (typeid.go).
+		return uint32(t)>>(TypeIdTagShift-2*tag)&1 != 0
 	}
-	d := typeTable.Get(uint32(t))
-	switch d.Kind {
-	case KClass, KTypeParameter, KCaptured, KTypeVariable, KStub, KIntegerLiteral:
+	d := t.Data()
+	if nullableKinds>>d.Kind&1 != 0 {
 		return d.Nullable
-	case KError:
-		return d.ErrNullable == BoolTrue
 	}
-	return false
+	return d.Kind == KError && d.ErrNullable == BoolTrue
 }
+
+// nullableKinds are the kinds whose types carry a nullability flag.
+const nullableKinds = 1<<KClass | 1<<KTypeParameter | 1<<KCaptured | 1<<KTypeVariable | 1<<KStub | 1<<KIntegerLiteral
 
 // LowerBoundIfFlexible is the lower bound of a flexible type, t otherwise.
 func (t TypeId) LowerBoundIfFlexible() TypeId {
@@ -769,7 +770,7 @@ func (t TypeId) RefinedTypeForDataFlowOrSelf() TypeId {
 
 // WithAttrs is the same type with replaced attributes.
 func (t TypeId) WithAttrs(a *Attrs) TypeId {
-	d := t.Data()
+	d := t.Value()
 	if a == nil {
 		a = &noAttrs
 	}

@@ -61,7 +61,7 @@ func GetCorrespondingSupertypes(c Context, t TypeId, superConstructor TypeConstr
 	if start, ok := correspondingTime.Start(); ok {
 		defer correspondingTime.Stop(start)
 	}
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KClass || superConstructor.Kind != TCClass {
 		return nil, false
 	}
