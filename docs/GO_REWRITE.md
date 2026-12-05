@@ -3167,7 +3167,7 @@ after its worker is done but through AwaitFile, which P4 needs to release them. 
 identical to P2 (oracle on the three projects: cold text, checkstyle and JSON, cached runs,
 `--fix` on copies, GOMAXPROCS 1, 2, 4 and 12; `verify.sh`'s edit sequence on pilot).
 
-## Zero-base plan, P4 part 1: releasing function bodies (PR-4a); `Body.Clone` measured
+## Zero-base plan, P4 part 1: releasing function bodies (PR-4a); `Body.Clone` measured, kept
 
 **Review fixes of P3 first.** `oracle.sh` checks the copy's links before it removes the cache
 or rewrites the model (6c8f357d). A pipelined lint result is taken only when the final analysis
@@ -3211,13 +3211,15 @@ Peak RSS does not move: under the batch GC policy it follows the allocation sinc
 (part P0), not the live heap; P7's memory limit is what turns the smaller live heap into a
 smaller RSS.
 
-**`Body.Clone` after PR-4a (PR-4b not done).** With the function bodies released per file, the
+**`Body.Clone` after PR-4a (PR-4b not adopted).** With the function bodies released per file, the
 clones of `WithPrivateBody` are 70 MB of Exposed's 3.1 GB allocation (2.25%), 2.1% of the
 objects and 5.9 MiB (1.1%) of the live heap: the ceiling of replacing them with overlays, under
 the 3% of cold time below which STATUS.md does not pursue micro-optimizations. An overlay has
 to route every write of the transformer to a node payload (358 `Kind` accesses, no
 read/write split today) through copy-on-write, or a write lands on raw HIR that concurrent
-resolutions and the pinned readers share. It waits for a decision.
+resolutions and the pinned readers share. Not adopted: PR-4a already brought the body live
+heap well under the plan's goal (Exposed 207 -> 67 MiB against <= 95 MiB), and what is left
+does not justify the risk.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
