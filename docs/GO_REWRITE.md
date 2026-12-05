@@ -3699,6 +3699,131 @@ removed were mostly cheap hits in memo tables and name sets. The consensus targe
 < 0.44 s, pilot < 0.30 s) are not reached. The body phase is CPU-bound at 97.5-99% utilization
 (W0), so going further takes cutting work, not removing barriers.
 
+## Wave 3, W3-P0: what the peak holds, and the gates
+
+**Tooling (9b8a1ff3, 2e8d0d1d).**
+- `KTRS_MEMPROFILE_AT=body-end` writes the `KTRS_MEMPROFILE` heap profile at the end of the
+  body phase, after a collection, while the phase is still held.
+- With `KTRS_PERF_COUNTERS`, the type check also lists the bodies still resident at that point,
+  grouped by owning declaration.
+
+**The peak, measured.** All profiles were taken at rate 512, cold, at 4581ef9c.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| live after the last `gctrace` cycle in the body phase | 457 MB | 738 MB | 503 MB |
+| live at body end (`inuse_space` after a GC) | **431 MiB** | **595 MiB** | **392 MiB** |
+| live at exit (`KTRS_MEMPROFILE` at exit) | 375 MiB | 475 MiB | 346 MiB |
+| body end minus exit | 56 MiB (syntax 50) | 120 MiB (syntax 92, dfa 15) | 46 MiB (syntax 43) |
+
+The missing ~280 MB on Exposed (738 MB against the exit profile) has two parts.
+- About 115 MB is not live. A collection that runs while the body phase allocates marks
+  everything allocated during the mark as live, so the third `gctrace` figure overstates the
+  live heap by that floating garbage.
+- About 120 MiB is held only until the body phase ends: the syntax trees of every file
+  (92 MiB, `syntax.resize`) and the control flow graphs of the kept bodies (15 MiB,
+  `dfa.(*Cfg).newNode`).
+
+Everything else at the peak is also in the exit profile.
+
+Live heap at body end by package (MiB; pilot / Exposed / komga):
+
+| package | pilot | Exposed | komga |
+|---|---|---|---|
+| sema | 84.7 | 119.1 | 85.6 |
+| syntax | 50.0 | 92.4 | 42.7 |
+| resolve/memberscope | 42.3 | 61.3 | 8.6 |
+| hir/rawbuilder | 34.0 | 58.0 | 18.9 |
+| java + jvm/metadata + resolve/firjava + resolve/library | 65.3 | 47.4+ | 104.1 |
+| resolve/dfa | - | 12.7 | 14.1 |
+
+Exposed at body end, the top 20 functions by flat `inuse_space` (595 MiB in all):
+1. `syntax.resize[uint32]` 79.0
+2. `sema.(*store).slot` (callables) 31.9
+3. `sema.(*store).slot` (types) 29.0
+4. `memberscope.(*smallMap).getOrInsertWith` (delegatedLists) 24.1
+5. `sema.(*bytesShard).grow` 20.6
+6. `sema.(*bytesShard).addKey` 18.8
+7. `rawbuilder.alloc[Call]` 15.0
+8. `syntax.resize[uint16]` 13.3
+9. `dfa.(*Cfg).newNode` 12.7
+10. `rawbuilder.alloc[QualifiedAccess]` 11.8
+11. `bytealg.MakeNoZero` 10.6
+12. `rawbuilder.carve[Expr]` 9.8
+13. `firjava.(*memberBuilder).alloc` 9.6
+14. `resolver.(*denseIdMemo).getOrCompute` 9.3
+15. `java.buildBinaryClass` 7.6
+16. `proto.(*reader).newType` 7.1
+17. `hir.cloneIface_ExprKind` 6.8
+18. `zip.FromBytes` 6.4
+19. `slices.Clone[[]uint8]` 6.2
+20. `sema.(*DenseTable).chunk` 6.2
+
+All figures are in MiB.
+
+**Bodies kept at body end.** Few expressions stay resident, but `hir/rawbuilder` still holds
+34 / 58 / 19 MiB.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| resident bodies (all) | 12,429 | 13,276 | 10,822 |
+| raw / resolved expressions in them | 26.8k / 26k | 39.1k / 42k | 19.9k / 14k |
+| largest owners | property initializers (2,016), constructor delegated calls, delegates | property initializers (2,926), accessors (1,484), delegates (719) | property initializers (2,940), parameter defaults (1,944) |
+| `rawbuilder` live (`withBodyArena` cum) | 35.5 MiB | 53.5 MiB | 20.8 MiB |
+
+That is a few MiB of expressions held through whole slab chunks. The builder allocates
+expression payloads (`alloc`: chunks of up to 256 per payload kind) and expression arrays
+(`carve`: up to 4,096) per file. One kept body therefore pins the chunks shared with the
+released bodies of its file. The release frees the arrays it replaces, but not those chunks.
+
+**`Attrs.key` (the 75.5 MiB).**
+- The `[64]byte` key buffer does not escape. The allocation is keys far longer than 64 bytes:
+  98 of 72,290 attribute interns on komga, carrying 4.08 million annotations in all.
+- Its source is `substituteOriginal` (definitely-non-null types) in the member scopes of
+  substitution overrides. Each layer adds the original's annotations to a substituted type that
+  already carries them (`AddAttrs` concatenates), so the list doubles per layer.
+- kotlinc returns `this` from `CustomAnnotationTypeAttribute.add` only for the same instance.
+  Taking "the same interned list" for "the same instance" breaks six `REPEATED_ANNOTATION`
+  tests on typealias expansion, where two distinct equal lists must concatenate
+  (FN 2 -> 8, VERDICT 0 -> 1). So no fix is committed, and a bigger buffer cannot help.
+- What a parity-safe fix is worth on komga (10 rounds, with the parity-breaking variant): wall
+  0.380 -> 0.378 s, CPU 3.447 -> 3.388 s (-1.7%), allocation 2,020 -> 1,921 MB (-5%), RSS
+  unchanged.
+- Low priority. The likely cause is that ktrs stacks substitution overrides of substituted
+  members where FIR substitutes from the base declaration.
+
+**Gate counters.**
+- CPU is from 1-thread pprof, 8 runs per project, inclusive, with `runtime.madvise` (the macOS
+  SIGPROF bias, 35-46% of samples) left out of the base.
+- Call shapes are from temporary counters.
+
+| pillar | measurement (pilot / Exposed / komga) | verdict |
+|---|---|---|
+| A1 deferred body lowering | its gate (unstarted raw bodies at body end >= 30 MB) cannot hold: at body end every file has started | **No-Go** as specified; the syntax trees (50 / 92 / 43 MiB) are the body-end-only holder, excluded by the consensus |
+| A2 release of kept bodies | resident bodies hold few expressions, but rawbuilder keeps 35 / 54 / 21 MiB through pinned slab chunks | **Go, reshaped**: allocate the kept kinds' payloads and arrays from their own slabs (released bodies then free theirs), before the 2-bit release of property initializers |
+| B1 interner | `bytesShard.addKey` + `grow` 26 / 40 / 37 MiB live | Go (live only) |
+| B2 `CallableData` | `unsafe.Sizeof` 160 B (not 200); callable store 25-32 MiB | Go only if the packed layout reaches its gate (-35% size): about -10 MiB |
+| B3 Java/metadata models | java + metadata + firjava + library 65 / 47+ / 104 MiB live | Go (komga first) |
+| B4 library member imports | import checks phase 21 / 2 / 41 ms; `CheckImports` CPU 1.0 / 0.2 / 1.1% | Go for komga (header-only supertype reader) |
+| C0 `Supports` / `containsRec` | 0.25 / 0 / 0% and 0.12 / 0 / 0% | **No-Go** (nothing to gain) |
+| E1 ground substitution | `abstractSubstituteOrNull` 4.5 / 9.5 / 12.9% CPU; 45 / 44 / 40% of its calls on ground types (no type parameter, variable, stub or captured type) | **Go** (largest CPU lever) |
+| E2 Java enhancement cache | `JavaClassMembersEnhancementScope.ProcessFunctionsByName` 7.8 / 2.4 / 7.6% | **Go**; the `PossibleGetMethodNames` part (0.25 / 0.38 / 0%) No-Go |
+| E3 override checker pruning | `notImplementedOverrideChecker` 4.6 / 5.5 / 0.1%, `delegatedList` 6.6 / 7.2 / 0.5% | **Go** for pilot and Exposed |
+| E4-1 identical-type argument | 30 / 17 / 14% of the argument checks have `argument == expected` with a ground type; `AddSubtypeConstraintIfCompatible` 1.8 / 3.7 / 4.8% | low (upper bound -0.5 to -0.7%; the initial constraint record must stay) |
+| E4-3 builtins `ExpandTypeAlias` | the W1b alias bits answer 99.73 / 99.89 / 99.93%; the rest is the call itself | **No-Go** (duplicate of W1b) |
+| E5 lint scratch | `lint.(*Engine).lint` 6.9 / 3.3 / 0% CPU | Go after an allocation profile of the scratch |
+| D GC policy | the peak RSS / body-end live ratio is 2.4 / 2.6 / 3.2 | last (W3-P5) |
+
+**Order this gives.**
+1. W3-P1: A2 reshaped (kept-kind slabs), then B3.
+2. W3-P2: E1, E2, E3.
+3. W3-P3: B1, B2.
+4. W3-P4: B4.
+
+RSS needs the live heap at body end to fall by about 35% on every project; the levers measured
+here reach about 120 MiB on Exposed (A2 54, B1 40, B2 10, B3 part), so syntax trees and member
+scopes remain the open items for RSS.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
