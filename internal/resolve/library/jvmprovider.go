@@ -99,6 +99,29 @@ func readFile(root *classpath.Root, path string) ([]byte, bool, error) {
 	return root.Read(path, nil)
 }
 
+// ClassFileSupertypes are the JVM internal names of the superclass and interfaces in the class
+// file of internalName, the first on the classpath, read without building the class (found
+// false: no class file).
+func (p *JvmLibraryProvider) ClassFileSupertypes(internalName string) (supers []string, found bool, err error) {
+	buf := readBuffers.Get().(*zip.Buffer)
+	defer readBuffers.Put(buf)
+	res, err := p.classpath.FindClass(internalName, buf)
+	if err != nil || res == nil {
+		return nil, false, err
+	}
+	class, err := classfile.Parse(res.Bytes)
+	if err != nil {
+		return nil, true, err
+	}
+	if class.SuperClass.Set {
+		supers = append(supers, strings.Clone(class.SuperClass.V))
+	}
+	for _, i := range class.Interfaces {
+		supers = append(supers, strings.Clone(i))
+	}
+	return supers, true, nil
+}
+
 var readBuffers = sync.Pool{New: func() any { return new(zip.Buffer) }}
 
 // readTransient reads a file into a pooled buffer, valid until release: what a class load

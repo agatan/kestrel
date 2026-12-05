@@ -6,6 +6,7 @@ package resolver
 import (
 	"github.com/agatan/ktrs/internal/hir"
 	"github.com/agatan/ktrs/internal/resolve/firjava"
+	"github.com/agatan/ktrs/internal/resolve/library"
 	"github.com/agatan/ktrs/internal/sema"
 )
 
@@ -229,16 +230,16 @@ func CheckImportsPart(r *Resolver, session sema.SessionId, fileIdx uint32, part 
 // project's sources (Kotlin or Java, of the session or its dependencies; plugin-generated
 // classes too), whose status, implicit types and signatures STATUS, IMPLICIT_TYPES and BODY
 // set: an INVISIBLE_REFERENCE renders the declaration and its visibility can be inherited.
-// Those checks must run in the header phases, where they always ran. Conservatively, so is
-// every import of a class's member or nested declaration (a library class's member scope can
-// reach a source supertype) and every star import.
+// Those checks must run in the header phases, where they always ran. So does every star import,
+// and an import of a class's member or nested declaration unless libraryMemberImportFixed (a
+// library class's member scope can reach a source supertype).
 func importReadsHeaderState(r *Resolver, session sema.SessionId, imp *hir.Import, ri *ResolvedImport) bool {
 	if imp.IsAllUnder {
 		return true
 	}
 	if ri != nil {
-		if _, ok := ri.ResolvedParentClassId(); ok {
-			return true
+		if id, ok := ri.ResolvedParentClassId(); ok {
+			return !r.libraryMemberImportFixed(session, id)
 		}
 	}
 	fq := imp.FqName
@@ -249,6 +250,20 @@ func importReadsHeaderState(r *Resolver, session sema.SessionId, imp *hir.Import
 	}
 	return r.sourceClassLikeExists(session, sema.NewClassId(parent, sema.FqRoot.Child(name), false)) ||
 		r.sourceTopLevelCallablesExist(session, parent, name)
+}
+
+// libraryMemberImportFixed: the import of a member or nested declaration of the class parent
+// reads only fixed state. parent and every class around it (the RequiresOptIn check walks them)
+// are library classes whose hierarchies contain no class of the project's sources
+// (libraryHierarchyFixed), so the members, statuses and renderings the check reads are the
+// library's (Wave 3 B4).
+func (r *Resolver) libraryMemberImportFixed(session sema.SessionId, parent sema.ClassId) bool {
+	for c, ok := parent, true; ok; c, ok = c.Outer() {
+		if r.sourceClassLikeExists(session, c) || !r.libraryHierarchyFixed(session, library.InternalName(c), 0) {
+			return false
+		}
+	}
+	return true
 }
 
 func checkImports(r *Resolver, session sema.SessionId, fileIdx uint32, part ImportCheckPart) []Diagnostic {

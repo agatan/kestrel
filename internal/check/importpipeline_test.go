@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -11,6 +12,38 @@ import (
 
 	"github.com/agatan/ktrs/internal/harness"
 )
+
+// javacClasses compiles Java sources into a fresh class directory (skips without javac).
+func javacClasses(t *testing.T, files map[string]string) string {
+	t.Helper()
+	var bin string
+	for _, c := range []string{filepath.Join(os.Getenv("JAVA_HOME"), "bin/javac"), "/opt/homebrew/opt/openjdk@21/bin/javac"} {
+		if exec.Command(c, "-version").Run() == nil {
+			bin = c
+			break
+		}
+	}
+	if bin == "" {
+		skipEnv(t, "no working javac")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	args := []string{"-d", out}
+	for name, text := range files {
+		p := filepath.Join(dir, "src", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, p)
+	}
+	if b, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+		t.Fatalf("javac: %v\n%s", err, b)
+	}
+	return out
+}
 
 // importPipelineProject writes two modules (:lib, :app on it) whose imports reach every kind of
 // target: source declarations of another file with an inferred return type, private and
@@ -26,6 +59,7 @@ import kotlin.collections.List
 import p.B.Companion.make
 import p.hidden
 import p.O.f
+import lib.Ext.f
 fun a(x: List<Int>): Int = x.size + make();
 `,
 		"lib/src/b.kt": `package p
@@ -38,6 +72,7 @@ private class Hidden
 private fun hidden() = listOf(ConcurrentHashMap<String, Int>())
 open class Base { protected open fun f() = 1 }
 object O : Base() { override fun f() = 2 }
+open class JBase : Base() { override fun f() = 3 }
 fun b() = println(B.make())
 fun three(x: Int, y: Int, z: Int) = x + y + z
 fun callsThree() = three(1, 2, 3)
@@ -47,6 +82,8 @@ import p.Hidden
 import p.hidden
 import p.a
 import p.O.f
+import lib.Ext.f
+import lib.Ext.Companion
 import java.util.Locale.ROOT
 import kotlin.text.Regex
 fun c() = a(listOf(1))
@@ -66,6 +103,18 @@ fun c() = a(listOf(1))
 		return map[string]any{"project": ":" + name, "projectDir": abs(name), "task": "compileKotlin", "sources": sources,
 			"libraries": libraries, "friendPaths": []string{}, "destination": out, "outputs": []string{out}}
 	}
+	// A jar class extending a class the project's sources declare (lib.Ext : p.JBase): compiled
+	// against a stub of p.JBase, which the analysis resolves to the source class, whose f
+	// inherits protected from Base after STATUS. Its member imports stay in the header phases
+	// (TestLibraryMemberImportFixed checks the classification).
+	javaLib := javacClasses(t, map[string]string{
+		"p/JBase.java": "package p; public class JBase { public int f() { return 0; } }",
+		"lib/Ext.java": "package lib; public class Ext extends p.JBase { public static int g() { return 1; } }",
+	})
+	if err := os.RemoveAll(filepath.Join(javaLib, "p")); err != nil {
+		t.Fatal(err)
+	}
+	jars = append([]string{javaLib}, jars...)
 	libSources := []string{abs("lib/src/a.kt"), abs("lib/src/b.kt")}
 	appSources := []string{abs("app/src/c.kt")}
 	detekt := func(name string, sources []string) map[string]any {

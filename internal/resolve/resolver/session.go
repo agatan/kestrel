@@ -18,6 +18,7 @@ package resolver
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -196,9 +197,11 @@ type SourceClassInfo struct {
 
 // ResolveSession is one FIR source session (a Kotlin compilation).
 type ResolveSession struct {
-	Id      sema.SessionId
-	Name    string
-	Sources *SourceProvider
+	// fixedHierarchies memoizes libraryHierarchyFixed by JVM internal name.
+	fixedHierarchies sync.Map
+	Id               sema.SessionId
+	Name             string
+	Sources          *SourceProvider
 	// Dependencies are the source sessions on the classpath, in classpath order.
 	Dependencies []sema.SessionId
 	// Friends are the sessions whose internal declarations are visible.
@@ -506,6 +509,63 @@ func (r *Resolver) sourceClassLikeExists(session sema.SessionId, id sema.ClassId
 		}
 	}
 	return false
+}
+
+// classFileSupertypes reads the direct supertypes of a library class file
+// (library.JvmLibraryProvider).
+type classFileSupertypes interface {
+	ClassFileSupertypes(internalName string) (supers []string, found bool, err error)
+}
+
+// libraryHierarchyFixed: the class of the JVM internal name has a class file on the session's
+// library classpath, and so has each of its supertypes, transitively, none of them a class of
+// the project's sources (read from the class files only, without building the classes). Then
+// the class's members, statuses and renderings are the library's and do not change during the
+// analysis. A missing or unreadable class file, a cycle or a very deep hierarchy answers false
+// (the import check stays in the header phases, where the error surfaces as before).
+func (r *Resolver) libraryHierarchyFixed(session sema.SessionId, internalName string, depth int) bool {
+	s := r.Session(session)
+	if v, ok := s.fixedHierarchies.Load(internalName); ok {
+		return v.(bool)
+	}
+	fixed := r.computeLibraryHierarchyFixed(session, internalName, depth)
+	s.fixedHierarchies.Store(internalName, fixed)
+	return fixed
+}
+
+func (r *Resolver) computeLibraryHierarchyFixed(session sema.SessionId, internalName string, depth int) bool {
+	if depth > 64 {
+		return false
+	}
+	for _, id := range classIdsOfInternalName(internalName) {
+		if r.sourceClassLikeExists(session, id) {
+			return false
+		}
+	}
+	reader, ok := r.Session(session).Providers.Library.(classFileSupertypes)
+	if !ok {
+		return false
+	}
+	supers, found, err := reader.ClassFileSupertypes(internalName)
+	if err != nil || !found {
+		return false
+	}
+	for _, super := range supers {
+		if !r.libraryHierarchyFixed(session, super, depth+1) {
+			return false
+		}
+	}
+	return true
+}
+
+// classIdsOfInternalName are the class ids a JVM internal name can stand for: with '$' as the
+// nested class separator, and as one name.
+func classIdsOfInternalName(name string) []sema.ClassId {
+	nested := sema.ParseClassId(strings.ReplaceAll(name, "$", "."))
+	if !strings.Contains(name, "$") {
+		return []sema.ClassId{nested}
+	}
+	return []sema.ClassId{nested, sema.ParseClassId(name)}
 }
 
 // sourceTopLevelCallablesExist: the project's sources visible from session declare a top-level
