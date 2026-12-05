@@ -209,3 +209,30 @@ func TestHotAccessorsInline(t *testing.T) {
 		}
 	}
 }
+
+// Ids with a reserved tag (0x8-0xF) have no table slot: Data, Value and Index never read a
+// type for them.
+func TestReservedTagsHaveNoSlot(t *testing.T) {
+	x := TypeId(TypeIdLocalBit | 5)
+	if x.HasTableSlot() || x.IsDirect() {
+		t.Fatalf("%#x: slot %v, direct %v", uint32(x), x.HasTableSlot(), x.IsDirect())
+	}
+	if x.Index() < 1<<TypeIdTagShift {
+		t.Errorf("Index of %#x is a table index", uint32(x))
+	}
+	for name, f := range map[string]func(){"Data": func() { _ = x.Data().Kind }, "Value": func() { _ = x.Value() }} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s of %#x did not panic", name, uint32(x))
+				}
+			}()
+			f()
+		}()
+	}
+	for _, y := range []TypeId{ClassType(ClassId(1), nil, false), TypeParameterType(TypeParamId(2), true)} {
+		if !y.HasTableSlot() {
+			t.Errorf("%#x has no slot", uint32(y))
+		}
+	}
+}

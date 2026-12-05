@@ -57,12 +57,16 @@ func (t TypeId) IsDirect() bool {
 	return tag == TypeIdTagTypeVariable || tag == TypeIdTagStub
 }
 
-// HasTableSlot reports whether the type is stored in the type table (every type but the
-// directly encoded ones): its index is Index.
-func (t TypeId) HasTableSlot() bool { return !t.IsDirect() }
+// HasTableSlot reports whether the type is stored in the type table: tag 0 and the table
+// tags 0x3-0x7 (not the directly encoded tags 1 and 2, nor the reserved 0x8-0xF). Its index is
+// Index.
+func (t TypeId) HasTableSlot() bool { return tableTagSet>>t.Tag()&1 != 0 }
 
-// Index is the table index of a type with a table slot.
-func (t TypeId) Index() uint32 { return uint32(t) & TypeIdIndexMask }
+const tableTagSet = 1<<TypeIdTagGlobal | 1<<TypeIdTagClass | 1<<TypeIdTagClassN | 1<<TypeIdTagGeneric | 1<<TypeIdTagGenericN | 1<<TypeIdTagParameter
+
+// Index is the table index of a type with a table slot. Any other id keeps its tag bits, which
+// index past the table (a use of it panics instead of reading another type).
+func (t TypeId) Index() uint32 { return uint32(t) & indexMasks[uint32(t)>>TypeIdTagShift] }
 
 // tableTag is the tag of an interned type: 0x3-0x7 for the rigid class and type parameter
 // types described in the layout, 0 otherwise.
@@ -179,6 +183,5 @@ func (t TypeId) Value() TypeData {
 		return TypeData{Kind: KTypeVariable - TypeIdTagTypeVariable + TypeKind(tag), Var: TypeVarId(uint32(t) & (1<<shift - 1)), Nullable: uint32(t)>>shift&1 != 0,
 			ForSubtyping: (uint32(t)>>stubKindShift)&(tag>>1) != 0}
 	}
-	i := uint32(t) & TypeIdIndexMask
-	return typeTable.vals.chunks[i>>chunkBits].Load()[i&(chunkSize-1)]
+	return *t.Data() // tags 0 and 0x3-0x7; Data panics on the reserved tags
 }
