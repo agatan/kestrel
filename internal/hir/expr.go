@@ -1,6 +1,10 @@
 package hir
 
-import "github.com/agatan/ktrs/internal/sema"
+import (
+	"fmt"
+
+	"github.com/agatan/ktrs/internal/sema"
+)
 
 type Expr struct {
 	Source Source
@@ -846,6 +850,9 @@ type Body struct {
 	// ExprAnnotations are the annotations of annotated expressions / statements (a side
 	// table: almost no expression has any).
 	ExprAnnotations map[ExprId][]ExprId
+	// Released: the arena was released once its file was done (body.Phase.TryEvict); reading
+	// it is a bug.
+	Released bool
 }
 
 func (b *Body) Expr(id ExprId) *Expr          { return &b.Exprs[id.Idx()] }
@@ -884,4 +891,10 @@ type File struct {
 	Bodies       []Body
 }
 
-func (f *File) Body(id BodyId) *Body { return &f.Bodies[id.Idx()] }
+func (f *File) Body(id BodyId) *Body {
+	b := &f.Bodies[id.Idx()]
+	if b.Released {
+		panic(fmt.Sprintf("hir: body %d of file %d was released after its file was done (a reader the release does not know)", id, f.Id))
+	}
+	return b
+}

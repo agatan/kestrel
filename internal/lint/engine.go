@@ -562,6 +562,19 @@ type Worker struct {
 	s scratch
 }
 
+// ReadsOtherFiles reports whether an active rule reads the resolved bodies of other files
+// through the semantic model (InspectDeclaration): SuspendFunWithCoroutineScopeReceiver,
+// which follows the functions a function calls. Such a lint needs every file's bodies until
+// it is done.
+func (e *Engine) ReadsOtherFiles() bool {
+	for i := range e.rules {
+		if e.rules[i].meta.ID == "SuspendFunWithCoroutineScopeReceiver" {
+			return true
+		}
+	}
+	return false
+}
+
 // NewWorker is a worker of e.
 func (e *Engine) NewWorker() *Worker {
 	w := &Worker{e: e}

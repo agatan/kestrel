@@ -111,6 +111,10 @@ type FileBodies struct {
 	done  chan struct{}
 	// body: the pipelined phase resolves the file's bodies (not only its implicit types).
 	body bool
+	// res is the residency of the file's bodies, pins the leases (evict.go).
+	resMu sync.Mutex
+	res   uint8
+	pins  int
 }
 
 type recordedCheckerDiagnostics struct {
@@ -206,7 +210,9 @@ func (p *Phase) fileBodies(file sema.FileId) *FileBodies {
 
 // Resolved is the published resolution of a body (nil: none).
 func (p *Phase) Resolved(file sema.FileId, body sema.BodyId) *ResolvedBody {
-	return p.fileBodies(file).bodies[body.Idx()].Load()
+	r := p.fileBodies(file).bodies[body.Idx()].Load()
+	checkResident(r, file, body)
+	return r
 }
 
 // ResolvedAwait is Resolved for a reader of another file's bodies in a pipelined body phase
@@ -232,6 +238,7 @@ func (p *Phase) FileResults(file sema.FileId) []*ResolvedBody {
 	var out []*ResolvedBody
 	for i := range f.bodies {
 		if b := f.bodies[i].Load(); b != nil {
+			checkResident(b, file, sema.BodyIdOf(i))
 			out = append(out, b)
 		}
 	}

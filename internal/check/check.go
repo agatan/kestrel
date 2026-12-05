@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agatan/ktrs/internal/project"
+	"github.com/agatan/ktrs/internal/resolve/body"
 	"github.com/agatan/ktrs/internal/syntax"
 )
 
@@ -21,6 +22,8 @@ type Options struct {
 	TypesOnly bool
 	// Version is the ktrs version of the JSON document.
 	Version string
+	// keepBodies keeps every body (the release oracle of the tests).
+	keepBodies bool
 }
 
 // Run is `ktrs check <dir>`: the process exit code (0 passed, 1 diagnostics, 2 ktrs could not
@@ -192,7 +195,11 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 	if fp != nil {
 		contentKeys = fp.contents.keys
 	}
-	fresh, typed, err := typeCheck(p, jdk, analyze, parsed, contentKeys, pl, stderr)
+	// A file's bodies are released once its checkers and typed lint ran, unless something reads
+	// them after the phase: --fix lints type-resolution groups after it, and a rule reading
+	// other files' bodies (InspectDeclaration) reads them from any file's lint.
+	evict := body.EvictionEnabled() && !o.keepBodies && !o.Fix && !slices.ContainsFunc(groups, func(g *lintGroup) bool { return g.typed && g.engine.ReadsOtherFiles() })
+	fresh, typed, err := typeCheck(p, jdk, analyze, parsed, contentKeys, pl, evict, stderr)
 	// A file read for the analysis that is not the content fingerprinted (changed during the
 	// run): no result of this run is cached, as its keys would not describe it.
 	changedDuringRun := typed != nil && len(typed.a.Changed) > 0

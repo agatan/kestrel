@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -102,7 +103,7 @@ func lineCol(text []byte, offset int) (int, int) {
 // typeCheck resolves the sessions selected by analyze (over their dependencies): their reports
 // by session index (nil for the others) and the resolution for the type-resolution lint (nil
 // when no session is analyzed). An error is a failure of the analysis (reported).
-func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string]*syntax.Tree, keys map[string]Key, pl *pipelinedLint, stderr io.Writer) ([]*SessionReport, *typedAnalysis, error) {
+func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string]*syntax.Tree, keys map[string]Key, pl *pipelinedLint, evict bool, stderr io.Writer) ([]*SessionReport, *typedAnalysis, error) {
 	n := len(p.Sessions)
 	fresh := make([]*SessionReport, n)
 	if !slices.Contains(analyze, true) {
@@ -165,6 +166,10 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		if pl != nil && !phase.FileFailed(f) {
 			pl.lintFile(view, f)
 		}
+		// Every consumer of the file's bodies in this run is done: release them.
+		if evict && phase.TryEvict(f) {
+			evictedFiles.Add(1)
+		}
 	})
 	t2 := time.Now()
 	pl.done()
@@ -197,6 +202,9 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	}
 	return fresh, newTypedAnalysis(a, phase, header, b.Failures), nil
 }
+
+// evictedFiles counts the files whose bodies a type check released (tests).
+var evictedFiles atomic.Int64
 
 // sessionReports is what every session of a contributes to the report, like kotlinc's message
 // collector per compilation.
