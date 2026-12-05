@@ -105,3 +105,23 @@ func TestListSourcesFollowsLinksOnceAndToleratesMissingRoots(t *testing.T) {
 		t.Errorf("%v, want %v", got, want)
 	}
 }
+
+// Two links to the same directory both list its files, as Gradle's file trees do, whatever the
+// order the directory listing returns them in; excluded directory names are not listed.
+func TestListSourcesAliasesAndExcludedDirs(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, "shared/S.kt", "src/A.kt", "src/build/Gen.kt", "src/p/build/Deep.kt", "src/p/B.kt")
+	for _, name := range []string{"src/z", "src/b"} {
+		if err := os.Symlink(filepath.Join(dir, "shared"), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ListSources(nil, []SourceRoot{{Dir: filepath.Join(dir, "src"), Extensions: []string{".kt"}, ExcludeDirs: []string{"build"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(dir, "src/A.kt"), filepath.Join(dir, "src/b/S.kt"), filepath.Join(dir, "src/p/B.kt"), filepath.Join(dir, "src/z/S.kt")}
+	if !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}

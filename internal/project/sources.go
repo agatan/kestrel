@@ -9,14 +9,17 @@ import (
 	"strings"
 )
 
-// SourceRoot is a source directory the Gradle plugin verified at export time: the task's
-// sources under Dir with one of Extensions are exactly the files a listing of Dir finds (no
-// include/exclude pattern of the source set left one out). ktrs lists it again when it loads the
-// model, so files added, removed or renamed since the export are picked up without Gradle.
-// Models of older plugins have no roots: their `sources` are used as they are.
+// SourceRoot is a source directory the Gradle plugin verified at export time: its source set's
+// and task's patterns select files by extension and exclude whole directories by name only
+// (ExcludeDirs), and the task's sources under Dir with one of Extensions are exactly the files a
+// listing of Dir finds. ktrs lists it again when it loads the model, so files added, removed or
+// renamed since the export are picked up without Gradle. Models of older plugins have no roots:
+// their `sources` are used as they are.
 type SourceRoot struct {
 	Dir        string   `json:"dir"`
 	Extensions []string `json:"extensions"`
+	// ExcludeDirs are directory names (patterns `**/NAME/**`) not listed at any depth.
+	ExcludeDirs []string `json:"excludeDirs"`
 }
 
 // covers: path is a file of the root (under Dir, with one of its extensions).
@@ -61,20 +64,21 @@ func skippedFile(name string) bool {
 		len(name) > 1 && (name[0] == '%' && name[len(name)-1] == '%' || name[0] == '#' && name[len(name)-1] == '#')
 }
 
-// listRoot appends the files of r. Symbolic links are followed, as Gradle's file trees do; a
-// directory reached twice (a link cycle) is listed once.
+// listRoot appends the files of r, in name order. Symbolic links are followed, as Gradle's file
+// trees do: every alias of a directory lists its files (the result does not depend on the
+// listing order); a link back to a directory of the current path (a cycle) is not followed. The
+// plugin's SourceRoots.list does the same.
 func listRoot(r SourceRoot, out *[]string) error {
-	visited := map[string]bool{}
-	var walk func(dir string) error
-	walk = func(dir string) error {
+	var walk func(dir string, ancestors []string) error
+	walk = func(dir string, ancestors []string) error {
 		real, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			return err
 		}
-		if visited[real] {
+		if slices.Contains(ancestors, real) {
 			return nil
 		}
-		visited[real] = true
+		ancestors = append(ancestors, real)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
@@ -91,8 +95,8 @@ func listRoot(r SourceRoot, out *[]string) error {
 			}
 			switch {
 			case info.IsDir():
-				if !skippedDir(e.Name()) {
-					if err := walk(p); err != nil {
+				if !skippedDir(e.Name()) && !slices.Contains(r.ExcludeDirs, e.Name()) {
+					if err := walk(p, slices.Clip(ancestors)); err != nil {
 						return err
 					}
 				}
@@ -105,7 +109,7 @@ func listRoot(r SourceRoot, out *[]string) error {
 	if _, err := os.Stat(r.Dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return walk(r.Dir)
+	return walk(r.Dir, nil)
 }
 
 // listSources replaces the sources of the compilations and detekt tasks that have source roots

@@ -59,6 +59,8 @@ class CompilationInput {
      * The directories are exported so that ktrs lists them when it loads the model.
      */
     List<String> kspOutputDirs
+    /** The source directories ktrs may list again, with their excluded directory names ([SourceRoots#replayableRoots]). */
+    Map<String, List<String>> replayableRoots
 
     static CompilationInput of(Task task) {
         def opts = task.compilerOptions
@@ -95,6 +97,7 @@ class CompilationInput {
             javaParameters: opts.javaParameters,
             pluginOptions: task.hasProperty('pluginOptions') ? task.pluginOptions : null,
             kspOutputDirs: kspOutputDirs,
+            replayableRoots: SourceRoots.replayableRoots(task, javaCompile),
         )
     }
 
@@ -134,8 +137,8 @@ class CompilationInput {
         def java = javaSources == null ? [] : javaSources.files.collect { it.absolutePath }.findAll { path ->
             !kspOutputDirs.any { path.startsWith(it + File.separator) }
         }
-        def roots = SourceRoots.of(sources, ['.kt'], kspOutputDirs)
-        if (javaSources != null) roots += SourceRoots.of(javaSources, ['.java'], kspOutputDirs)
+        def roots = SourceRoots.of(sources, ['.kt'], kspOutputDirs, replayableRoots)
+        if (javaSources != null) roots += SourceRoots.of(javaSources, ['.java'], kspOutputDirs, replayableRoots)
         entry + [sources: (paths(sources) + java).unique().sort(), sourceRoots: roots]
     }
 
@@ -151,6 +154,8 @@ class DetektInput {
     FileCollection sources
     /** The detekt task's properties by name (absent ones are null); read dynamically, see [KtrsPlugin]. */
     Map<String, Object> taskProperties
+    /** The source directories ktrs may list again ([SourceRoots#replayableRoots]). */
+    Map<String, List<String>> replayableRoots
 
     static final List<String> PROPERTIES = ['config', 'baseline', 'buildUponDefaultConfig', 'allRules', 'autoCorrect',
                                             'parallel', 'basePath', 'classpath', 'libraries', 'pluginClasspath', 'detektClasspath']
@@ -161,6 +166,7 @@ class DetektInput {
             task: task.name,
             sources: task.source,
             taskProperties: PROPERTIES.collectEntries { [it, task.hasProperty(it) ? task.property(it) : null] },
+            replayableRoots: SourceRoots.replayableRoots(task, null),
         )
     }
 
@@ -204,28 +210,88 @@ class DetektInput {
     }
 
     Map withSources(Map entry) {
-        entry + [sources: CompilationInput.paths(sources), sourceRoots: SourceRoots.of(sources, ['.kt', '.kts'], [])]
+        entry + [sources: CompilationInput.paths(sources), sourceRoots: SourceRoots.of(sources, ['.kt', '.kts'], [], replayableRoots)]
     }
 }
 
 /**
  * The source directories of a task that ktrs can list again when it loads the model, so that a
  * file added, removed or renamed after the export is seen without running Gradle again
- * (`sourceRoots` of the model; ktrs: project.ListSources). A directory is a root of the task's
- * file tree; it is exported only if listing it now (every file with one of the extensions, as
- * [list], which ktrs repeats) gives exactly the task's files there: a source set with include or
- * exclude patterns that leave a file out keeps the static `sources` list for that directory.
+ * (`sourceRoots` of the model; ktrs: project.ListSources). A root is exported only if
+ *  - it is a source directory of the project's Java or Kotlin source sets whose patterns, and
+ *    the task's, ktrs can replay ([replayableRoots]: includes that select extensions, excludes
+ *    of whole directory names `**&#47;NAME/**`, exported as `excludeDirs`), so that a filter
+ *    which matches no file today still applies to files added later; and
+ *  - listing it now ([list], which ktrs repeats) gives exactly the task's files there.
+ * Anything else keeps the static `sources` list for that directory.
  */
 class SourceRoots {
     /** Gradle's default excludes that can hide a source file (ktrs: skippedDir, skippedFile). */
     static final Set<String> SKIPPED_DIRS = ['.git', '.svn', '.hg', '.bzr', 'CVS', 'SCCS'] as Set
+
+    /** Include patterns that only select source files by extension (compared in lower case). */
+    static final Set<String> EXTENSION_INCLUDES = ['**/*.kt', '**/*.kts', '**/*.java'] as Set
 
     static boolean skippedFile(String name) {
         name.startsWith('.#') || name.startsWith('._') ||
             name.length() > 1 && (name.startsWith('%') && name.endsWith('%') || name.startsWith('#') && name.endsWith('#'))
     }
 
-    static List<Map> of(FileCollection files, List<String> extensions, List<String> excludedDirs) {
+    /**
+     * The directory names that [excludes] exclude, sorted, when ktrs can replay the patterns:
+     * [includes] select extensions only and every exclude is `**&#47;NAME/**`; null otherwise.
+     */
+    static List<String> replayable(Collection<String> includes, Collection<String> excludes) {
+        // The Kotlin compile tasks include every case variant (`**/*.Kt`, ...).
+        if (!includes.every { EXTENSION_INCLUDES.contains(it.toLowerCase(Locale.ROOT)) }) return null
+        SortedSet<String> dirs = new TreeSet<>()
+        for (String e : excludes) {
+            def m = e =~ /^\*\*\/([^\/*?\[\]{}]+)\/\*\*$/
+            if (!m.matches()) return null
+            dirs << m.group(1)
+        }
+        dirs as List
+    }
+
+    /**
+     * The source directories of the project's Java and Kotlin source sets that ktrs may list
+     * again for [task] (and the Java compile [javaTask] of its source set), with the directory
+     * names excluded there: the source set's and the tasks' patterns must be replayable, and a
+     * directory of two source sets with different patterns is left out. Empty when a task has
+     * patterns ktrs cannot replay. Read at configuration time.
+     */
+    static Map<String, List<String>> replayableRoots(Task task, Task javaTask) {
+        List<String> taskExcludes = []
+        for (Task t : [task, javaTask].findAll { it != null }) {
+            if (t.hasProperty('includes') && t.hasProperty('excludes')) {
+                def ex = replayable(t.includes as Collection<String>, t.excludes as Collection<String>)
+                if (ex == null) return [:]
+                taskExcludes += ex
+            }
+        }
+        Map<String, List<String>> out = [:]
+        Set<String> rejected = [] as Set
+        def add = { sds ->
+            def ex = replayable((sds.includes + sds.filter.includes) as Collection<String>, (sds.excludes + sds.filter.excludes) as Collection<String>)
+            sds.srcDirs.each { File d ->
+                def p = d.absolutePath
+                if (ex == null || out.containsKey(p) && out[p] != ex) {
+                    rejected << p
+                } else {
+                    out[p] = ex
+                }
+            }
+        }
+        task.project.extensions.findByName('sourceSets')?.each { add(it.java) }
+        def kotlin = task.project.extensions.findByName('kotlin')
+        if (kotlin != null && kotlin.hasProperty('sourceSets')) {
+            kotlin.sourceSets.each { if (it.hasProperty('kotlin')) add(it.kotlin) }
+        }
+        rejected.each { out.remove(it) }
+        out.collectEntries { k, v -> [k, (v + taskExcludes).unique().sort()] } as Map<String, List<String>>
+    }
+
+    static List<Map> of(FileCollection files, List<String> extensions, List<String> excludedDirs, Map<String, List<String>> replayableRoots) {
         Set<String> listed = [] as Set
         Set<String> candidates = [] as Set
         files.asFileTree.visit { FileVisitDetails d ->
@@ -239,27 +305,34 @@ class SourceRoots {
         }
         def matching = { String path -> extensions.any { path.endsWith(it) } }
         candidates.findAll { root ->
-            !excludedDirs.any { root == it || root.startsWith(it + File.separator) } &&
-                list(new File(root), extensions) == listed.findAll { it.startsWith(root + File.separator) && matching(it) } as Set
-        }.sort().collect { [dir: it, extensions: extensions] }
+            replayableRoots.containsKey(root) &&
+                !excludedDirs.any { root == it || root.startsWith(it + File.separator) } &&
+                list(new File(root), extensions, replayableRoots[root]) == listed.findAll { it.startsWith(root + File.separator) && matching(it) } as Set
+        }.sort().collect { [dir: it, extensions: extensions, excludeDirs: replayableRoots[it]] }
     }
 
-    /** The files under [root] with one of [extensions]; links are followed, a directory reached twice is listed once. */
-    static Set<String> list(File root, List<String> extensions) {
+    /**
+     * The files under [root] with one of [extensions], skipping the directories named in
+     * [excludeDirs]. Links are followed like Gradle's file trees; a link back to a directory of
+     * the current path (a cycle) is not, so every alias of a directory lists its files and the
+     * result does not depend on the listing order.
+     */
+    static Set<String> list(File root, List<String> extensions, List<String> excludeDirs) {
         Set<String> out = [] as Set
-        Set<String> visited = [] as Set
         def walk
-        walk = { File dir ->
-            if (!visited.add(dir.canonicalPath)) return
-            dir.listFiles()?.each { File f ->
+        walk = { File dir, List<String> ancestors ->
+            def real = dir.canonicalPath
+            if (ancestors.contains(real)) return
+            def path = ancestors + [real]
+            (dir.listFiles() ?: []).sort { it.name }.each { File f ->
                 if (f.isDirectory()) {
-                    if (!SKIPPED_DIRS.contains(f.name)) walk(f)
+                    if (!SKIPPED_DIRS.contains(f.name) && !excludeDirs.contains(f.name)) walk(f, path)
                 } else if (f.isFile() && !skippedFile(f.name) && extensions.any { f.name.endsWith(it) }) {
                     out << f.absolutePath
                 }
             }
         }
-        if (root.isDirectory()) walk(root)
+        if (root.isDirectory()) walk(root, [])
         out
     }
 }

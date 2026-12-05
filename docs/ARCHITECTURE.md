@@ -219,10 +219,14 @@ The same holds for the hand-written sources: a compilation's and a detekt task's
 the files at export time, so a file added, removed or renamed afterwards would make a cached model
 stale. The export also records `sourceRoots` (a directory and the extensions listed there:
 `.kt` for Kotlin compilations, `.java` for their Java sources, `.kt`/`.kts` for detekt tasks),
-and only for a directory whose listing at export time gives exactly the task's files there (a
-source set whose include or exclude patterns leave a file out keeps the static list). When it
-loads the model, ktrs replaces the files under those roots by a fresh listing (Gradle's default
-excludes such as `.git` and `.#*` skipped, links followed) and keeps the other files of `sources`.
+only for a source directory of the project's Java or Kotlin source sets whose patterns and the
+task's ktrs can replay (includes that select extensions; excludes of whole directory names,
+`**/NAME/**`, exported as `excludeDirs`), so that a filter matching no file today still applies
+to later files, and only when its listing at export time gives exactly the task's files there.
+Any other pattern keeps the static list. When it loads the model, ktrs replaces the files under
+those roots by a fresh listing (Gradle's default excludes such as `.git` and `.#*` skipped; links
+followed, every alias of a directory listed, a link back into the current path not) and keeps
+the other files of `sources`.
 Models without `sourceRoots` (older plugins) use `sources` as they are.
 
 The `ktrs` CLI never starts Gradle or KSP itself, and `ktrs check` has no option to generate
