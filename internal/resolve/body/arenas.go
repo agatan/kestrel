@@ -92,6 +92,15 @@ func (a *workerArenas) release() {
 	freeArenas.mu.Unlock()
 }
 
+// dropFreeArenas lets the collector have the free arenas (once a body phase is over: the
+// transformers made afterwards, on demand, are few).
+func dropFreeArenas() {
+	freeArenas.mu.Lock()
+	clear(freeArenas.free)
+	freeArenas.free = freeArenas.free[:0]
+	freeArenas.mu.Unlock()
+}
+
 // Release ends the transformer: its arenas are reset and reused by others. Nothing of the
 // transformer but its published results may be used afterwards.
 func (b *Transformer) Release() {

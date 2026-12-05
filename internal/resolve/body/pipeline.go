@@ -143,6 +143,7 @@ func RunFor(p *Phase, parallel bool, body func(sema.SessionId) bool) Timings {
 	}
 	runPhase(bodyFiles, false)
 	t3 := time.Now()
+	dropFreeArenas()
 	t.Status, t.ImplicitTypes, t.BodyResolve = t1.Sub(t0), t2.Sub(t1), t3.Sub(t2)
 	slices.SortFunc(t.Failures, func(a, b FileFailure) int { return cmp.Compare(a.File, b.File) })
 	return t
@@ -231,6 +232,7 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 		})
 	}
 	wg.Wait()
+	dropFreeArenas()
 	p.pipeline.Store(nil)
 	t.Failures = pl.failures
 	slices.SortFunc(t.Failures, func(a, b FileFailure) int { return cmp.Compare(a.File, b.File) })
