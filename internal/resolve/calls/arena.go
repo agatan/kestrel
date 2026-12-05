@@ -61,3 +61,24 @@ func (a *Arena) callInfo() *CallInfo {
 	}
 	return a.callInfos.New()
 }
+
+// ArenaMark is a position of an Arena (Mark, Reset).
+type ArenaMark struct {
+	inference                                           inference.ArenaMark
+	candidates, sinks, collectors, factories, callInfos slab.Mark
+}
+
+// Mark is the current position of the arena.
+func (a *Arena) Mark() ArenaMark {
+	return ArenaMark{a.Inference.Mark(), a.candidates.Mark(), a.sinks.Mark(), a.collectors.Mark(), a.factories.Mark(), a.callInfos.Mark()}
+}
+
+// Reset frees the objects allocated since m (slab.Slab.Reset): none may be used again.
+func (a *Arena) Reset(m ArenaMark) {
+	a.Inference.Reset(m.inference)
+	a.candidates.Reset(m.candidates)
+	a.sinks.Reset(m.sinks)
+	a.collectors.Reset(m.collectors)
+	a.factories.Reset(m.factories)
+	a.callInfos.Reset(m.callInfos)
+}

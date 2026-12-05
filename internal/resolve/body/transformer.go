@@ -157,8 +157,9 @@ type Transformer struct {
 	Cfa *CfaState
 	// realVariables are the canonical real variables of DataFlowVariable keys, by hash.
 	realVariables map[uint64][]*dfa.RealVariable
-	// callArena allocates the file's calls and constraint systems (one worker per transformer).
-	callArena calls.Arena
+	// arenas allocate the transformer's calls, constraint systems and flows (reused once it is
+	// released: see workerArenas).
+	arenas *workerArenas
 }
 
 // NewTransformer creates the resolver of one file.
@@ -168,7 +169,8 @@ func NewTransformer(p *Phase, session sema.SessionId, fileIdx uint32, implicitTy
 	}
 	s := p.R.Session(session)
 	ss := p.ScopeSession(session)
-	return &Transformer{
+	arenas := acquireArenas()
+	t := &Transformer{
 		Phase: p, R: p.R, Session: session, CallSession: p.CallSession(session), SS: ss, TC: ts.NewContext(ss.Env),
 		File: s.File(fileIdx), FileIdx: fileIdx, FileSymbols: &s.Sources.FileSymbols[fileIdx],
 		Calls:                                  CallState{CandidateOf: map[dfa.ExprRef]*calls.Candidate{}, Qualifiers: map[dfa.ExprRef]*calls.ResolvedQualifier{}},
@@ -191,7 +193,10 @@ func NewTransformer(p *Phase, session sema.SessionId, fileIdx uint32, implicitTy
 		LocalClassMembers:                      map[sema.DeclId]*LocalClassMember{},
 		JumpedLocalMembers:                     map[declInBody]struct{}{},
 		Cfa:                                    newCfaState(implicitTypeOnly),
+		arenas:                                 arenas,
 	}
+	t.DFA.UseFlows(&arenas.flows)
+	return t
 }
 
 // Builtin are the standard types.

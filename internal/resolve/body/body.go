@@ -226,6 +226,7 @@ func (p *Phase) ResolvedAwait(file sema.FileId, body sema.BodyId) *ResolvedBody 
 // published first).
 func (p *Phase) Publish(file sema.FileId, b *ResolvedBody) *ResolvedBody {
 	cell := &p.fileBodies(file).bodies[b.Body.Idx()]
+	b.freeze()
 	if cell.CompareAndSwap(nil, b) {
 		return b
 	}

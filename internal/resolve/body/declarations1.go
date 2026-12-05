@@ -34,7 +34,7 @@ func ResolveFile(p *Phase, session sema.SessionId, fileIdx uint32, implicitTypeO
 	defer lease.Release()
 	t := NewTransformer(p, session, fileIdx, implicitTypeOnly)
 	t.transformFile()
-	t.DFA.GraphBuilder.Release()
+	t.Release()
 }
 
 // enterFile is withFile: the importing scopes of the file.
@@ -58,8 +58,13 @@ func (b *Transformer) transformFile() {
 	if !b.ImplicitTypeOnly {
 		b.transformFileAnnotations(b.File.FileAnnotations, nil)
 	}
+	// A top-level declaration's calls, constraint systems and flows are done with once it is
+	// transformed (its bodies are published; the file's graph keeps only its structure): the
+	// arenas go back to the mark after the file was entered (workerArenas).
+	mark := b.arenas.mark()
 	for _, d := range b.File.Declarations {
 		b.transformDeclaration(hir.FileRef(d))
+		b.arenas.reset(mark)
 	}
 	g, ok := b.DFA.ExitFile(b.DfaHost())
 	cfg := &b.DFA.GraphBuilder.Cfg

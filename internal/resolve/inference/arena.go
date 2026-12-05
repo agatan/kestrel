@@ -41,3 +41,19 @@ func (a *Arena) variable() *VariableWithConstraints {
 	}
 	return a.variables.New()
 }
+
+// ArenaMark is a position of an Arena (Mark, Reset).
+type ArenaMark struct{ systems, constraints, initials, variables slab.Mark }
+
+// Mark is the current position of the arena.
+func (a *Arena) Mark() ArenaMark {
+	return ArenaMark{a.systems.Mark(), a.constraints.Mark(), a.initials.Mark(), a.variables.Mark()}
+}
+
+// Reset frees the objects allocated since m (slab.Slab.Reset): none may be used again.
+func (a *Arena) Reset(m ArenaMark) {
+	a.systems.Reset(m.systems)
+	a.constraints.Reset(m.constraints)
+	a.initials.Reset(m.initials)
+	a.variables.Reset(m.variables)
+}
