@@ -59,8 +59,8 @@ class CompilationInput {
      * The directories are exported so that ktrs lists them when it loads the model.
      */
     List<String> kspOutputDirs
-    /** The source directories ktrs may list again, with their excluded directory names ([SourceRoots#replayableRoots]). */
-    Map<String, List<String>> replayableRoots
+    /** The source directories ktrs may list again, with their patterns ([SourceRoots#replayableRoots]). */
+    Map<String, Map> replayableRoots
 
     static CompilationInput of(Task task) {
         def opts = task.compilerOptions
@@ -155,7 +155,7 @@ class DetektInput {
     /** The detekt task's properties by name (absent ones are null); read dynamically, see [KtrsPlugin]. */
     Map<String, Object> taskProperties
     /** The source directories ktrs may list again ([SourceRoots#replayableRoots]). */
-    Map<String, List<String>> replayableRoots
+    Map<String, Map> replayableRoots
 
     static final List<String> PROPERTIES = ['config', 'baseline', 'buildUponDefaultConfig', 'allRules', 'autoCorrect',
                                             'parallel', 'basePath', 'classpath', 'libraries', 'pluginClasspath', 'detektClasspath']
@@ -238,10 +238,12 @@ class SourceRoots {
     }
 
     /**
-     * The directory names that [excludes] exclude, sorted, when ktrs can replay the patterns:
-     * [includes] select extensions only and every exclude is `**&#47;NAME/**`; null otherwise.
+     * The patterns as ktrs replays them, when it can: [includes] select extensions only and
+     * every exclude is `**&#47;NAME/**`. `extensions` are the extensions the includes allow
+     * (null: no include, every extension), `excludeDirs` the excluded directory names, sorted;
+     * null when the patterns cannot be replayed.
      */
-    static List<String> replayable(Collection<String> includes, Collection<String> excludes) {
+    static Map replayable(Collection<String> includes, Collection<String> excludes) {
         // The Kotlin compile tasks include every case variant (`**/*.Kt`, ...).
         if (!includes.every { EXTENSION_INCLUDES.contains(it.toLowerCase(Locale.ROOT)) }) return null
         SortedSet<String> dirs = new TreeSet<>()
@@ -250,7 +252,8 @@ class SourceRoots {
             if (!m.matches()) return null
             dirs << m.group(1)
         }
-        dirs as List
+        def extensions = includes.isEmpty() ? null : includes.collect { it.toLowerCase(Locale.ROOT).substring('**/*'.length()) } as SortedSet
+        [extensions: extensions, excludeDirs: dirs as List]
     }
 
     /**
@@ -258,27 +261,37 @@ class SourceRoots {
      * again for [task] (and the Java compile [javaTask] of its source set), with the directory
      * names excluded there: the source set's and the tasks' patterns must be replayable, and a
      * directory of two source sets with different patterns is left out. Empty when a task has
-     * patterns ktrs cannot replay. Read at configuration time.
+     * patterns ktrs cannot replay. Each directory maps to `excludeDirs` and `extensions` (the
+     * extensions the include patterns allow: those of every task, intersected; of the source
+     * sets of the directory, joined, since any of them may feed the task; null: no restriction).
+     * Read at configuration time.
      */
-    static Map<String, List<String>> replayableRoots(Task task, Task javaTask) {
+    static Map<String, Map> replayableRoots(Task task, Task javaTask) {
         List<String> taskExcludes = []
+        Set<String> taskExtensions = null
         for (Task t : [task, javaTask].findAll { it != null }) {
             if (t.hasProperty('includes') && t.hasProperty('excludes')) {
-                def ex = replayable(t.includes as Collection<String>, t.excludes as Collection<String>)
-                if (ex == null) return [:]
-                taskExcludes += ex
+                def r = replayable(t.includes as Collection<String>, t.excludes as Collection<String>)
+                if (r == null) return [:]
+                taskExcludes += r.excludeDirs
+                if (r.extensions != null) {
+                    taskExtensions = taskExtensions == null ? r.extensions : taskExtensions.intersect(r.extensions) as Set
+                }
             }
         }
-        Map<String, List<String>> out = [:]
+        Map<String, Map> out = [:]
         Set<String> rejected = [] as Set
         def add = { sds ->
-            def ex = replayable((sds.includes + sds.filter.includes) as Collection<String>, (sds.excludes + sds.filter.excludes) as Collection<String>)
+            def r = replayable((sds.includes + sds.filter.includes) as Collection<String>, (sds.excludes + sds.filter.excludes) as Collection<String>)
             sds.srcDirs.each { File d ->
                 def p = d.absolutePath
-                if (ex == null || out.containsKey(p) && out[p] != ex) {
+                def seen = out[p]
+                if (r == null || seen != null && seen.excludeDirs != r.excludeDirs) {
                     rejected << p
+                } else if (seen == null) {
+                    out[p] = [excludeDirs: r.excludeDirs, extensions: r.extensions]
                 } else {
-                    out[p] = ex
+                    seen.extensions = seen.extensions == null || r.extensions == null ? null : (seen.extensions + r.extensions) as SortedSet
                 }
             }
         }
@@ -288,10 +301,14 @@ class SourceRoots {
             kotlin.sourceSets.each { if (it.hasProperty('kotlin')) add(it.kotlin) }
         }
         rejected.each { out.remove(it) }
-        out.collectEntries { k, v -> [k, (v + taskExcludes).unique().sort()] } as Map<String, List<String>>
+        out.collectEntries { k, v ->
+            Set<String> extensions = v.extensions
+            if (taskExtensions != null) extensions = extensions == null ? taskExtensions : extensions.intersect(taskExtensions) as Set
+            [k, [excludeDirs: (v.excludeDirs + taskExcludes).unique().sort(), extensions: extensions == null ? null : (extensions as List).sort()]]
+        } as Map<String, Map>
     }
 
-    static List<Map> of(FileCollection files, List<String> extensions, List<String> excludedDirs, Map<String, List<String>> replayableRoots) {
+    static List<Map> of(FileCollection files, List<String> taskExtensions, List<String> excludedDirs, Map<String, Map> replayableRoots) {
         Set<String> listed = [] as Set
         Set<String> candidates = [] as Set
         files.asFileTree.visit { FileVisitDetails d ->
@@ -303,12 +320,19 @@ class SourceRoots {
                 candidates << path.substring(0, path.length() - rel.length() - 1)
             }
         }
-        def matching = { String path -> extensions.any { path.endsWith(it) } }
+        // The extensions listed under a root: the task's, narrowed by the include patterns (a
+        // detekt task that includes `**/*.kt` only must not list a `.kts` file added later).
+        def extensionsOf = { String root ->
+            List<String> allowed = replayableRoots[root].extensions
+            allowed == null ? taskExtensions : taskExtensions.findAll { allowed.contains(it) }
+        }
         candidates.findAll { root ->
-            replayableRoots.containsKey(root) &&
-                !excludedDirs.any { root == it || root.startsWith(it + File.separator) } &&
-                list(new File(root), extensions, replayableRoots[root]) == listed.findAll { it.startsWith(root + File.separator) && matching(it) } as Set
-        }.sort().collect { [dir: it, extensions: extensions, excludeDirs: replayableRoots[it]] }
+            if (!replayableRoots.containsKey(root) || excludedDirs.any { root == it || root.startsWith(it + File.separator) }) return false
+            List<String> extensions = extensionsOf(root)
+            !extensions.isEmpty() &&
+                list(new File(root), extensions, replayableRoots[root].excludeDirs) ==
+                listed.findAll { path -> path.startsWith(root + File.separator) && extensions.any { path.endsWith(it) } } as Set
+        }.sort().collect { [dir: it, extensions: extensionsOf(it), excludeDirs: replayableRoots[it].excludeDirs] }
     }
 
     /**

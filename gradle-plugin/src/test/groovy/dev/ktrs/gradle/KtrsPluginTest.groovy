@@ -193,16 +193,19 @@ class KtrsPluginTest {
         new File(temporary.root, 'build.gradle').text = """
             plugins { id 'java'; id 'dev.ktrs' }
             sourceSets {
-                main { java { srcDir 'src/main/kotlin' } }
+                // The Java source sets select .java files only: let them hold Kotlin files too.
+                main { java { srcDir 'src/main/kotlin'; filter.include '**/*.kt', '**/*.kts' } }
                 // Matches no file today: a Never.kt added later must stay excluded.
-                test { java { srcDir 'src/test/kotlin'; exclude '**/Never.kt' } }
-                gen { java { srcDir 'src/gen/kotlin' } }
+                test { java { srcDir 'src/test/kotlin'; filter.include '**/*.kt', '**/*.kts'; exclude '**/Never.kt' } }
+                gen { java { srcDir 'src/gen/kotlin'; filter.include '**/*.kt', '**/*.kts' } }
             }
             def kt = { it.include('**/*.kt', '**/*.kts') }
             tasks.register('detektMain', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); kt(it) }
             tasks.register('detektTest', dev.detekt.gradle.Detekt) { source('src/test/kotlin'); kt(it) }
             tasks.register('detektGen', dev.detekt.gradle.Detekt) { source('src/gen/kotlin'); kt(it); exclude('**/build/**') }
             tasks.register('detektOdd', dev.detekt.gradle.Detekt) { source('src/odd'); kt(it) }
+            // Includes .kt only: a .kts file added later must not be listed.
+            tasks.register('detektKtOnly', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); include('**/*.kt') }
             tasks.register('detektSkip', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); kt(it); exclude('**/Skip.kt') }
         """
         runner('ktrsModel').build()
@@ -217,6 +220,7 @@ class KtrsPluginTest {
         assertEquals(["${root}/src/gen/kotlin/p/G.kt".toString()], byTask.detektGen.sources)
         assertEquals([], byTask.detektOdd.sourceRoots)
         assertEquals([], byTask.detektSkip.sourceRoots)
+        assertEquals([[dir: "${root}/src/main/kotlin".toString(), extensions: ['.kt'], excludeDirs: []]], byTask.detektKtOnly.sourceRoots)
     }
 
     private GradleRunner runner(String... args) {
