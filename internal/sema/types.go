@@ -359,6 +359,73 @@ type TypeData struct {
 	// list is the slab range of Args (KClass) or Types (KIntersection).
 	list    slabRef
 	attrsID uint32
+	// flags are the TypeFlags of the type and everything in it (computed when interned).
+	flags uint8
+}
+
+// TypeFlags tell what a type contains anywhere in it (arguments, bounds, components, the types
+// of its attributes), so that a walk looking for one of them can skip a type without it. A
+// captured type has them all (its constructor's types are not known when it is interned).
+const (
+	TypeFlagTypeParameter uint8 = 1 << iota
+	TypeFlagTypeVariable        // a type variable or stub type
+	TypeFlagCaptured
+	TypeFlagFlexible // a flexible or dynamic type
+	TypeFlagError
+	typeFlagsAll = 1<<5 - 1
+)
+
+// Flags are the TypeFlags of t (all of them for an id of no table: an inference-local id).
+func (t TypeId) Flags() uint8 {
+	switch t.Tag() {
+	case TypeIdTagTypeVariable, TypeIdTagStub:
+		return TypeFlagTypeVariable
+	case TypeIdTagClass, TypeIdTagClassN:
+		return 0
+	case TypeIdTagParameter:
+		return TypeFlagTypeParameter
+	case TypeIdTagGlobal, TypeIdTagGeneric, TypeIdTagGenericN:
+		return t.Data().flags
+	}
+	return typeFlagsAll
+}
+
+// flagsOf are the TypeFlags of the type d describes, with attributes a.
+func (d *TypeSpec) flagsOf(a *Attrs) uint8 {
+	var f uint8
+	switch d.Kind {
+	case KTypeParameter:
+		f = TypeFlagTypeParameter
+	case KTypeVariable, KStub:
+		f = TypeFlagTypeVariable
+	case KCaptured:
+		return typeFlagsAll
+	case KFlexible, KDynamic:
+		f = TypeFlagFlexible
+	case KError:
+		f = TypeFlagError
+	}
+	for _, p := range d.Args {
+		if p.Kind != ProjStar {
+			f |= p.Type.Flags()
+		}
+	}
+	for _, x := range d.Types {
+		f |= x.Flags()
+	}
+	for _, x := range [...]TypeId{d.Lower, d.Upper} {
+		if x != 0 {
+			f |= x.Flags()
+		}
+	}
+	if a != nil {
+		for _, x := range [...]TypeId{a.Abbreviation, a.RefinedTypeForDataFlow, a.ExplicitTypeArgument} {
+			if x != 0 {
+				f |= x.Flags()
+			}
+		}
+	}
+	return f
 }
 
 func (d *TypeData) Original() TypeId                   { return d.Lower }
@@ -578,7 +645,7 @@ func Intern(d TypeSpec) TypeId {
 		}
 		stored := TypeData{Kind: d.Kind, Nullable: d.Nullable, ForSubtyping: d.ForSubtyping, ErrNullable: d.ErrNullable, Class: d.Class,
 			Param: d.Param, Var: d.Var, Constructor: d.Constructor, Lower: d.Lower, Upper: d.Upper, ErrorID: d.ErrorID, Lit: d.Lit,
-			attrsID: attrs}
+			attrsID: attrs, flags: d.flagsOf(d.Attrs)}
 		switch d.Kind {
 		case KClass:
 			stored.list = projSlab.add(d.Args)
