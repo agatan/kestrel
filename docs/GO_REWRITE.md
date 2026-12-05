@@ -3013,6 +3013,52 @@ edit target and `determinism.sh` (byte-identical output under GOMAXPROCS 1, 2, 4
 repeated). P0's own changes (counters off) left pilot byte-identical through `verify.sh`, and
 the diagnostics of Exposed and komga equal to the baseline's and between 1 and 12 threads.
 
+## Zero-base plan, P1: Java class builds without races (lazy members measured, not adopted)
+
+**Review fixes of P0 first.** The gate scripts fail on runs that did not complete (exit 0 or 1
+and the closing `cache:` line required of both binaries), compare JSON too, and `verify.sh`
+restores the edited file on any exit (`edit.py path`); `oracle.sh` adds cached-vs-cold and
+`--fix` on copies of the workload (the model rewritten to the copy; never run while it names
+the original). The counters write nothing on the hot paths when off (07635a94, 8db3a255).
+
+**Deduplicated builds (e156bf0b, 312d889d, d01706ec).** `internal/flight` deduplicates
+concurrent computations of one key: a goroutine needing a value another goroutine is computing
+waits for it, unless the wait would close a cycle of waiting goroutines (one process-wide
+waits-for graph, shared with the implicit return types of the body phase) or the goroutine
+re-enters its own computation; then it computes too, as before. Applied to the binary model of
+a located class (a waiter takes the model when its classpath resolves the model's classes the
+same way; a build that finds an equal model stored meanwhile returns it instead of keeping its
+own copy), the Java facade's class and declaration builds, and the library provider's memoized
+lookups. Lost builds (komga): facade 27% -> 0%, binary models 31% -> 0%, declarations 7% ->
+0.2%, library lookups 7% -> 1.3%.
+
+Cold `ktrs check`, P0 (72f07856) against P1 (d01706ec), interleaved, medians (wall, CPU, RSS:
+10 rounds; allocation: 3 rounds of `KTRS_MEMSTATS`; live heap: `inuse_space` after the final
+GC, MiB as pprof prints it):
+
+| | pilot P0 / P1 | Exposed P0 / P1 | komga P0 / P1 |
+|---|---|---|---|
+| wall | 0.40 / 0.41 s | 0.60 / 0.60 s | 0.41 / **0.38 s (-7%)** |
+| CPU | 3.96 / 3.88 s | 6.27 / 6.31 s | 4.04 / **3.45 s (-15%)** |
+| allocated | 2,181 / **2,065 MB (-5%)** | 3,335 / 3,349 MB | 2,816 / **2,214 MB (-21%)** |
+| live heap | 451 / **430 MiB (-5%)** | 686 / 690 MiB | 458 / **435 MiB (-5%)** |
+| max RSS | 1,645 / 1,724 MB | 2,225 / 2,150 MB | 1,912 / **1,375 MB (-28%)** |
+
+Exposed loads few binary classes concurrently (its races were under 2%) and is unchanged;
+pilot's and Exposed's wall, CPU and RSS differences are within noise. Output: text, checkstyle
+and JSON of the three projects byte-identical between P0 and P1, between 1 and 12 threads,
+and between cold and cached runs.
+
+**Measured, not adopted: binary members decoded on demand** (commit 5e3d7d3b, not merged). Binary class models kept their members undecoded and
+decoded them per resolution on first request; a non-allocating signature scanner (equal to the
+parser on the JDK's signatures, 10k+ mutations and a fuzz target) and a validation of the
+members made a class with malformed members fail to load at the same point as before (33
+inconsistency cases agree with the eager build). komga then decodes the members of only 48% of
+its binary models, yet allocation stayed equal (the classes that skip decoding are small:
+building -122 MB, decoding +125 MB, the owned class file copies +40 MB), wall and CPU did not
+move on any project, and komga's live heap grew 437 -> 452 MiB. The counter "members never
+built" (54-72% of classes) counts classes, not bytes: the members that cost are those used.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
