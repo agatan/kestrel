@@ -193,6 +193,9 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		}
 	})
 	t2 := time.Now()
+	if perfcount.On {
+		body.ReportRetainedBodies(phase, stderr)
+	}
 	if err := perfcount.HeapSnapshot("body-end"); err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 	}
