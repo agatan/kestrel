@@ -114,7 +114,10 @@ No-Go for the header-only CheckImports, W6 and W7) and restored the inlining of
 `TypeId.Data` (W1a: wall -2.2 to -4.5%, 1-thread instructions -1.6 to -3.8%) (GO_REWRITE.md,
 "Wave 2, W0 and W1a"). Batch 1 (W1b alias bits, dense class memo, type id tags; W2 call
 state slice, isHidden prefilter, invoke receiver probe) took 1-thread instructions down
-another 4.9-8.4% and wall 1.3-2.7% (GO_REWRITE.md, "Wave 2, batch 1").
+another 4.9-8.4% and wall 1.3-2.7% (GO_REWRITE.md, "Wave 2, batch 1"). Batch 2 (W3 lock-free
+supertypes cache with a class hierarchy index; W4a direct expression checker dispatch; W4c
+upper bound summary; W3c and W4b measured and parked) took 1-thread instructions down 1.1-1.9%,
+and Exposed's wall down 2.8% (GO_REWRITE.md, "Wave 2, batch 2").
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),

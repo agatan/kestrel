@@ -3532,6 +3532,82 @@ ones (hits in memo tables and name sets). The live heap is 3-6% higher. That fig
 profile per binary, and the dense memo's own A/B put it at -7 to +8 MiB, so the cause is not
 established.
 
+## Wave 2, batch 2: W2c review fixes, W3 (supertypes, hooks), W4 (checkers)
+
+**W2c review fixes.**
+- *a13d71e5.* `KTRS_VERIFY_TOWER_FUSION` checks the collector state before successful
+  candidates and forwarded diagnostics are cleared: a predicted-empty task that consumed any
+  candidate panics.
+- *b8078018.* The explicit receiver probe also asks the original type's scope of a stable smart
+  cast (`x is Mark` with `x: Inv` keeps `Inv.foo` reachable). This is tested in
+  `internal/check/invokeprobe_test.go`.
+- *0bc224a2.* Reserved tags 0x8-0xF have no table slot: `HasTableSlot` is a tag set, and
+  `Index` and `Value` mask by tag.
+
+**W3.**
+- *W3a/W3b (a09b5200).* The corresponding supertypes cache is lock-free (a chunked directory,
+  first entry wins) and keeps the superclass set of each class. `Superclasses`,
+  `HasSuperclass` and `StarProjectedSubtypeByHierarchy` answer the argument-mismatch fast
+  reject and `shouldSkipCandidateWithInconsistentExtensionReceiver` without a subtype check.
+  An alias on the right-hand side is never decided: `Alias<T> = Pair<String, T>` keeps `String`
+  under star projection, so it falls back to the checker. `TestStarProjectedSubtypeByHierarchy`
+  covers that case, including `Pair<Int, Int>` against `Alias<*>`.
+  `KTRS_VERIFY_HIERARCHY=1` compares every decided answer with the old path; there were no
+  mismatches over the tests, the conformance suite and the three workloads. 1-thread
+  instructions: -1.20 / -1.70 / -2.68%.
+- *W3c, measured, not adopted (`agatan/w3c-devirt-parked`).* `NoHooks` calls were already
+  devirtualized (`plainHooks`). Of the injector's hooks, `RunForEquality` and
+  `CustomIsSubtypeOf` are no-ops in both implementations. Removing them from the interface
+  changed instructions by +0.13 / +0.16 / -2.67% (komga is bimodal). `AddSubtypeConstraint`,
+  `GetLowerCapturedTypePolicy` and `RunForkingPoint` do real work, and making them static would
+  take generics across `TypeCheckerState`. The injector's hooks account for 1.3% of allocation.
+
+**W4.**
+- *W4a (a731d366).* The expression checkers are called directly from a switch on the
+  `ExprKind`. `TestExprDispatchGenerated` generates both `checkExpressionDirect` and the list
+  path from one table (`exprDispatch`) and JVM's lists. Each direct call runs between
+  `beginCall` and `endCall`, so the call log numbers calls the same way in recording and in
+  `patchedForDefault` replay. The list path stays for perf counters and for lists changed after
+  generation (checked once, by function pointer). Diagnostics are identical. Instructions:
+  -0.26% (Exposed, median of 6), -0.09% (pilot).
+- *W4b, measured.* In a 1-thread CPU profile of Exposed, the inheritance checkers take 3.45%,
+  nearly all of it in `notImplementedOverrideChecker`. It is the first of four checkers (batch25, 29, 32, 34)
+  that enumerate every callable name through the session-cached use-site scope, so it pays
+  for `delegatedList`, which the other three reuse. The per-class summary already exists in
+  that cache, so a shared summary has no repeated work left to remove. The kotlinc 2.4.21
+  check of `G<T> : A(), I` was not needed. Pre-sizing the delegated map
+  (`agatan/w4b-presize-parked`) moved map growth from 2.69% to 1.08% of CPU, but
+  `delegatedList` grew by as much: -0.13 / -0.16%.
+- *W4c (25f3e55a).* `upperBoundViolatedQualifiedAccessChecker` (1.1% of CPU in the sampled
+  counters, larger than any of the seven inheritance checkers except one) returns early for a
+  call with no written type arguments if all its type parameters are bounded only by `Any?`
+  and its inferred arguments carry no source. That spares interning a copy of each inferred
+  argument with a source attached. `KTRS_VERIFY_W4_CHECKERS=1` runs the full check wherever the
+  summary skipped it, and panics if the check reports anything. It reported nothing over the
+  conformance suite and the three workloads. The checker's time on Exposed went from 37.5 to
+  24.3 ms. Instructions: Exposed -0.18 to -0.65% over three A/Bs, pilot -0.08 to +0.31%. The
+  summaries for deprecation, opt-in and missing dependency (0.6-1.0% of CPU each in the
+  counters) are not built.
+
+10 interleaved cold rounds (wall and CPU: interquartile means; RSS: median), 10 rounds at 1
+thread (median), 3 rounds of `KTRS_MEMSTATS` (median), one live heap profile per binary.
+Builds: c01b4fd0 (batch 1) -> a09b5200 (W3) -> 25f3e55a (W4). `oracle.sh` passes between
+c01b4fd0 and 25f3e55a. The conformance suite gives 9,145 tests at FP 3 / FN 2 / CRASH 0 /
+VERDICT 0 with `KTRS_VERIFY_HIERARCHY=1 KTRS_VERIFY_W4_CHECKERS=1`.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| wall | 0.390 / 0.392 / 0.392 s (+0.4%) | 0.605 / 0.592 / **0.588 s (-2.8%)** | 0.387 / 0.387 / 0.387 s (0.0%) |
+| CPU | 3.68 / 3.66 / 3.69 s (+0.4%) | 6.30 / 6.13 / **6.12 s (-2.9%)** | 3.49 / 3.50 / 3.45 s (-1.1%) |
+| instructions, 1 thread | 36.28 / 35.98 / **35.89 G (-1.07%)** | 58.10 / 57.37 / **57.01 G (-1.88%)** | 31.69 / 31.28 / **31.15 G (-1.68%)** |
+| allocated | 1,715 / 1,718 / 1,714 MB | 2,756 / 2,756 / 2,748 MB | 2,025 / 2,003 / 1,995 MB |
+| objects | 18.93 / 18.69 / 18.67 M | 31.85 / 31.27 / 31.15 M | 17.53 / 17.27 / 17.25 M |
+| live heap | 388 / 383 / 363 MiB | 475 / 475 / 478 MiB | 356 / 349 / 352 MiB |
+| peak RSS | 1,077 / 1,106 / 1,078 MB | 1,661 / 1,680 / 1,670 MB | 1,304 / 1,354 / 1,312 MB |
+
+Batch 2 removes 1.1-1.9% of the 1-thread instructions. Wall and CPU move only on Exposed
+(-2.8% and -2.9%); on the pilot and komga they stay within the spread of 10 rounds.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
