@@ -341,7 +341,17 @@ func (p *yamlParser) value(rest string, indent int) (*YAML, error) {
 			}
 			return p.inline(strings.Join(parts, " "))
 		}
-		return p.inline(rest)
+		v, err := p.inline(rest)
+		if err != nil {
+			return nil, err
+		}
+		// A plain scalar continues on the deeper lines that follow (multi-line plain scalar).
+		if c := rest[0]; v.Kind != YNull && c != '"' && c != '\'' && c != '[' && c != '{' && c != '&' && c != '*' && c != '!' {
+			if folded, ok := p.plainContinuation(rest, indent); ok {
+				return &YAML{Kind: YString, Str: folded}, nil
+			}
+		}
+		return v, nil
 	}
 	p.skipBlank()
 	if p.pos >= len(p.lines) {
@@ -356,6 +366,41 @@ func (p *yamlParser) value(rest string, indent int) (*YAML, error) {
 		return p.sequence(indent)
 	}
 	return &YAML{Kind: YNull}, nil
+}
+
+// plainContinuation folds the lines deeper than indent that continue the plain scalar first
+// (YAML 1.2, 7.3.3): a line break between two lines is a space, n empty lines are n line breaks.
+// ok is false when no line continues it, or a deeper line is a mapping entry (`k: v` there is
+// invalid YAML: the caller reports it as unexpected content).
+func (p *yamlParser) plainContinuation(first string, indent int) (string, bool) {
+	var b strings.Builder
+	b.WriteString(first)
+	blanks, end := 0, p.pos
+	for j := p.pos; j < len(p.lines); j++ {
+		l := p.lines[j]
+		if l.blank {
+			blanks++
+			continue
+		}
+		if l.indent <= indent {
+			break
+		}
+		if mappingSplit(l.content) >= 0 {
+			return "", false
+		}
+		if blanks > 0 {
+			b.WriteString(strings.Repeat("\n", blanks))
+		} else {
+			b.WriteString(" ")
+		}
+		b.WriteString(l.content)
+		blanks, end = 0, j+1
+	}
+	if end == p.pos {
+		return "", false
+	}
+	p.pos = end
+	return b.String(), true
 }
 
 func balanced(s string) bool {

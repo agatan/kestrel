@@ -486,3 +486,31 @@ func TestYAMLDepthLimitAndLongFlowCollections(t *testing.T) {
 		t.Errorf("multi-line flow: %v %+v", err, nested)
 	}
 }
+
+// Plain scalars may continue on deeper lines (YAML 1.2 multi-line plain scalars): folded with a
+// space, an empty line as a line break.
+func TestYAMLMultilinePlainScalars(t *testing.T) {
+	doc, err := ParseYAML("style:\n  ForbiddenComment:\n    allowedPatterns: this is a\n      long plain scalar\n    active: true\nlist:\n  - first\n    continued\n  - second\nfolded: one\n\n  two\n  three\nlast: x\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Get("style").Get("ForbiddenComment").Get("allowedPatterns"); got == nil || got.Str != "this is a long plain scalar" {
+		t.Errorf("mapping value: %+v", got)
+	}
+	if got := doc.Get("style").Get("ForbiddenComment").Get("active"); got == nil || got.Kind != YBool || !got.Bool {
+		t.Errorf("next key: %+v", got)
+	}
+	if l := doc.Get("list"); l == nil || len(l.Seq) != 2 || l.Seq[0].Str != "first continued" || l.Seq[1].Str != "second" {
+		t.Errorf("sequence: %+v", l)
+	}
+	if got := doc.Get("folded"); got == nil || got.Str != "one\ntwo three" {
+		t.Errorf("folded: %+v", got)
+	}
+	if got := doc.Get("last"); got == nil || got.Str != "x" {
+		t.Errorf("last: %+v", got)
+	}
+	// A deeper `k: v` after a plain scalar is still invalid.
+	if _, err := ParseYAML("a: one\n  b: two\n"); err == nil {
+		t.Error("accepted a mapping entry continuing a plain scalar")
+	}
+}
