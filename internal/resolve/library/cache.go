@@ -7,13 +7,16 @@ package library
 //     under the shard lock and computed outside it, so concurrent requests for the same key
 //     wait for that slot while other keys proceed. Values live for the whole process, like
 //     every symbol.
-//   - memoMap: a memo of cheap-to-recompute values (session-level lookup results derived from
-//     onceMaps); a racing duplicate computation yields the same value.
+//   - memoMap: a memo of session-level lookup results derived from onceMaps; concurrent
+//     computations of one key are deduplicated (flight.Group: a lookup waits for the one in
+//     progress unless the wait would close a cycle, then it computes too and the first stored
+//     value wins).
 
 import (
 	"hash/maphash"
 	"sync"
 
+	"github.com/agatan/ktrs/internal/flight"
 	"github.com/agatan/ktrs/internal/perfcount"
 )
 
@@ -58,22 +61,37 @@ func (m *onceMap[K, V]) getOrInit(k K, init func() V) V {
 }
 
 type memoMap[K comparable, V any] struct {
-	shards [cacheShards]struct {
-		sync.RWMutex
-		m map[K]V
-	}
+	shards [cacheShards]memoShard[K, V]
+	// flying deduplicates concurrent computations of a key.
+	flying flight.Group[K]
+}
+
+type memoShard[K comparable, V any] struct {
+	sync.RWMutex
+	m map[K]V
 }
 
 func (m *memoMap[K, V]) getOrCompute(k K, compute func() V) V {
 	sh := &m.shards[shardOf(k)]
-	sh.RLock()
-	v, ok := sh.m[k]
-	sh.RUnlock()
-	if ok {
-		return v
+	for {
+		sh.RLock()
+		v, ok := sh.m[k]
+		sh.RUnlock()
+		if ok {
+			return v
+		}
+		// One computation per key at a time: a lookup meeting one in progress waits for it
+		// (refused where the wait would close a cycle; then it computes too).
+		if m.flying.Do(k, func() { v = m.compute(sh, k, compute) }) {
+			return v
+		}
 	}
+}
+
+// compute computes the value of k and stores it, or returns the one stored meanwhile.
+func (m *memoMap[K, V]) compute(sh *memoShard[K, V], k K, compute func() V) V {
 	start := perfcount.Now()
-	v = compute()
+	v := compute()
 	sh.Lock()
 	defer sh.Unlock()
 	if old, ok := sh.m[k]; ok {

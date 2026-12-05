@@ -35,6 +35,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/agatan/ktrs/internal/flight"
 	"github.com/agatan/ktrs/internal/java"
 	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/sema"
@@ -55,8 +56,10 @@ type Facade struct {
 	session atomic.Pointer[Session]
 	mu      sync.RWMutex
 	classes map[sema.ClassId]sema.ClassSymbol // 0: not a Java class here
-	errMu   sync.Mutex
-	errors  []string
+	// builds deduplicates concurrent builds of a class.
+	builds flight.Group[sema.ClassId]
+	errMu  sync.Mutex
+	errors []string
 }
 
 // ClassInfo is the Java data of a Java class symbol (the FirJavaClass fields ClassData has no
@@ -226,6 +229,25 @@ func (f *Facade) getOrBuild(id sema.ClassId) sema.ClassSymbol {
 	if ok {
 		return s
 	}
+	// One build per class at a time: build looks up no other class but the outer ones, so a
+	// goroutine waiting for another's build waits for a bounded amount of work.
+	for {
+		var out sema.ClassSymbol
+		if f.builds.Do(id, func() { out = f.buildAndPublish(id) }) {
+			return out
+		}
+		f.mu.RLock()
+		s, ok := f.classes[id]
+		f.mu.RUnlock()
+		if ok {
+			return s
+		}
+	}
+}
+
+// buildAndPublish builds the symbol of id and publishes it, or returns the one published
+// meanwhile.
+func (f *Facade) buildAndPublish(id sema.ClassId) sema.ClassSymbol {
 	start := perfcount.Now()
 	built := f.build(id)
 	f.mu.Lock()
@@ -541,14 +563,27 @@ func EnsureMembers(s sema.ClassSymbol) {
 	}
 	completeHeader(s)
 	membersInProgress.guarded(s, func() {
-		start := perfcount.Now()
-		m := buildMembers(s, info)
-		set := s.Data().Members.Set(m)
-		if perfcount.On {
-			membersRace.Build(start, !set)
+		// One build per class at a time (waiting is refused where it would close a cycle).
+		for {
+			if _, ok := s.Data().Members.Get(); ok {
+				return
+			}
+			if memberBuilds.Do(s, func() {
+				start := perfcount.Now()
+				m := buildMembers(s, info)
+				set := s.Data().Members.Set(m)
+				if perfcount.On {
+					membersRace.Build(start, !set)
+				}
+			}) {
+				return
+			}
 		}
 	})
 }
+
+// memberBuilds deduplicates concurrent builds of the declarations of a class.
+var memberBuilds flight.Group[sema.ClassSymbol]
 
 // ClassMembers are the declared members of a class, built first for a Java class whose members
 // are not yet (FirLazyJavaDeclarationList). Use it wherever Java classes reach.
