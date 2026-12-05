@@ -3457,6 +3457,81 @@ each of 1 thread and of `KTRS_MEMSTATS`; `oracle.sh` passes between the two:
 | allocated | 1,723 / 1,719 MB | 2,765 / 2,768 MB | 2,027 / 2,033 MB |
 | peak RSS | 1,093 / 1,088 MB | 1,653 / 1,650 MB | 1,321 / 1,337 MB |
 
+## Wave 2, batch 1: W1a review fix, W1b (type ids and class lookups), W2 (call resolution)
+
+**Review fix of W1a (97a11f4c).** Logging the calls that reached `TypeId.Data` with an
+encoded id found only the paths the runs took. Every `TypeId.Data` call site in the packages
+that see inference types (typesystem, inference, calls, dfa, memberscope, body, checkers,
+semantic; found by compiling with `Data` renamed) reads `Value` now. The exceptions are
+functions that test the tag first and reads of `Error`, `Types` or `Original` after a kind
+check. Among the converted sites are `ConeEquals`, `ClassIdOfType`, `UnwrapLowerBound` and the
+primitive checks; `TestUtilitiesTakeDirectlyEncodedTypes` runs the type utilities on encoded
+types. 1-thread instructions moved -0.15% to +0.41%.
+
+**W1b.**
+- *Alias bits (1e9db41e).* A session keeps two bits per class id (unknown, not an alias, an
+  alias), mirroring its memoized class lookup and cleared with it. `ExpandTypeAlias` answers a
+  non-alias with two loads: 1-thread instructions -1.9 / -2.7 / -2.9%.
+- *Dense class memo (f1ee69a1).* The class lookups of a session (7.5M per Exposed run) are
+  memoized by id in 1,024-slot chunks instead of an open-addressing table: -0.8 / -0.6 / -2.4%.
+- *Tags 0x3-0x7 (464ec53b).* Interned rigid class types (without or with arguments, nullable
+  or not) and non-nullable type parameter types whose key has no other field are tagged, and
+  `Kind`, `Attrs`, `IsMarkedNullable`, the flexible bounds and `TypeArguments` read them from
+  the id. `IsGlobal` (26 sites, meaning "not directly encoded") became `IsDirect` and
+  `HasTableSlot`, and every use of an id as a table index goes through `Index`. `Data` still
+  panics on an encoded id (`indexMasks`). `Value` no longer inlines (cost 86). Result: -1.3% /
+  -1.2%, and komga's median of 8 runs 33.82 -> 32.93 G (-2.6%). Komga's 1-thread runs fall into
+  two groups about 1.2 G apart, so its 3-run medians are unreliable.
+- *Measured, not adopted* (side branches):
+  - Direct interning of class types without arguments and of type parameter types by id
+    (`agatan/w1b-direct-interning-measured`): -0.18 / -0.14 / -0.59%.
+  - Ground flags for `IsProperType` and the type parameter substitution
+    (`agatan/w1b-ground-flags-measured`): -0.20 / +0.01 / +0.41%.
+
+**W2.**
+- *W2a (c2fc9a7e).* The resolved qualifier and the pending candidate of an expression live in
+  a slice indexed by the dense expression ref, not in two maps.
+- *W2b (f43e6cd2).* The members that can hide a call (a hidden JDK status, or a special
+  builtin copy hidden to overcome a signature clash) record their name in a bit set before
+  they are handed out. A candidate whose name is not in it skips the overridden walk; its own
+  status and the synthetic property deprecation are checked as before.
+- *W2c (a9078eb7).* An invoke receiver task (a variable, property, field or classifier named as
+  the called function) is made only if some scope its towers walk may have such a
+  declaration. The scopes checked are:
+  - the local scopes holding the name, and context parameters;
+  - the importing and package scopes, for a top-level property or class (members of imported
+    classes count as possible);
+  - static scopes, and the member scopes of the implicit and explicit receivers by their names
+    (functions included), together with the getters of a synthetic property;
+  - a dynamic scope, which always answers yes.
+
+  Qualifier receivers keep their tasks. `KTRS_VERIFY_TOWER_FUSION=1` makes the predicted tasks
+  anyway and panics if one finds something; none did over the test suite, the conformance
+  suite and the three workloads. Exposed went from 132k to 104k invoke tasks.
+- *Measured, not adopted (W2c):* asking the receiver's member scope for properties of the
+  name (not only its names) cut the tasks to 55k but cost more than it saved (-0.9% / -0.6%
+  against -1.7% / -1.5%).
+
+10 interleaved cold rounds (wall, CPU: interquartile means; RSS: median), 5 rounds at 1
+thread, 3 rounds of `KTRS_MEMSTATS`, one live heap profile; fc3e2cc3 (W1a) -> 464ec53b (W1b) ->
+a9078eb7 (W2). `oracle.sh` passes between fc3e2cc3 and a9078eb7:
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| wall | 0.395 / 0.397 / **0.385 s (-2.5%)** | 0.615 / 0.600 / **0.598 s (-2.7%)** | 0.393 / 0.388 / 0.388 s (-1.3%) |
+| CPU | 3.81 / 3.81 / **3.68 s (-3.4%)** | 6.51 / 6.35 / **6.32 s (-2.9%)** | 3.57 / 3.58 / 3.53 s (-1.0%) |
+| instructions, 1 thread | 38.09 / 36.88 / **36.24 G (-4.9%)** | 61.85 / 59.51 / **58.20 G (-5.9%)** | 34.54 / 33.56 / **31.62 G (-8.4%)** |
+| IPC, 1 thread | 4.05 / 3.99 / 3.98 | 3.87 / 3.78 / 3.74 | 4.11 / 3.96 / 3.98 |
+| allocated | 1,721 / 1,736 / 1,726 MB | 2,760 / 2,778 / 2,766 MB | 2,026 / 2,023 / 2,023 MB |
+| objects | 19.29 / 19.30 / 18.95 M | 32.69 / 32.72 / 31.86 M | 18.01 / 18.01 / 17.53 M |
+| live heap | 363 / 384 / 384 MiB | 463 / 465 / 489 MiB | 343 / 344 / 355 MiB |
+| peak RSS | 1,125 / 1,134 / 1,075 MB | 1,654 / 1,671 / 1,649 MB | 1,346 / 1,362 / 1,352 MB |
+
+Instructions fall more than time: IPC fell with them, as the instructions removed were cheap
+ones (hits in memo tables and name sets). The live heap is 3-6% higher. That figure comes from one
+profile per binary, and the dense memo's own A/B put it at -7 to +8 MiB, so the cause is not
+established.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
