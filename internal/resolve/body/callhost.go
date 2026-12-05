@@ -270,7 +270,7 @@ func (h callHost) ExprKind(r dfa.ExprRef) calls.ExprKind {
 		panic("body: dead expression arena in call resolution")
 	}
 	xref := func(e sema.ExprId) dfa.ExprRef { return b.XrefIn(body, e) }
-	if q, ok := b.Calls.Qualifiers[r]; ok {
+	if q := b.Calls.qualifierOf(r); q != nil {
 		return calls.ExprKind{Tag: calls.ExprResolvedQualifier, Qualifier: q}
 	}
 	expr := arena.Expr(e)
@@ -359,7 +359,7 @@ func (h callHost) ExprKind(r dfa.ExprRef) calls.ExprKind {
 	case *hir.CollectionLiteral:
 		// An array literal of an annotation is its arrayOf call (generateSyntheticArrayOfCall),
 		// completed with the annotation call it is an argument of.
-		if c := b.Calls.CandidateOf[r]; c != nil {
+		if c := b.Calls.candidateOf(r); c != nil {
 			return calls.ExprKind{Tag: calls.ExprOther, Candidate: c}
 		}
 		return calls.ExprKind{Tag: calls.ExprCollectionLiteral}
@@ -392,7 +392,7 @@ func (h callHost) ExprKind(r dfa.ExprRef) calls.ExprKind {
 		return calls.ExprKind{Tag: calls.ExprSmartCast, Original: xref(k.Original), IsStable: k.Stability == hir.StableValue, SmartcastType: k.SmartcastType,
 			SmartcastTypeWithoutNullableNothing: k.SmartcastTypeWithoutNullableNothing, Stability: k.Stability, CalleeName: calleeName}
 	case *hir.CheckNotNull:
-		return calls.ExprKind{Tag: calls.ExprCheckNotNull, Original: xref(k.Argument), Candidate: b.Calls.CandidateOf[r]}
+		return calls.ExprKind{Tag: calls.ExprCheckNotNull, Original: xref(k.Argument), Candidate: b.Calls.candidateOf(r)}
 	case *hir.CheckedSafeCallSubject:
 		return calls.ExprKind{Tag: calls.ExprCheckedSafeCallSubject, Original: xref(k.OriginalReceiver)}
 	case *hir.QualifiedAccess:
@@ -418,7 +418,7 @@ func (h callHost) ExprKind(r dfa.ExprRef) calls.ExprKind {
 	case *hir.IntegerLiteralOperatorCall:
 		return calls.ExprKind{Tag: calls.ExprIntegerLiteralOperatorCall}
 	}
-	return calls.ExprKind{Tag: calls.ExprOther, Candidate: b.Calls.CandidateOf[r]}
+	return calls.ExprKind{Tag: calls.ExprOther, Candidate: b.Calls.candidateOf(r)}
 }
 
 func (h callHost) ResolvedType(r dfa.ExprRef) sema.TypeId {
@@ -634,16 +634,16 @@ func (h callHost) BuildResolvedQualifier(q calls.ResolvedQualifier) dfa.ExprRef 
 	e := b.Alloc(q.Source, &hir.ResolvedQualifierExpr{Q: node}, q.ResolvedType)
 	r := b.Xref(e)
 	stored := q
-	b.Calls.Qualifiers[r] = &stored
+	b.Calls.setQualifier(r, &stored)
 	return r
 }
 
 func (h callHost) MarkQualifierNotUsedAsExpression(r dfa.ExprRef) {
 	b := h.b
-	if q, ok := b.Calls.Qualifiers[r]; ok {
+	if q := b.Calls.qualifierOf(r); q != nil {
 		c := *q
 		c.AccessedObjectSymbol, c.ResolvedToCompanionObject = 0, false
-		b.Calls.Qualifiers[r] = &c
+		b.Calls.setQualifier(r, &c)
 	}
 	if k, ok := b.Kind(b.exprOfRef(r)).(*hir.ResolvedQualifierExpr); ok {
 		k.Q.AccessedObject, k.Q.ResolvedToCompanionObject = 0, false

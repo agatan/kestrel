@@ -24,11 +24,10 @@ import (
 type CallState struct {
 	// Candidates is the CandidateId storage (id = index + 1).
 	Candidates []*calls.Candidate
-	// CandidateOf is the not yet completed candidate of an expression
-	// (FirNamedReferenceWithCandidate).
-	CandidateOf map[dfa.ExprRef]*calls.Candidate
-	// Qualifiers are FirResolvedQualifiers as call resolution built them.
-	Qualifiers map[dfa.ExprRef]*calls.ResolvedQualifier
+	// refs are, by expression ref (dense per transformer, Wave 2 W2a: no map lookup per
+	// expression), the not yet completed candidate of an expression
+	// (FirNamedReferenceWithCandidate) and the FirResolvedQualifier call resolution built.
+	refs []refCallState
 	// ContainingDeclarations are containingDeclarations for call resolution.
 	ContainingDeclarations []calls.ContainingDeclaration
 	// errorReferenceDiagnostics are the diagnostics of error candidates rendered again when
@@ -48,19 +47,36 @@ func (s *CallState) addCandidate(c *calls.Candidate) hir.CandidateId {
 	return hir.CandidateId(len(s.Candidates))
 }
 
-func (s *CallState) candidateOf(r dfa.ExprRef) *calls.Candidate {
-	if s.CandidateOf == nil {
-		return nil
-	}
-	return s.CandidateOf[r]
+type refCallState struct {
+	candidate *calls.Candidate
+	qualifier *calls.ResolvedQualifier
 }
 
-func (s *CallState) setCandidateOf(r dfa.ExprRef, c *calls.Candidate) {
-	if s.CandidateOf == nil {
-		s.CandidateOf = map[dfa.ExprRef]*calls.Candidate{}
+func (s *CallState) candidateOf(r dfa.ExprRef) *calls.Candidate {
+	if int(r) >= len(s.refs) {
+		return nil
 	}
-	s.CandidateOf[r] = c
+	return s.refs[r].candidate
 }
+
+// ref is the state of r, grown to hold it.
+func (s *CallState) ref(r dfa.ExprRef) *refCallState {
+	if int(r) >= len(s.refs) {
+		s.refs = append(s.refs, make([]refCallState, int(r)+1-len(s.refs)+len(s.refs)/2)...)
+	}
+	return &s.refs[r]
+}
+
+func (s *CallState) setCandidateOf(r dfa.ExprRef, c *calls.Candidate) { s.ref(r).candidate = c }
+
+func (s *CallState) qualifierOf(r dfa.ExprRef) *calls.ResolvedQualifier {
+	if int(r) >= len(s.refs) {
+		return nil
+	}
+	return s.refs[r].qualifier
+}
+
+func (s *CallState) setQualifier(r dfa.ExprRef, q *calls.ResolvedQualifier) { s.ref(r).qualifier = q }
 
 // pendingErrorReferenceDiagnostic is a call diagnostic rendered before the arguments of its
 // error candidate were completed.
@@ -594,7 +610,9 @@ func (b *Transformer) CompleteCall(id sema.ExprId, mode calls.Mode, skipEvenPart
 		b.SetTy(id, result.ResultType)
 		return id
 	}
-	delete(b.Calls.CandidateOf, r)
+	if int(r) < len(b.Calls.refs) {
+		b.Calls.refs[r].candidate = nil
+	}
 	var synthetic []sema.ExprId
 	written := map[sema.ExprId]struct{}{}
 	for _, w := range result.Writes {

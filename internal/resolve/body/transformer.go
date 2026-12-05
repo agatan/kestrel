@@ -173,7 +173,6 @@ func NewTransformer(p *Phase, session sema.SessionId, fileIdx uint32, implicitTy
 	t := &Transformer{
 		Phase: p, R: p.R, Session: session, CallSession: p.CallSession(session), SS: ss, TC: ts.NewContext(ss.Env),
 		File: s.File(fileIdx), FileIdx: fileIdx, FileSymbols: &s.Sources.FileSymbols[fileIdx],
-		Calls:                                  CallState{CandidateOf: map[dfa.ExprRef]*calls.Candidate{}, Qualifiers: map[dfa.ExprRef]*calls.ResolvedQualifier{}},
 		UnitCoercedBlocks:                      map[sema.ExprId]struct{}{},
 		SyntheticCallees:                       map[sema.ExprId]hir.Reference{},
 		SyntheticCallsWithContradiction:        map[sema.ExprId]struct{}{},
