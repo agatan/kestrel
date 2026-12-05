@@ -361,6 +361,14 @@ type TypeData struct {
 	attrsID uint32
 }
 
+// spec is the description d was interned from, without its attributes (TypeSpec.key takes
+// their id).
+func (d *TypeData) spec() TypeSpec {
+	return TypeSpec{Kind: d.Kind, Nullable: d.Nullable, ForSubtyping: d.ForSubtyping, ErrNullable: d.ErrNullable, Class: d.Class,
+		Param: d.Param, Var: d.Var, Constructor: d.Constructor, Lower: d.Lower, Upper: d.Upper, ErrorID: d.ErrorID, Lit: d.Lit,
+		Args: d.Args(), Types: d.Types()}
+}
+
 func (d *TypeData) Original() TypeId                   { return d.Lower }
 func (d *TypeData) UpperBoundForApproximation() TypeId { return d.Upper }
 func (d *TypeData) Delegated() TypeId                  { return d.Lower }
@@ -451,10 +459,10 @@ type TypeId uint32
 
 var (
 	// Sized for large projects: a project of 15k files interns about 5M types.
-	typeTable  = NewBytesInterner[TypeData]()
+	typeTable  = NewCodedInterner[TypeData]()
 	projSlab   slab[Projection]
 	typeSlab   slab[TypeId]
-	attrsTable = NewBytesInterner[Attrs]()
+	attrsTable = NewCodedInterner[Attrs]()
 	errorKinds = NewArena[ErrorKind]()
 )
 
@@ -495,7 +503,11 @@ func internAttrs(a *Attrs) uint32 {
 		return 0
 	}
 	var buf [64]byte
-	return attrsTable.Intern(a.key(buf[:0]), func() Attrs {
+	key := a.key(buf[:0])
+	return attrsTable.Intern(key, func(stored *Attrs) bool {
+		var b [256]byte
+		return string(stored.key(b[:0])) == string(key)
+	}, func() Attrs {
 		c := *a
 		if len(a.Annotations) > 0 {
 			c.Annotations = append([]ClassId(nil), a.Annotations...)
@@ -571,7 +583,11 @@ func Intern(d TypeSpec) TypeId {
 	}
 	var buf [128]byte
 	key := d.key(buf[:0], attrs)
-	i := typeTable.Intern(key, func() TypeData {
+	i := typeTable.Intern(key, func(stored *TypeData) bool {
+		var b [256]byte
+		s := stored.spec()
+		return string(s.key(b[:0], stored.attrsID)) == string(key)
+	}, func() TypeData {
 		if d.encodable(attrs) {
 			// Canonical encoding: an encodable type in the table would be a second id of it.
 			panic("sema: interning a directly encoded type")

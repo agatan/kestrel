@@ -145,3 +145,51 @@ func TestStoreSlotConcurrentChunkCreation(t *testing.T) {
 		}
 	}
 }
+
+// CodedInterner keeps no keys: values are compared by the caller's eq (Wave 3 B1). Concurrent
+// interning of overlapping keys gives one id per key, also when every key has the same hash
+// slot neighbourhood (a tiny table grows from 64 slots under contention) and when eq is the
+// only thing telling two keys of equal hash apart.
+func TestCodedInternerConcurrent(t *testing.T) {
+	in := NewCodedInterner[string]()
+	const keys = 20000
+	ids := make([][]uint32, 8)
+	var wg sync.WaitGroup
+	for g := range ids {
+		wg.Go(func() {
+			ids[g] = make([]uint32, keys)
+			for i := 0; i < keys; i++ {
+				k := (i*7 + g*13) % keys
+				key := fmt.Sprintf("key-%d-%s", k, string(make([]byte, k%300)))
+				ids[g][k] = in.Intern([]byte(key), func(v *string) bool { return *v == key }, func() string { return key })
+			}
+		})
+	}
+	wg.Wait()
+	seen := map[uint32]int{}
+	for k := 0; k < keys; k++ {
+		id := ids[0][k]
+		for g := range ids {
+			if ids[g][k] != id {
+				t.Fatalf("key %d: ids %d and %d", k, id, ids[g][k])
+			}
+		}
+		if other, dup := seen[id]; dup {
+			t.Fatalf("keys %d and %d share id %d", k, other, id)
+		}
+		seen[id] = k
+		if want := fmt.Sprintf("key-%d-%s", k, string(make([]byte, k%300))); *in.Get(id) != want {
+			t.Fatalf("id %d holds %q, want key %d", id, *in.Get(id), k)
+		}
+	}
+	// Equal hashes: the same key bytes with an eq that also looks at a value the key does not
+	// encode keep distinct values apart.
+	a := in.Intern([]byte("same"), func(v *string) bool { return *v == "A" }, func() string { return "A" })
+	b := in.Intern([]byte("same"), func(v *string) bool { return *v == "B" }, func() string { return "B" })
+	if a == b || *in.Get(a) != "A" || *in.Get(b) != "B" {
+		t.Fatalf("equal hashes: ids %d %d, values %q %q", a, b, *in.Get(a), *in.Get(b))
+	}
+	if again := in.Intern([]byte("same"), func(v *string) bool { return *v == "B" }, func() string { return "B" }); again != b {
+		t.Fatalf("equal hashes: B interned again as %d, want %d", again, b)
+	}
+}

@@ -304,6 +304,104 @@ func (in *BytesInterner[V]) internHashed(sh *bytesShard, h uint32, key []byte, m
 
 func (in *BytesInterner[V]) Get(id uint32) *V { return in.vals.get(id) }
 
+// CodedInterner hash-conses values by a byte encoding without keeping the encodings: a slot
+// is the key's hash and the value's id (8 bytes), and a key is compared with a stored value by
+// the caller's eq, which encodes the value again the way keys are made (so the key equivalence
+// is exactly the encoding's; a closure of the caller keeps its buffer on its own stack). Lookups of interned keys take no lock: a value is
+// stored before its slot's id is published atomically, the table grows by copy-on-write, and a
+// miss is confirmed under the shard lock.
+type CodedInterner[V any] struct {
+	seed   maphash.Seed
+	shards [shards]codedShard
+	vals   store[V]
+	next   atomic.Uint32
+}
+
+type codedSlot struct {
+	hash, id uint32 // id 0: empty (read and written atomically)
+}
+
+type codedShard struct {
+	mu    sync.Mutex
+	slots atomic.Pointer[[]codedSlot] // power-of-two length
+	used  int
+}
+
+func NewCodedInterner[V any]() *CodedInterner[V] {
+	in := &CodedInterner[V]{seed: maphash.MakeSeed()}
+	in.next.Store(firstIndex)
+	for i := range in.shards {
+		slots := make([]codedSlot, 64)
+		in.shards[i].slots.Store(&slots)
+	}
+	return in
+}
+
+// find looks a key of hash h up in slots (eq: the stored value is the key's): its id, or 0
+// and the free slot to use.
+func (in *CodedInterner[V]) find(slots []codedSlot, h uint32, eq func(*V) bool) (uint32, int) {
+	mask := len(slots) - 1
+	for i := int(h) & mask; ; i = (i + 1) & mask {
+		sl := &slots[i]
+		id := atomic.LoadUint32(&sl.id)
+		if id == 0 {
+			return 0, i
+		}
+		if sl.hash == h && eq(in.vals.get(id)) {
+			return id, i
+		}
+	}
+}
+
+// grow replaces the table by one twice as large. Called with the shard lock held.
+func (sh *codedShard) grow() {
+	old := *sh.slots.Load()
+	slots := make([]codedSlot, 2*len(old))
+	mask := len(slots) - 1
+	for _, sl := range old {
+		if sl.id == 0 {
+			continue
+		}
+		i := int(sl.hash) & mask
+		for slots[i].id != 0 {
+			i = (i + 1) & mask
+		}
+		slots[i] = sl
+	}
+	sh.slots.Store(&slots)
+}
+
+// Intern returns the id of the value encoded by key, creating it with mk on a miss. eq tells
+// whether a stored value encodes to key (the value mk makes must). key is not retained.
+func (in *CodedInterner[V]) Intern(key []byte, eq func(*V) bool, mk func() V) uint32 {
+	h64 := maphash.Bytes(in.seed, key)
+	sh, h := &in.shards[h64&shardMask], uint32(h64>>32)
+	if id, _ := in.find(*sh.slots.Load(), h, eq); id != 0 {
+		return id
+	}
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	slots := *sh.slots.Load()
+	id, slot := in.find(slots, h, eq)
+	if id != 0 {
+		return id
+	}
+	id = in.next.Add(1) - 1
+	if id >= maxChunks*chunkSize {
+		panic("sema: interner id overflow")
+	}
+	*in.vals.slot(id) = mk()
+	sl := &slots[slot]
+	sl.hash = h
+	atomic.StoreUint32(&sl.id, id)
+	if sh.used++; sh.used*4 >= len(slots)*3 {
+		sh.grow()
+	}
+	return id
+}
+
+func (in *CodedInterner[V]) Get(id uint32) *V { return in.vals.get(id) }
+
 // Arena is an append-only table with stable ids and no deduplication.
 type Arena[V any] struct {
 	vals store[V]
