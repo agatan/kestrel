@@ -3608,6 +3608,71 @@ VERDICT 0 with `KTRS_VERIFY_HIERARCHY=1 KTRS_VERIFY_W4_CHECKERS=1`.
 Batch 2 removes 1.1-1.9% of the 1-thread instructions. Wall and CPU move only on Exposed
 (-2.8% and -2.9%); on the pilot and komga they stay within the spread of 10 rounds.
 
+## Wave 2, final: batch 2 review fixes, W5a (import check barrier), and the result
+
+**Review fixes of batch 2.**
+- *cf694255 (W3b).* The subtype checker requires as many arguments as the class has
+  parameters, star projections included. `StarProjectedSubtypeByHierarchy` had answered true for
+  `Pair<Int, Int> <: Pair<*>?` and `Int <: Number<*>?`. A count mismatch in `r`, in an `e` of
+  class R or in a supertype of class R now goes to the checker.
+- *77df9bfb (W4c).* Empty bounds no longer count as `Any?`: the summary requires exactly
+  `[Any?]` (`onlyNullableAny`, `TestOnlyNullableAnyBounds`).
+- *d47c22d9 (W3a/b).* The supertype slices that `GetCorrespondingSupertypes`,
+  `FastCorrespondingSupertypes` and `Superclasses` return can be the cache's own. They are
+  documented as read-only.
+
+**W5a (7adc4c16).** The header phases ended with a barrier: the import checks of every file had
+to finish before STATUS began (W0: 36.7 ms on pilot, 44.7 ms on komga). The header phases now
+skip the import checks of the analyzed sessions' files
+(`RunHeaderPhasesDeferringImportChecks`), and each file's pipeline step runs `CheckImports`
+itself. The step owns its diagnostics:
+- They never reach the resolver's sink, so its late-diagnostic panic stays in force.
+- They are merged into the file's header-phase diagnostics with the sink's order and
+  deduplication (`SortDiagnostics`; sorting one file's part gives that part of the sorted
+  list).
+- The merged list goes to the checker pipeline (`CheckWithHeader`) and to the pipelined lint
+  (`typedAnalysis` holds one slot per file, written by the file's worker).
+- They join the final header list before the returned analysis is built.
+
+`CheckImports` writes nothing to the sink. Lazy class loads during it fall under the same
+late-sink check as body resolution. `TestPipelinedImportChecksMatchBarrier` compares the report
+with the barrier's, types only and with lint, cold and cached. The import work moves into the
+body phase rather than disappearing (pilot's body phase grew by 32 ms), but it now overlaps the
+tail. 10 cold rounds against 77df9bfb: wall pilot -2.1%, komga -5.1%, Exposed +0.3%. CPU was
++1.1%, -1.6% and 0.0%. `oracle.sh` (byte identity, cached runs, `--fix`, determinism at
+GOMAXPROCS 1/2/4/12) passes.
+
+**Wave 2 against `origin/main` (5a1d93c5) and the zero-base plan's start, final HEAD 7adc4c16.**
+- 10 interleaved cold rounds: wall and CPU are interquartile means, max RSS (`time -l`) a median.
+- 10 rounds at 1 thread (medians); IPC is instructions over cycles elapsed.
+- 3 rounds of `KTRS_MEMSTATS` with the OS peak memory footprint (medians), and one live heap
+  profile per binary.
+- Warm: 20 interleaved cached runs, each binary's cache refilled before its run (interquartile
+  means, timed in-process; bench.sh rounds them to 10 ms).
+
+`oracle.sh` 5a1d93c5 vs 7adc4c16 passes on the three workloads. Conformance gives 9,145 tests at
+FP 3 / FN 2 / CRASH 0 / VERDICT 0.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| cold wall | 0.408 -> **0.377 s (-7.8%)** | 0.620 -> **0.587 s (-5.4%)** | 0.418 -> **0.370 s (-11.6%)** |
+| cold CPU | 3.97 -> **3.66 s (-7.9%)** | 6.36 -> **6.12 s (-3.8%)** | 4.07 -> **3.43 s (-15.8%)** |
+| instructions, 1 thread | 37.51 -> **35.72 G (-4.8%)** | 58.44 -> **57.21 G (-2.1%)** | 33.39 -> **30.81 G (-7.7%)** |
+| IPC, 1 thread | 4.03 -> 3.94 | 3.83 -> 3.75 | 4.05 -> 3.98 |
+| wall, 1 thread | 2.05 -> 1.98 s (-3.4%) | 3.35 -> 3.35 s | 1.81 -> 1.69 s (-6.4%) |
+| allocated | 2,311 -> **1,709 MB (-26.0%)** | 3,558 -> **2,754 MB (-22.6%)** | 2,979 -> **2,003 MB (-32.8%)** |
+| objects | 20.60 -> 18.64 M (-9.5%) | 35.14 -> 31.17 M (-11.3%) | 22.46 -> 17.26 M (-23.1%) |
+| live heap | 460 -> **379 MiB (-17.6%)** | 689 -> **466 MiB (-32.4%)** | 453 -> **340 MiB (-25.1%)** |
+| max RSS (cold rounds) | 1,536 -> **1,081 MB (-29.6%)** | 2,298 -> **1,642 MB (-28.5%)** | 1,976 -> **1,288 MB (-34.8%)** |
+| OS peak footprint | 1,432 -> **1,126 MB (-21.4%)** | 2,344 -> **1,566 MB (-33.2%)** | 1,922 -> **1,131 MB (-41.1%)** |
+| warm (cached) wall | 16.2 -> 16.3 ms | 20.1 -> 19.7 ms | 9.9 -> 10.2 ms |
+
+The zero-base plan cut memory and left wall unchanged; Wave 2 took cold wall down 5-12% on top
+of it. Warm runs read the cache and did not change. IPC fell by 2%, because the instructions
+removed were mostly cheap hits in memo tables and name sets. The consensus targets (Exposed
+< 0.44 s, pilot < 0.30 s) are not reached. The body phase is CPU-bound at 97.5-99% utilization
+(W0), so going further takes cutting work, not removing barriers.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

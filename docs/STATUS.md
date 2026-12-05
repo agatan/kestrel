@@ -117,7 +117,11 @@ state slice, isHidden prefilter, invoke receiver probe) took 1-thread instructio
 another 4.9-8.4% and wall 1.3-2.7% (GO_REWRITE.md, "Wave 2, batch 1"). Batch 2 (W3 lock-free
 supertypes cache with a class hierarchy index; W4a direct expression checker dispatch; W4c
 upper bound summary; W3c and W4b measured and parked) took 1-thread instructions down 1.1-1.9%,
-and Exposed's wall down 2.8% (GO_REWRITE.md, "Wave 2, batch 2").
+and Exposed's wall down 2.8% (GO_REWRITE.md, "Wave 2, batch 2"). W5a runs the import checks in
+the body pipeline (no barrier before STATUS; wall pilot -2.1%, komga -5.1%). Wave 2 is complete:
+against 5a1d93c5, cold wall -5.4 to -11.6%, CPU -3.8 to -15.8%, 1-thread instructions -2.1 to
+-7.7%, allocation -23 to -33%, live heap -18 to -32%, peak RSS -29 to -35%, warm runs unchanged
+(GO_REWRITE.md, "Wave 2, final").
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),
