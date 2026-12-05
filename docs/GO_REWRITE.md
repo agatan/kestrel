@@ -3117,6 +3117,56 @@ intersection override (`abstract class G<T> : A(), I` with `A.f` abstract and `I
 the summary; whether kotlinc reports ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED on `S` is not
 checked yet.
 
+## Zero-base plan, P3: typed lint in the body pipeline, snapshot-checked caching
+
+**Review fix of P2 first (42171f1a).** `oracle.sh` never runs `--fix` on a copy that reaches
+outside itself: a symbolic link whose target is outside the copy, or a source, project, base,
+baseline or config path of the rewritten model outside it, stops the step.
+
+**Typed lint per file in the pipeline (179dd20b, c4f2002a).** The uncached files of the
+type-resolution lint groups are linted by the body worker right after their checkers
+(RunPipelined's after), with the same `lintFile` and semantic model as `runLint`, which takes
+those results instead of linting the files after the phase; `--fix` keeps the sequential lint
+(a group lints the text earlier groups rewrote). A path resolved in several sessions is linted
+with the semantic model `typedAnalysis.file` chooses, as before. The semantic model's reads of
+another file's bodies (InspectDeclaration for the coroutine rule, other files' lambdas) wait
+for that file (`AwaitFile`), as the checkers' cross-file reads do, so the cross-file rule needs
+no separate summary: the reads see what they saw after the phase. A file linted in several
+groups shares one semantic model; its node tables (the dense slot arrays of `New`) go back to
+a pool, zeroed, when the file is done (zeroed on release rather than stamped with an epoch:
+the clear costs what the allocation's zeroing did, and reads stay one load). The lint workers
+of the pipeline are dropped with it at the end of the phase (in a `sync.Pool`, their scratch
+kept the last file's semantic model, and through it the analysis, alive through the final
+GC of a heap profile).
+
+**Snapshot-checked caching.** A file read for the analysis (`Load`) or the lint
+(`groupSources`) whose content is not the content its fingerprint was computed of (it changed
+during the run) is reported; no type-check result of the run, and no lint result of the file,
+is cached. Cache hits read nothing more than before: the warm path is unchanged.
+
+Cold and warm `ktrs check`, P2 (1945bbb5) against P3 (c4f2002a), interleaved, medians (cold
+wall, CPU, RSS: 10 rounds; unchanged, body and signature edits: 10 rounds; allocation: 3
+rounds; live heap: `inuse_space` after the final GC):
+
+| | pilot P2 / P3 | Exposed P2 / P3 | komga P2 / P3 |
+|---|---|---|---|
+| cold wall | 0.40 / 0.41 s | 0.60 / 0.61 s | 0.40 / 0.39 s |
+| cold CPU | 3.82 / 3.83 s | 6.34 / 6.32 s | 3.56 / 3.50 s |
+| allocated | 2,047 / **2,008 MB (-2%)** | 3,268 / **3,221 MB (-1.5%)** | 2,208 / 2,209 MB |
+| live heap | 437 / 431 MiB | 638 / 659 MiB | 420 / 420 MiB |
+| max RSS | 1,730 / 1,723 MB | 2,132 / 2,096 MB | 1,544 / 1,442 MB |
+| unchanged (warm) | 0.01 / 0.01 s | 0.01 / 0.01 s | 0.00 / 0.00 s |
+| body edit / signature edit | 0.06 / 0.05 s, 0.39 / 0.39 s | | |
+
+The lint stage after the phase goes from 37-41 ms to under 1 ms and the body phase grows by
+about as much (the phase was already using every core): wall time and CPU are unchanged
+within noise; allocation falls by the semantic models' node tables. Exposed's live heap is
+higher by the pooled node tables (about 12 MiB: pointer-free, at most one set per worker)
+and noise. The point of P3 is the order it establishes: a file's bodies are no longer read
+after its worker is done but through AwaitFile, which P4 needs to release them. Output
+identical to P2 (oracle on the three projects: cold text, checkstyle and JSON, cached runs,
+`--fix` on copies, GOMAXPROCS 1, 2, 4 and 12; `verify.sh`'s edit sequence on pilot).
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

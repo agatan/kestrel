@@ -94,7 +94,9 @@ Java class builds and library lookups (komga CPU -15%, allocation -21%, RSS -28%
 Java members measured no gain and were not adopted. P2 passed the members of
 single-supertype names through as one slice per name (Exposed CPU -2%, member scope live heap
 -39%); the inheritance summary of the not-implemented check measured no gain and was not
-adopted. Next is P3 (typed lint per file in the body pipeline).
+adopted. P3 lints each file's type-resolution groups in the body pipeline (wall and CPU
+unchanged, allocation -2%; it orders the cross-file reads for P4) and keeps results of files
+that changed during a run out of the cache. Next is P4 (releasing bodies).
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),
