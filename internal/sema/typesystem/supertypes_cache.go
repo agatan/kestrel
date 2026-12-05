@@ -231,7 +231,9 @@ func HasSuperclass(c Context, sub, super ClassId) (has, resolved bool) {
 //   - not when e does not expand to a class type, or a supertype of its class is unresolved.
 //
 // Otherwise e is a subtype iff its class is Nothing, R is Any, or R is e's class or the class of
-// one of its supertypes (a star projection accepts any argument).
+// one of its supertypes (a star projection accepts any argument), with as many arguments as R
+// has parameters: the subtype checker compares the counts (isSubtypeForSameConstructor), so a
+// count that differs in r, in e of class R or in a supertype of class R leaves it undecided.
 func StarProjectedSubtypeByHierarchy(c Context, e, r TypeId) (subtype, decided bool) {
 	if r.Kind() != KClass || c.FullyExpandedType(r) != r {
 		return false, false
@@ -244,5 +246,25 @@ func StarProjectedSubtypeByHierarchy(c Context, e, r TypeId) (subtype, decided b
 	if ee.ClassId() == ids.Nothing || r.ClassId() == ids.Any {
 		return true, true
 	}
-	return HasSuperclass(c, ee.ClassId(), r.ClassId())
+	n := len(c.Env.ClassTypeParameters(r.ClassId()))
+	if len(r.TypeArguments()) != n {
+		return false, false
+	}
+	if ee.ClassId() == r.ClassId() {
+		return true, len(ee.TypeArguments()) == n
+	}
+	m := c.Env.CorrespondingSupertypesCache().getValue(c, ee.ClassId())
+	if m == nil {
+		return false, false
+	}
+	supers, has := m[r.ClassId()]
+	if !has {
+		return false, true
+	}
+	for _, s := range supers {
+		if len(s.TypeArguments()) != n {
+			return false, false
+		}
+	}
+	return true, true
 }

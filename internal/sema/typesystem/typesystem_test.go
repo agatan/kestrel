@@ -493,4 +493,20 @@ func TestStarProjectedSubtypeByHierarchy(t *testing.T) {
 			t.Errorf("%v <: %v?: hierarchy %v (decided %v), want %v, checker %v", c.e, r, got, decided, c.want, f.sub(c.e, r))
 		}
 	}
+	// A wrong number of arguments (an erroneous type) is left to the checker, which compares
+	// the counts: Pair<*>? and a one-argument Pair are not Pair<*, *>.
+	pairOne := gen("kotlin/Pair", inv(ty("kotlin/Int")))
+	for _, c := range []struct{ e, r TypeId }{
+		{pairIntInt, gen("kotlin/Pair", inv(ty("kotlin/Int")))},
+		{pairOne, pair},
+		{ty("kotlin/Int"), gen("kotlin/Number", inv(ty("kotlin/Int")))},
+	} {
+		if got, decided := StarProjectedSubtypeByHierarchy(f.ctx, c.e, c.r); decided {
+			stars := make([]Projection, len(c.r.TypeArguments()))
+			for i := range stars {
+				stars[i] = Projection{Kind: ProjStar}
+			}
+			t.Errorf("%v <: %v?: decided %v with a mismatched argument count (checker %v)", c.e, c.r, got, f.sub(c.e, ClassType(c.r.ClassId(), stars, true)))
+		}
+	}
 }
