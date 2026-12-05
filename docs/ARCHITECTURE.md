@@ -129,7 +129,11 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
   handles are `uint32` ids. This removes lifetime plumbing
   from ported algorithms (FIR shares immutable objects the same way).
 - Types are hash-consed (`TypeId` equality is structural equality incl. attributes, except
-  error/captured types which carry a unique id, as FIR uses identity for them).
+  error/captured types which carry a unique id, as FIR uses identity for them). Type variable
+  and stub types without attributes are encoded in the id itself (tags 0x1 and 0x2 of the
+  upper four bits, `internal/sema/typeid.go`) and never take a slot of the table; `Intern`
+  encodes whatever can be encoded, so equality stays id equality. Read them through the
+  accessors (`Kind`, `TypeVar`, `Stub`, `Attrs`): `Data` of an encoded id is a heap copy.
 - Classifiers inside types are `ClassId`s (FIR lookup tags), so constructing types never
   loads symbols.
 - Raw HIR is immutable and shared. Each non-local executable body is a separate arena;
@@ -137,12 +141,14 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
   resolve any body (e.g. to compute an implicit return type) without locking the file.
   Each resolution clones the raw arena (`WithPrivateBody`) and the published copy is kept in
   the body phase (`FileBodies`) as long as the phase lives, which is until the typed lint of
-  `ktrs check` is done. The raw arenas are never released: the Rust implementation released
-  those of published bodies when a file's BODY_RESOLVE task ended (keeping the ones read on
-  demand: annotation arguments, `const val` initializers, parameter defaults, functions with
-  contracts), and the Go port does not. Raw and resolved bodies are the largest part of the
-  live heap (Exposed: about 117 MiB raw and 126 MiB resolved of 692 MiB); releasing them is
-  phase P4 of the plan in [GO_REWRITE.md](GO_REWRITE.md) ("Zero-base plan").
+  `ktrs check` is done. In the pipelined check a file's function, constructor and anonymous
+  initializer bodies, raw and resolved, are released once its checkers and typed lint ran;
+  the bodies other files read later stay, readers hold a lease (`AcquireBody`), and a
+  released body read again panics (`internal/resolve/body/evict.go`).
+- The calls, constraint systems and flows a transformer makes come from slabs it takes from
+  a free list and resets after each top-level declaration and when it is done
+  (`internal/resolve/body/arenas.go`): nothing may keep a pointer to them past that
+  (`KTRS_ARENA_POISON=1` checks it).
 
 ## Pipeline (mirrors FirResolvePhase)
 

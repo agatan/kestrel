@@ -88,7 +88,7 @@ One table, latest value per measure. "Verified" means counted or run on the stat
 ktrs: [GO_REWRITE.md](GO_REWRITE.md). Open performance work: the cold `ktrs check` is 0.95-1.2x
 the former Rust ktrs; the gap is body resolution and checker CPU (GO_REWRITE.md, Phase 13).
 The zero-base plan (GO_REWRITE.md, "Zero-base plan"; phases P0-P7, each byte-identical through
-`scripts/perf/oracle.sh`) is at P1: P0 added counters (`KTRS_PERF_COUNTERS=1`) and fixed the store chunk race (-5%
+`scripts/perf/oracle.sh`) is at P5: P0 added counters (`KTRS_PERF_COUNTERS=1`) and fixed the store chunk race (-5%
 allocation), and dropped the direct call path (P6b) by its gate; P1 deduplicated the racing
 Java class builds and library lookups (komga CPU -15%, allocation -21%, RSS -28%), while lazy
 Java members measured no gain and were not adopted. P2 passed the members of
@@ -98,8 +98,12 @@ adopted. P3 lints each file's type-resolution groups in the body pipeline (wall 
 unchanged, allocation -2%; it orders the cross-file reads for P4) and keeps results of files
 that changed during a run out of the cache. P4 part 1 releases a file's function bodies once its checkers and typed lint
 ran (live heap -12 to -22%, peak RSS unchanged until P7's memory limit); replacing
-`Body.Clone` by overlays (PR-4b) was measured at 2% of the allocation and not adopted. Next is
-P5 (directly encoded type variable types, worker arenas).
+`Body.Clone` by overlays (PR-4b) was measured at 2% of the allocation and not adopted. P5
+part 1 encodes type variable and stub types in the TypeId (the global type table -25 to -37%)
+and resets and reuses the transformers' call, inference and flow arenas per declaration
+(allocation -8 to -15%, peak RSS -5 to -15%, CPU -3 to +2%; checked with poisoned arenas).
+What is left for an inference-local type table (PR-5c) is the types containing a type
+variable, 35-47% of the table but 6-10 MiB.
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),

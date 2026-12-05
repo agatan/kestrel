@@ -3221,6 +3221,74 @@ resolutions and the pinned readers share. Not adopted: PR-4a already brought the
 heap well under the plan's goal (Exposed 207 -> 67 MiB against <= 95 MiB), and what is left
 does not justify the risk.
 
+## Zero-base plan, P5 part 1: encoded type variable types (PR-5a), worker arenas (PR-5b)
+
+**Review fixes of P4 part 1 first.** Every path that reads a file's releasable bodies holds a
+lease while it reads: the producers `ResolveFile` and `ResolveDesignated` (an evicted file is
+done, so a designated resolution of it has nothing to do), and semantic models from `New`
+to `Release`, so `TryEvict` never releases under a reader. `Publish` panics on a released
+cell instead of returning the sentinel, and a pipelined file is marked done before it is
+queued for its `after` (e5b0477f). `oracle.sh` copies the real workload path and refuses a
+copy that is itself a link: `cp -R` of a workload path that is a link made the copy a link to
+the workload, so `--fix` would have rewritten the workload (69218c64).
+
+**PR-5a (00f9597e, 95dfd737).** Type variable and stub types without attributes are encoded
+in the id: tag 0x1 `[0001][nullability:2][type variable:26]`, tag 0x2
+`[0010][stub kind:2][nullability:2][type variable:24]`. `Intern` encodes every encodable spec
+and panics if one reaches the table (canonical: id equality stays type equality); larger
+variables and types with attributes are interned as before (tested at the range boundary).
+`Kind`, `TypeVar`, `Stub`, `Nullability`, `Attrs` and `IsMarkedNullable` read an encoded id
+without the table. `Data` of an encoded id is a fresh immutable copy and `Value` a copy by
+value; the hot type utilities check the tag first, which brought the copies down to 6k-36k
+per run (from 7.8M on Exposed). `TypeBoolMemo` computes the value of an encoded id instead of
+indexing its store with it. `Data` is no longer inlined (cost 120 > 80).
+
+**PR-5b (25651bb0, d8ff9590).** `slab.Slab` has `Mark`/`Reset`: a reset frees the objects
+handed out since the mark and reuses their chunks (slots with pointers cleared on reset,
+pointer-free slots on `New`), keeping at most 256 KiB of chunks per slab. A transformer takes
+a set of arenas (`calls.Arena` with its `inference.Arena`, the DFA flow slab) from a free
+list, resets it after each top-level declaration of its file and when it is done, and puts
+it back; the free list is dropped after the body phase. Contract: no pointer into the arenas
+survives a reset. The only reference a published body held (the call diagnostic of an error
+reference, read only while its body is resolved) is dropped by `Publish`; the transformer's
+own state dies with it. `KTRS_ARENA_POISON=1` clears freed objects and never reuses their
+memory; `KTRS_DISABLE_ARENA_REUSE=1` gives fresh arenas, never reset. `TestArenaPoisonMatches`
+compares poisoned reuse with no reuse. Resetting during call completion makes it fail and
+makes the conformance suite crash 2,492 tests under poison, so the check catches stale use.
+The released design is unchanged under poison on the conformance suite (9,145 tests, FP 3 /
+FN 2) and on the three oracle workloads without a JDK (49k-507k lines of diagnostics,
+byte-identical). `oracle.sh` passes on the three workloads against 2e81c3af with a JDK.
+
+Cold `ktrs check`, before this part (P4 part 1, 2e81c3af) against d8ff9590, interleaved, medians
+(wall, CPU, RSS: 10 rounds; allocation and objects: 3 rounds; live heap: `inuse_space` after
+the final GC):
+
+| | pilot before / after | Exposed before / after | komga before / after |
+|---|---|---|---|
+| wall | 0.41 / 0.39 s | 0.59 / 0.60 s | 0.38 / 0.39 s |
+| CPU | 3.87 / 3.74 s | 6.25 / 6.26 s | 3.46 / 3.54 s (+2.3%) |
+| allocated | 2,008 / **1,716 MB (-15%)** | 3,188 / **2,769 MB (-13%)** | 2,206 / **2,027 MB (-8%)** |
+| objects | 19.36 / 19.28 M | 32.76 / 32.73 M | 18.05 / 18.02 M |
+| live heap | 368 / 368 MiB | 507 / 480 MiB (-5%) | 357 / 356 MiB |
+| max RSS | 1,752 / **1,490 MB (-15%)** | 2,126 / **1,888 MB (-11%)** | 1,392 / 1,322 MB (-5%) |
+
+Step by step (10 rounds, CPU / allocation): the review fixes change nothing; PR-5a alone moves
+CPU by +0-2% with allocation and live heap flat or slightly lower (the type table shrinks, but
+it is 64 B per type); PR-5b takes the allocation down (calls, systems and flows were about 20%
+of it) and with it the peak RSS (which follows the allocation since the last GC under
+`GOGC=400`). The retired instructions of `/usr/bin/time` moved +1.6 to +4% for PR-5a, but
+varied by up to 5% between runs of one binary under the load of this machine, too much to
+pin down komga's +2.3% CPU.
+
+**PR-5c measured (type census, `KTRS_PERF_COUNTERS=1`).** Encoding took the type variable and
+stub types out of the global table: pilot 336k -> 213k types, Exposed 606k -> 456k, komga 547k
+-> 374k (-37%, -25%, -32%; 1k of attribute-carrying ones stay). What is left for an
+inference-local table is the types that contain a type variable: 98,759 (46.5%, about
+6.0 MiB of `TypeData` plus their argument slabs) on pilot, 161,080 (35.3%, 9.8 MiB) on Exposed,
+147,835 (39.5%, 9.0 MiB) on komga. The global table never shrinks, so this is live heap of
+the whole run, but at most 2% of the live heap; region-local ids would also need every
+memo keyed by type to handle them.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
