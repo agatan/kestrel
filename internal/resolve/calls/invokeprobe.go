@@ -91,7 +91,7 @@ func namesMayHave(s memberscope.NamesAwareScope, name sema.Name) bool {
 // checkPredictedEmpty panics when a task invokeReceiverMayExist predicted empty found
 // something (KTRS_VERIFY_TOWER_FUSION).
 func checkPredictedEmpty(t *towerTask, name sema.Name) {
-	if c := t.collector; len(c.candidates) != 0 || c.MetInapplicableCandidate || len(c.ForwardedDiagnostics) != 0 {
+	if c := t.collector; c.touched || len(c.candidates) != 0 || c.MetInapplicableCandidate || len(c.ForwardedDiagnostics) != 0 {
 		panic(fmt.Sprintf("calls: the invoke receiver task of %v was predicted empty but found %d candidates", name, len(c.candidates)))
 	}
 }

@@ -868,6 +868,9 @@ type CandidateCollector struct {
 	bestGroup                TowerGroup
 	MetInapplicableCandidate bool
 	ForwardedDiagnostics     []*ResolutionDiagnostic
+	// touched: a candidate or forwarded diagnostic ever reached the collector (also when a
+	// later data set or successful level dropped it; KTRS_VERIFY_TOWER_FUSION).
+	touched bool
 }
 
 func NewCandidateCollector(a *Arena) *CandidateCollector {
@@ -878,6 +881,7 @@ func NewCandidateCollector(a *Arena) *CandidateCollector {
 }
 
 func (c *CandidateCollector) AddForwardedDiagnostic(d *ResolutionDiagnostic) {
+	c.touched = true
 	c.ForwardedDiagnostics = append(c.ForwardedDiagnostics, d)
 }
 
@@ -889,6 +893,7 @@ func (c *CandidateCollector) NewDataSet() {
 // ConsumeProcessedCandidate is consumeCandidate(group, candidate, context) after the stage
 // runner processed the candidate.
 func (c *CandidateCollector) ConsumeProcessedCandidate(group TowerGroup, candidate *Candidate, a inference.CandidateApplicability) inference.CandidateApplicability {
+	c.touched = true
 	if a == inference.Inapplicable {
 		c.MetInapplicableCandidate = true
 	}
