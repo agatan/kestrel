@@ -13,6 +13,7 @@ import (
 	"fmt"
 
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/calls"
 	"github.com/agatan/ktrs/internal/resolve/dfa"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
@@ -95,6 +96,9 @@ type Transformer struct {
 	// expected type as an equality constraint.
 	SyntheticCallsWithEqualityExpectedType map[sema.ExprId]struct{}
 	savedArenas                            []arenaState
+	// lastNumCandidates is the number of candidates of the last call resolved
+	// (ResolveCallAndSelectCandidate), kept for the counters only (KTRS_PERF_COUNTERS).
+	lastNumCandidates int
 	// ExprRefs are the expression identities for data flow analysis.
 	ExprRefs ExprRefTable
 	// Calls is the call resolution state (candidates, qualifiers, containing declarations).
@@ -159,6 +163,9 @@ type Transformer struct {
 
 // NewTransformer creates the resolver of one file.
 func NewTransformer(p *Phase, session sema.SessionId, fileIdx uint32, implicitTypeOnly bool) *Transformer {
+	if perfcount.On {
+		transformers.Add(1)
+	}
 	s := p.R.Session(session)
 	ss := p.ScopeSession(session)
 	return &Transformer{
@@ -199,9 +206,14 @@ func (b *Transformer) WithBody(code hir.Code, f func(root sema.ExprId) sema.Expr
 		return done
 	}
 	var root sema.ExprId
+	start := perfcount.Now()
 	resolved := b.WithPrivateBody(code, func(r sema.ExprId) { root = f(r) })
 	resolved.Root = root
-	return b.Phase.Publish(b.File.Id, resolved)
+	published := b.Phase.Publish(b.File.Id, resolved)
+	if perfcount.On {
+		publishRace.Build(start, published != resolved)
+	}
+	return published
 }
 
 // WithAnnotationArgumentsBody is WithBody for the argument arena of an annotation call of the
@@ -212,14 +224,22 @@ func (b *Transformer) WithAnnotationArgumentsBody(code hir.Code, repeat uint8, f
 		return
 	}
 	var root, call sema.ExprId
+	start := perfcount.Now()
 	resolved := b.WithPrivateBody(code, func(r sema.ExprId) { root, call = f(r) })
 	resolved.Root, resolved.AnnotationCall, resolved.DiagnosticRepeat = root, call, repeat
-	b.Phase.Publish(b.File.Id, resolved)
+	published := b.Phase.Publish(b.File.Id, resolved)
+	if perfcount.On {
+		publishRace.Build(start, published != resolved)
+	}
 }
 
 // WithPrivateBody runs f on a private copy of the body arena of code (current while f runs)
 // and returns the resolved arena, without publishing it (Root is code.Root).
 func (b *Transformer) WithPrivateBody(code hir.Code, f func(root sema.ExprId)) *ResolvedBody {
+	if perfcount.On {
+		privateBodies.Add(1)
+		bodyNesting.Observe(int64(len(b.savedArenas) + 1))
+	}
 	arena := b.File.Body(code.Body).Clone()
 	resolved := &ResolvedBody{
 		Body: code.Body, DeclSymbols: make([]LocalSymbol, len(arena.Decls)), Arena: arena, Root: code.Root,

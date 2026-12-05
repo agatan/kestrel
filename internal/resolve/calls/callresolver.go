@@ -57,6 +57,8 @@ type CallResolutionResult struct {
 	ImplicitInvoke *CallInfo
 	// ForwardedDiagnostics (ImplicitPropertyTypeMakesBehaviorOrderDependant).
 	ForwardedDiagnostics []*ResolutionDiagnostic
+	// NumCandidates is the number of candidates the tower collected.
+	NumCandidates int
 }
 
 // reduceCandidates is reduceCandidates(collector).
@@ -205,7 +207,7 @@ func ResolveCallAndSelectCandidate(h Host, in CallInfoInit, calleeSource sema.So
 			h.MarkQualifierNotUsedAsExpression(q.ExplicitParent)
 		}
 	}
-	return CallResolutionResult{Reference: reference, ImplicitInvoke: implicitInvoke, ForwardedDiagnostics: result.forwardedDiagnostics}
+	return CallResolutionResult{Reference: reference, ImplicitInvoke: implicitInvoke, ForwardedDiagnostics: result.forwardedDiagnostics, NumCandidates: len(result.candidates)}
 }
 
 func sameExplicitReceiver(a, b *ExplicitReceiver) bool {

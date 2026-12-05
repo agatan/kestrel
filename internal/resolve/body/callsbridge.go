@@ -561,6 +561,7 @@ func (b *Transformer) ResolveCallAndSelectCandidate(id sema.ExprId, mode calls.M
 	}
 	callSource := b.E(id).Source
 	result := calls.ResolveCallAndSelectCandidate(b.callHost(), in, source)
+	b.lastNumCandidates = result.NumCandidates
 	if info := result.ImplicitInvoke; info != nil {
 		// f(args) resolved to f.invoke(args).
 		if er := info.ExplicitReceiver; er != nil && !er.IsStub {

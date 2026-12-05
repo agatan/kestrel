@@ -17,6 +17,7 @@ import (
 	cf "github.com/agatan/ktrs/internal/jvm/classfile"
 	"github.com/agatan/ktrs/internal/jvm/classpath"
 	"github.com/agatan/ktrs/internal/jvm/zip"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/sema"
 )
 
@@ -187,6 +188,10 @@ type sharedModel struct {
 	class       *Class
 }
 
+// binaryModelRace counts the binary models built and those dropped for an equal model another
+// goroutine stored first (KTRS_PERF_COUNTERS).
+var binaryModelRace = perfcount.NewRace("java.binaryModel")
+
 // models are the binary class models by located class, one per distinct resolution of the
 // classes they refer to (usually one).
 var models rootClassMap[[]*sharedModel]
@@ -212,6 +217,7 @@ func (s *Session) binaryModel(id sema.ClassId, e *binaryEntry) (*Class, error) {
 		}
 	}
 	rec := &recorder{s: s}
+	start := perfcount.Now()
 	c, err := s.buildBinary(rec, e)
 	if err != nil {
 		return nil, err
@@ -228,8 +234,14 @@ func (s *Session) binaryModel(id sema.ClassId, e *binaryEntry) (*Class, error) {
 	list := sh.m[k]
 	for _, m := range list {
 		if slices.Equal(m.resolutions, rs) {
+			if perfcount.On {
+				binaryModelRace.Build(start, true)
+			}
 			return c, nil
 		}
+	}
+	if perfcount.On {
+		binaryModelRace.Build(start, false)
 	}
 	// A new slice: readers may hold the old one. Past maxModelsPerClass resolutions (classpaths
 	// that keep changing around the class) the oldest is forgotten.

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/sema"
 )
 
@@ -91,18 +92,23 @@ func RunHeaderPhases(r *Resolver) HeaderTimings {
 	files := largestFilesFirst(r, allFiles(r))
 	var t HeaderTimings
 	t0 := time.Now()
+	perfcount.SetPhase("imports")
 	parallel(files, func(f fileRef) { FileImportsOf(r, f.session, f.idx) })
 	runGenerationPhase(r)
 	t1 := time.Now()
+	perfcount.SetPhase("supertypes")
 	parallel(files, func(f fileRef) { ResolveSupertypesOfFile(r, f.session, f.idx) })
 	t2 := time.Now()
 	parallel(r.Sessions, func(s *ResolveSession) { ResolveSealedOfSession(r, s.Id) })
 	t3 := time.Now()
+	perfcount.SetPhase("types")
 	parallel(files, func(f fileRef) { ResolveTypesOfFile(r, f.session, f.idx) })
 	parallel(files, func(f fileRef) { ResolveAnnotationsOfFile(r, f.session, f.idx) })
 	t4 := time.Now()
+	perfcount.SetPhase("import checks")
 	parallel(files, func(f fileRef) { r.Sink.ReportAll(CheckImports(r, f.session, f.idx)) })
 	t5 := time.Now()
+	perfcount.SetPhase("status+body")
 	t.Imports, t.Supertypes, t.Sealed, t.Types, t.ImportChecks = t1.Sub(t0), t2.Sub(t1), t3.Sub(t2), t4.Sub(t3), t5.Sub(t4)
 	return t
 }

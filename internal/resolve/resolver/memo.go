@@ -5,7 +5,11 @@ import (
 	"math"
 	"sync"
 	"sync/atomic"
+
+	"github.com/agatan/ktrs/internal/perfcount"
 )
+
+var idMemoRace = perfcount.NewRace("resolver.idMemo")
 
 // memo is a concurrent memo of a cheap, deterministic lookup (racing computations yield equal
 // values). Reads take no lock: the lookups run from every worker of a parallel phase, and a
@@ -68,12 +72,19 @@ func (m *idMemo[K, V]) getOrCompute(k K, f func() V) V {
 	if v, ok := m.load(m.table.Load(), k); ok {
 		return v
 	}
+	start := perfcount.Now()
 	v := f()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.table.Load()
 	if old, ok := m.load(t, k); ok {
+		if perfcount.On {
+			idMemoRace.Build(start, true)
+		}
 		return old
+	}
+	if perfcount.On {
+		idMemoRace.Build(start, false)
 	}
 	if t == nil || 2*(m.n+1) > len(*t) {
 		size := 64

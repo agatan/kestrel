@@ -36,6 +36,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agatan/ktrs/internal/java"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/sema"
 )
 
@@ -225,13 +226,23 @@ func (f *Facade) getOrBuild(id sema.ClassId) sema.ClassSymbol {
 	if ok {
 		return s
 	}
+	start := perfcount.Now()
 	built := f.build(id)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, ok := f.classes[id]; ok {
+		if perfcount.On {
+			classRace.Build(start, true)
+		}
 		return old
 	}
 	f.classes[id] = built
+	if perfcount.On {
+		classRace.Build(start, false)
+		if built != 0 {
+			recordClassBuilt(built)
+		}
+	}
 	return built
 }
 
@@ -530,8 +541,12 @@ func EnsureMembers(s sema.ClassSymbol) {
 	}
 	completeHeader(s)
 	membersInProgress.guarded(s, func() {
+		start := perfcount.Now()
 		m := buildMembers(s, info)
-		s.Data().Members.Set(m)
+		set := s.Data().Members.Set(m)
+		if perfcount.On {
+			membersRace.Build(start, !set)
+		}
 	})
 }
 

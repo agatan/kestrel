@@ -13,7 +13,11 @@ package library
 import (
 	"hash/maphash"
 	"sync"
+
+	"github.com/agatan/ktrs/internal/perfcount"
 )
+
+var memoRace = perfcount.NewRace("library.memoMap")
 
 const cacheShards = 32
 
@@ -68,11 +72,18 @@ func (m *memoMap[K, V]) getOrCompute(k K, compute func() V) V {
 	if ok {
 		return v
 	}
+	start := perfcount.Now()
 	v = compute()
 	sh.Lock()
 	defer sh.Unlock()
 	if old, ok := sh.m[k]; ok {
+		if perfcount.On {
+			memoRace.Build(start, true)
+		}
 		return old
+	}
+	if perfcount.On {
+		memoRace.Build(start, false)
 	}
 	if sh.m == nil {
 		sh.m = map[K]V{}

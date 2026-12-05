@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/agatan/ktrs/internal/cli"
+	"github.com/agatan/ktrs/internal/perfcount"
 )
 
 func main() {
@@ -55,6 +56,11 @@ func run() int {
 				fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
 			}
 		}()
+	}
+	// KTRS_PERF_COUNTERS=1 prints the measurement counters of the run to stderr at exit
+	// (internal/perfcount).
+	if perfcount.On {
+		defer func() { perfcount.Write(os.Stderr, perfcount.ProcessCPU()) }()
 	}
 	// KTRS_MEMSTATS=1 prints the run's allocation totals and GC cycles to stderr at exit (exact,
 	// unlike the sampled heap profile).

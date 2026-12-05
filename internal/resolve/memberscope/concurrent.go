@@ -10,6 +10,13 @@ package memberscope
 import (
 	"hash/maphash"
 	"sync"
+
+	"github.com/agatan/ktrs/internal/perfcount"
+)
+
+var (
+	shardedRace = perfcount.NewRace("memberscope.shardedMap")
+	smallRace   = perfcount.NewRace("memberscope.smallMap")
 )
 
 const mapShards = 16
@@ -39,22 +46,35 @@ func (s *shardedMap[K, V]) getOrInsertWith(k K, build func() V) V {
 	if v, ok := s.get(k); ok {
 		return v
 	}
-	return s.insertIfAbsent(k, build())
+	if perfcount.On {
+		start := perfcount.Now()
+		v, inserted := s.insert(k, build())
+		shardedRace.Build(start, !inserted)
+		return v
+	}
+	v, _ := s.insert(k, build())
+	return v
 }
 
 // insertIfAbsent returns the canonical value.
 func (s *shardedMap[K, V]) insertIfAbsent(k K, v V) V {
+	v, _ = s.insert(k, v)
+	return v
+}
+
+// insert is insertIfAbsent that also reports whether v was inserted.
+func (s *shardedMap[K, V]) insert(k K, v V) (V, bool) {
 	sh := &s.shards[s.shard(k)]
 	sh.Lock()
 	defer sh.Unlock()
 	if old, ok := sh.m[k]; ok {
-		return old
+		return old, false
 	}
 	if sh.m == nil {
 		sh.m = map[K]V{}
 	}
 	sh.m[k] = v
-	return v
+	return v, true
 }
 
 // smallMap is the per-name cache of one scope: there are millions of them with a few entries
@@ -75,11 +95,18 @@ func (s *smallMap[K, V]) getOrInsertWith(k K, build func() V) V {
 	if v, ok := s.get(k); ok {
 		return v
 	}
+	start := perfcount.Now()
 	v := build()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if old, ok := s.m[k]; ok {
+		if perfcount.On {
+			smallRace.Build(start, true)
+		}
 		return old
+	}
+	if perfcount.On {
+		smallRace.Build(start, false)
 	}
 	if s.m == nil {
 		s.m = map[K]V{}

@@ -10,6 +10,7 @@ package body
 
 import (
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/calls"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/resolve/towerdata"
@@ -657,11 +658,20 @@ func (b *Transformer) transformFunctionCallInternal(id sema.ExprId, mode calls.M
 		}
 		b.DFA.ExitCallArguments(b.DfaHost())
 	}
+	probe := perfcount.On && callMode == CallRegular && !choosingOption
+	start := perfcount.Now()
 	result := b.ResolveCallAndSelectCandidate(id, mode)
+	var tier0 calls.Tier0Reason
+	if probe {
+		tier0 = calls.Tier0Classify(b.callHost(), b.Calls.candidateOf(b.Xref(result)), mode, b.lastNumCandidates)
+	}
 	if !choosingOption {
 		b.DFA.EnterFunctionCall(b.DfaHost(), b.Xref(result))
 	}
 	completed := b.CompleteCall(result, mode, choosingOption)
+	if probe {
+		recordTier0(tier0, start)
+	}
 	finalExpr := b.transformToIntegerOperatorCallOrApproximateItIfNeeded(completed, mode)
 	if !choosingOption {
 		full := mode.ForceFullCompletion()
