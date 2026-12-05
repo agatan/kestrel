@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/agatan/ktrs/internal/flight"
 	cf "github.com/agatan/ktrs/internal/jvm/classfile"
 	"github.com/agatan/ktrs/internal/jvm/classpath"
 	"github.com/agatan/ktrs/internal/jvm/zip"
@@ -206,16 +207,33 @@ const maxModelsPerClass = 8
 // locates the asked classes in, so equal resolutions give an equal model.
 func (s *Session) binaryModel(id sema.ClassId, e *binaryEntry) (*Class, error) {
 	k := rootClass{s.classpath.RootKey(e.root), id}
-	known, _ := models.get(k)
-	for _, m := range known {
-		ok, err := s.resolvesAs(m.resolutions)
-		if err != nil {
-			return nil, err
+	for {
+		known, _ := models.get(k)
+		for _, m := range known {
+			ok, err := s.resolvesAs(m.resolutions)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return m.class, nil
+			}
 		}
-		if ok {
-			return m.class, nil
+		// One build per located class at a time: a session meeting a build in progress waits
+		// for it and takes its model if the classpath resolves its classes the same way.
+		var c *Class
+		var err error
+		if modelBuilds.Do(k, func() { c, err = s.buildBinaryModel(k, e) }) {
+			return c, err
 		}
 	}
+}
+
+// modelBuilds deduplicates concurrent builds of the binary model of a located class.
+var modelBuilds flight.Group[rootClass]
+
+// buildBinaryModel builds and stores the model of a located class for this session's
+// resolutions, or returns an equal model stored meanwhile.
+func (s *Session) buildBinaryModel(k rootClass, e *binaryEntry) (*Class, error) {
 	rec := &recorder{s: s}
 	start := perfcount.Now()
 	c, err := s.buildBinary(rec, e)
@@ -234,10 +252,12 @@ func (s *Session) binaryModel(id sema.ClassId, e *binaryEntry) (*Class, error) {
 	list := sh.m[k]
 	for _, m := range list {
 		if slices.Equal(m.resolutions, rs) {
+			// An equal model built meanwhile (by a goroutine that did not wait): use it, and
+			// drop this one.
 			if perfcount.On {
 				binaryModelRace.Build(start, true)
 			}
-			return c, nil
+			return m.class, nil
 		}
 	}
 	if perfcount.On {
