@@ -289,6 +289,9 @@ func (s *JvmMappedScope) mappedFunction(x sema.CallableSymbol, status JdkMemberS
 			nd.Annotations.Set(as)
 			nd.Constant.Set(nil)
 		})
+		if status != JdkVisible {
+			hiddenNames.add(x.Name())
+		}
 		jdkMemberStatuses.insertIfAbsent(n, status)
 		return n
 	})
@@ -311,6 +314,7 @@ func (s *JvmMappedScope) hiddenFakeFunction(name sema.Name) sema.CallableSymbol 
 			d.Annotations.Set(nil)
 			d.Constant.Set(nil)
 		})
+		hiddenNames.add(name)
 		jdkMemberStatuses.insertIfAbsent(f, JdkHiddenFake)
 		return f
 	})

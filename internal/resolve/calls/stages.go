@@ -230,7 +230,7 @@ func isHiddenForThisCallSite(h Host, c *Candidate, s sema.CallableSymbol, sink *
 	if memberscope.HiddenStatusOfCall(s, superCall, false) == memberscope.CallHidden {
 		return true
 	}
-	if c.OriginScope.Kind != OriginTypeScope {
+	if c.OriginScope.Kind != OriginTypeScope || !memberscope.MayHideByOverride(s.Name()) {
 		return false
 	}
 	hidden, deprecated := false, false

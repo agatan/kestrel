@@ -154,6 +154,7 @@ func copyFunction(class sema.ClassSymbol, original sema.CallableSymbol, name sem
 	})
 	firjava.CopyMemberInfo(original, c)
 	if hidden {
+		hiddenNames.add(name)
 		hiddenCopies.insertIfAbsent(c, struct{}{})
 	}
 	if initial == 0 {
