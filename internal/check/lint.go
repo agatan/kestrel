@@ -675,7 +675,7 @@ func lintSourcesAfterPipeline(groups []*lintGroup, typed *typedAnalysis, sources
 	rest := make([][]source, len(groups))
 	for gi, sources := range sourcesOf {
 		for j, s := range sources {
-			if _, _, ok := pl.result(gi, dirtyOf[gi][j]); !ok {
+			if _, _, ok := pl.result(gi, dirtyOf[gi][j], typed); !ok {
 				rest[gi] = append(rest[gi], s)
 			}
 		}
@@ -686,7 +686,7 @@ func lintSourcesAfterPipeline(groups []*lintGroup, typed *typedAnalysis, sources
 		out[gi] = make([]*fileLint, len(sources))
 		next := 0
 		for j := range sources {
-			r, err, ok := pl.result(gi, dirtyOf[gi][j])
+			r, err, ok := pl.result(gi, dirtyOf[gi][j], typed)
 			if !ok {
 				r, err = linted[gi][next], lintErrs[gi][next]
 				next++

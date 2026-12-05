@@ -64,6 +64,17 @@ var tablePool sync.Pool
 // Release returns the semantic model's tables for reuse: s must not be used afterwards (nor
 // anything that reads it). Semantic models that are not released are garbage collected.
 func (s *FileSemantic) Release() {
+	// The models of other files this one inspected declarations of (otherFile) are its own.
+	for _, o := range s.others {
+		if o != s {
+			o.release()
+		}
+	}
+	s.others = nil
+	s.release()
+}
+
+func (s *FileSemantic) release() {
 	t := s.tables
 	if t == nil {
 		t = &tables{}

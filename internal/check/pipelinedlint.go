@@ -21,6 +21,10 @@ type pipelinedLint struct {
 	// results and errs by group and file index (nil: not linted in the pipeline).
 	results [][]*fileLint
 	errs    [][]error
+	// linted is the file whose semantic model a result used (runLint takes a result only when
+	// the final analysis chooses that file too: a failure in another session of the same
+	// path, known only at the end, makes it lint the path without one).
+	linted [][]sema.FileId
 	// idle are the lint workers of each group not in use (a worker's scratch keeps the last
 	// file's tree and semantic model: dropped with the plan once the phase is done).
 	mu   sync.Mutex
@@ -33,10 +37,10 @@ type lintJob struct{ g, i int }
 // result (as runLint selects them: no key, or no cached result under it).
 func newPipelinedLint(groups []*lintGroup, keys [][]*Key, cached map[Key]*fileLint) *pipelinedLint {
 	pl := &pipelinedLint{groups: groups, jobs: map[string][]lintJob{}, results: make([][]*fileLint, len(groups)),
-		errs: make([][]error, len(groups)), idle: make([][]*lint.Worker, len(groups))}
+		errs: make([][]error, len(groups)), linted: make([][]sema.FileId, len(groups)), idle: make([][]*lint.Worker, len(groups))}
 	planned := false
 	for gi, g := range groups {
-		pl.results[gi], pl.errs[gi] = make([]*fileLint, len(g.files)), make([]error, len(g.files))
+		pl.results[gi], pl.errs[gi], pl.linted[gi] = make([]*fileLint, len(g.files)), make([]error, len(g.files)), make([]sema.FileId, len(g.files))
 		if !g.typed {
 			continue
 		}
@@ -75,6 +79,7 @@ func (pl *pipelinedLint) lintFile(typed *typedAnalysis, f sema.FileId) {
 	for _, j := range jobs {
 		w := pl.worker(j.g)
 		pl.results[j.g][j.i], pl.errs[j.g][j.i] = lintFile(w, true, typed, s)
+		pl.linted[j.g][j.i] = f
 		pl.release(j.g, w)
 	}
 }
@@ -106,9 +111,16 @@ func (pl *pipelinedLint) done() {
 	pl.mu.Unlock()
 }
 
-// result is the pipelined result of a file of a group (false: not linted in the pipeline).
-func (pl *pipelinedLint) result(g, i int) (*fileLint, error, bool) {
-	if pl == nil {
+// result is the pipelined result of a file of a group (false: not linted in the pipeline, or
+// linted with the semantic model of another file than the final analysis chooses).
+func (pl *pipelinedLint) result(g, i int, final *typedAnalysis) (*fileLint, error, bool) {
+	if pl == nil || pl.linted[g][i] == 0 {
+		return nil, nil, false
+	}
+	if final == nil {
+		return nil, nil, false
+	}
+	if f, why := final.file(pl.groups[g].files[i]); why != "" || f != pl.linted[g][i] {
 		return nil, nil, false
 	}
 	if err := pl.errs[g][i]; err != nil {
