@@ -100,3 +100,52 @@ func TestPrepareLintWithSelection(t *testing.T) {
 		t.Errorf("selection without detekt tasks passed\n%s", stderr.String())
 	}
 }
+
+func TestDetektTaskSelectorsAreValidated(t *testing.T) {
+	got, err := ParseDetektTaskSelectors("detekt,:app:detektMain,:detekt")
+	if err != nil || !slices.Equal(got, []string{"detekt", ":app:detektMain", ":detekt"}) {
+		t.Errorf("%v %v", got, err)
+	}
+	for _, bad := range []string{"", "a,,b", " ", "detekt,", ",detekt", "detekt main", " detekt", "app:detekt", ":app:", "::detekt", ":"} {
+		if got, err := ParseDetektTaskSelectors(bad); err == nil {
+			t.Errorf("%q accepted: %q", bad, got)
+		}
+	}
+	dir := t.TempDir()
+	for _, c := range []struct {
+		yml  string
+		want []string
+	}{
+		{"detektTasks: ['detekt', ':app:detektMain']\n", []string{"detekt", ":app:detektMain"}},
+		{"detektTasks: 'detekt,detektMain'\n", []string{"detekt", "detektMain"}},
+		{"detektTasks: []\n", nil},
+		{"detektTasks: ['detekt', '']\n", nil},
+		{"detektTasks: ['  ']\n", nil},
+		{"detektTasks: [1]\n", nil},
+		{"detektTasks: 'a,,b'\n", nil},
+		{"detektTasks: {a: b}\n", nil},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, projectConfigFile), []byte(c.yml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := detektTaskSelection(dir, nil)
+		if c.want == nil {
+			if err == nil || !strings.Contains(err.Error(), "detektTasks") {
+				t.Errorf("%q: %v %v", c.yml, got, err)
+			}
+		} else if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%q: %v %v", c.yml, got, err)
+		}
+	}
+}
+
+// A null detektTasks is unset, as null settings are everywhere in the detekt configuration.
+func TestDetektTasksNullIsUnset(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, projectConfigFile), []byte("detektTasks:\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := detektTaskSelection(dir, nil); err != nil || got != nil {
+		t.Errorf("%v %v", got, err)
+	}
+}

@@ -95,7 +95,14 @@ func TestCheckDetektTaskFlag(t *testing.T) {
 	if code := Run(Env{Args: []string{"check", "--detekt-task"}, Stdout: &out, Stderr: &errOut}); code != 2 || !strings.Contains(errOut.String(), "usage") {
 		t.Errorf("--detekt-task without a value: %d\n%s", code, errOut.String())
 	}
-	if got := splitList(" detekt, :app:detektMain,,"); len(got) != 2 || got[0] != "detekt" || got[1] != ":app:detektMain" {
-		t.Errorf("splitList: %q", got)
+	// Empty or malformed selectors exit 2 with the reason (not a usage error, not ignored).
+	for _, v := range []string{"", "a,,b", " ", "detekt,", "detekt main", "app:detekt", ":app:", "::detekt"} {
+		for _, args := range [][]string{{"check", "--detekt-task", v}, {"check", "--detekt-task=" + v}} {
+			out.Reset()
+			errOut.Reset()
+			if code := Run(Env{Args: args, Stdout: &out, Stderr: &errOut}); code != 2 || !strings.Contains(errOut.String(), "error: --detekt-task:") {
+				t.Errorf("%q: %d\n%s", args, code, errOut.String())
+			}
+		}
 	}
 }

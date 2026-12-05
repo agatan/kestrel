@@ -7,6 +7,7 @@ package check
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
 	"io"
@@ -98,7 +99,70 @@ func detektTaskSelection(rootDir string, cli []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", pc, err)
 	}
-	return cfg.StringList("detektTasks", nil), nil
+	raw := cfg.Raw("detektTasks")
+	if raw == nil {
+		return nil, nil
+	}
+	var selection []string
+	switch raw.Kind {
+	case lint.YString:
+		selection, err = ParseDetektTaskSelectors(raw.Str)
+	case lint.YSeq:
+		if len(raw.Seq) == 0 {
+			err = errors.New("lists no detekt task")
+		}
+		for _, item := range raw.Seq {
+			if item.Kind != lint.YString {
+				err = errors.New("entries must be strings")
+				break
+			}
+			if err = validDetektTaskSelector(item.Str); err != nil {
+				break
+			}
+			selection = append(selection, item.Str)
+		}
+	default:
+		err = errors.New("must be a list of detekt task names or paths")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: detektTasks: %w", pc, err)
+	}
+	return selection, nil
+}
+
+// ParseDetektTaskSelectors parses a comma-separated list of detekt task selectors
+// (--detekt-task): every entry must be a valid selector (validDetektTaskSelector), so an empty
+// or malformed entry (`""`, `a,,b`, `" "`) is an error, never a narrower selection.
+func ParseDetektTaskSelectors(v string) ([]string, error) {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if err := validDetektTaskSelector(s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// validDetektTaskSelector: a task name (`detektMain`) or a task path (`:detekt`,
+// `:app:detektMain`): no whitespace or commas, no empty path segment.
+func validDetektTaskSelector(s string) error {
+	if s == "" {
+		return errors.New("empty detekt task selector")
+	}
+	if strings.ContainsAny(s, " \t\r\n,") {
+		return fmt.Errorf("detekt task selector %q: whitespace or comma in a task name", s)
+	}
+	segments := strings.Split(s, ":")
+	if len(segments) > 1 && segments[0] != "" {
+		return fmt.Errorf("detekt task selector %q: a task path starts with `:`", s)
+	}
+	for i, seg := range segments {
+		if seg == "" && i > 0 {
+			return fmt.Errorf("detekt task selector %q: empty project or task name", s)
+		}
+	}
+	return nil
 }
 
 // dialect is a task's detekt dialect.

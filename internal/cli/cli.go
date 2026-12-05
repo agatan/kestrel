@@ -114,6 +114,8 @@ func checkCommand(env Env, args []string) int {
 	dir := ""
 	// A bad argument does not end the parsing: `--format json` may follow it.
 	bad := false
+	// badSelector: a malformed --detekt-task value, already reported.
+	badSelector := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -123,15 +125,23 @@ func checkCommand(env Env, args []string) int {
 			opts.typesOnly = true
 		case a == "--checkstyle":
 			opts.format = formatCheckstyle
-		case a == "--detekt-task":
-			if i+1 < len(args) {
+		case a == "--detekt-task" || strings.HasPrefix(a, "--detekt-task="):
+			v, ok := strings.CutPrefix(a, "--detekt-task=")
+			if !ok {
+				if i+1 >= len(args) {
+					bad = true
+					continue
+				}
 				i++
-				opts.detektTasks = append(opts.detektTasks, splitList(args[i])...)
-			} else {
-				bad = true
+				v = args[i]
 			}
-		case strings.HasPrefix(a, "--detekt-task="):
-			opts.detektTasks = append(opts.detektTasks, splitList(strings.TrimPrefix(a, "--detekt-task="))...)
+			tasks, err := check.ParseDetektTaskSelectors(v)
+			if err != nil {
+				fmt.Fprintf(env.Stderr, "error: --detekt-task: %v\n", err)
+				badSelector = true
+				continue
+			}
+			opts.detektTasks = append(opts.detektTasks, tasks...)
 		case a == "--format":
 			f, ok := formatType(args, &i)
 			if ok {
@@ -162,6 +172,9 @@ func checkCommand(env Env, args []string) int {
 	if bad {
 		return notChecked(usage(env))
 	}
+	if badSelector {
+		return notChecked(2)
+	}
 	if opts.typesOnly && opts.fix {
 		fmt.Fprintln(env.Stderr, "error: --fix needs the lint: it cannot be combined with --types-only")
 		return notChecked(2)
@@ -187,17 +200,6 @@ func checkCommand(env Env, args []string) int {
 		return notChecked(2)
 	}
 	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, Version: Version}, env.Stdout, env.Stderr)
-}
-
-// splitList splits a comma-separated flag value, dropping empty items.
-func splitList(v string) []string {
-	var out []string
-	for _, s := range strings.Split(v, ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,
