@@ -208,8 +208,7 @@ func upperBoundViolatedQualifiedAccess(ctx *Context, e *ExprNode, r *Reporter, s
 func unboundedImplicitArguments(ctx *Context, params []sema.TypeParamId, resolved *hir.ResolvedAccess) bool {
 	c := ctx.Types()
 	for _, p := range params {
-		b := c.GetUpperBounds(p)
-		if len(b) > 1 || len(b) == 1 && !ts.IsNullableAny(b[0]) {
+		if !onlyNullableAny(c.GetUpperBounds(p)) {
 			return false
 		}
 	}
@@ -223,6 +222,12 @@ func unboundedImplicitArguments(ctx *Context, params []sema.TypeParamId, resolve
 		}
 	}
 	return true
+}
+
+// onlyNullableAny: the bounds are exactly [Any?]. No bounds at all is not Any?: the full check
+// keeps its own path for them (the intersection of nothing).
+func onlyNullableAny(bounds []sema.TypeId) bool {
+	return len(bounds) == 1 && ts.IsNullableAny(bounds[0])
 }
 
 // withTypeArgumentSource is ConeTypeProjection.withSource (an existing source is kept).
