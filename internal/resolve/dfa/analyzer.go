@@ -610,3 +610,28 @@ func (a *DataFlowAnalyzer) local(h Host, flow *MutableFlow, property DeclKey, cr
 	}
 	return flow.RealVariableIfKnown(prototype)
 }
+
+// NodeCount is the number of nodes of the analyzer's graph so far (a mark for ForgetFlows).
+func (a *DataFlowAnalyzer) NodeCount() NodeId { return NodeId(len(a.GraphBuilder.Cfg.Nodes)) }
+
+// ForgetFlows clears the flows of the nodes from first on, and the current smart cast position
+// when it is one of them: their flow slab was reset to a mark taken when the graph had first
+// nodes, so the flows are freed (a later read of one panics as uninitialized instead of
+// reading reused memory).
+func (a *DataFlowAnalyzer) ForgetFlows(first NodeId) {
+	c := &a.GraphBuilder.Cfg
+	for i := int(first); i < len(c.Nodes); i++ {
+		if f := c.Nodes[i].flow; f != nil {
+			if f == a.currentSmartCastPosition {
+				a.currentSmartCastPosition = nil
+				a.positionIsBuilding = false
+			}
+			c.Nodes[i].flow = nil
+		}
+	}
+	for n := range c.alternateFlows {
+		if n >= first {
+			delete(c.alternateFlows, n)
+		}
+	}
+}

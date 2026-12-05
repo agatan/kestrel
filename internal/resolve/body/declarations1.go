@@ -61,10 +61,12 @@ func (b *Transformer) transformFile() {
 	// A top-level declaration's calls, constraint systems and flows are done with once it is
 	// transformed (its bodies are published; the file's graph keeps only its structure): the
 	// arenas go back to the mark after the file was entered (workerArenas).
-	mark := b.arenas.mark()
+	mark, nodes := b.arenas.mark(), b.DFA.NodeCount()
 	for _, d := range b.File.Declarations {
 		b.transformDeclaration(hir.FileRef(d))
-		b.arenas.reset(mark)
+		if b.arenas.reset(mark) {
+			b.DFA.ForgetFlows(nodes)
+		}
 	}
 	g, ok := b.DFA.ExitFile(b.DfaHost())
 	cfg := &b.DFA.GraphBuilder.Cfg

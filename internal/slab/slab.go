@@ -123,6 +123,7 @@ func (s *Slab[T]) Reset(m Mark) {
 		// The freed memory is never handed out again: drop the chunks after the mark's, and
 		// the rest of the mark's chunk.
 		if m.ci < len(s.chunks) {
+			clear(s.chunks[m.ci+1:]) // the backing array must not keep the dropped chunks
 			s.chunks = s.chunks[:m.ci+1]
 			s.chunks[m.ci] = s.chunks[m.ci][:m.off:m.off]
 		}

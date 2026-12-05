@@ -69,13 +69,15 @@ type arenasMark struct {
 
 func (a *workerArenas) mark() arenasMark { return arenasMark{a.calls.Mark(), a.flows.Mark()} }
 
-// reset frees what was allocated since m (nothing with ArenaReuseDisabled).
-func (a *workerArenas) reset(m arenasMark) {
+// reset frees what was allocated since m and reports whether it did (not with
+// ArenaReuseDisabled).
+func (a *workerArenas) reset(m arenasMark) bool {
 	if ArenaReuseDisabled {
-		return
+		return false
 	}
 	a.calls.Reset(m.calls)
 	a.flows.Reset(m.flows)
+	return true
 }
 
 // release resets the arenas to their mark and puts them back on the free list (at most two
