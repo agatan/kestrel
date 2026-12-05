@@ -35,6 +35,12 @@ func TestLibraryMemberImportFixed(t *testing.T) {
 		"kotlin/Metadata.java": "package kotlin; @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) public @interface Metadata {}",
 		"lib/KotlinLike.java":  "package lib; @kotlin.Metadata public class KotlinLike { public static class In {} }",
 		"lib/OnKotlin.java":    "package lib; public class OnKotlin extends KotlinLike {}",
+		// Source classes reached only through the generic signature.
+		"lib/Holder.java":   "package lib; public class Holder<T> { public static int g() { return 1; } }",
+		"lib/GenRef.java":   "package lib; public class GenRef extends Holder<p.JBase> {}",
+		"lib/GenOk.java":    "package lib; public class GenOk extends Holder<java.util.List<String>> {}",
+		"lib/Bounded.java":  "package lib; public class Bounded<T extends p.JBase> {}",
+		"lib/IfaceRef.java": "package lib; public class IfaceRef implements java.util.function.Supplier<p.JBase[]> { public p.JBase[] get() { return null; } }",
 	}
 	args := []string{"-d", out}
 	for name, text := range sources {
@@ -79,6 +85,11 @@ func TestLibraryMemberImportFixed(t *testing.T) {
 		{"lib/KotlinLike", false},    // Kotlin metadata: stays on the safe side
 		{"lib/KotlinLike.In", false}, // inside such a class
 		{"lib/OnKotlin", false},      // extends one
+		{"lib/Holder", true},
+		{"lib/GenOk", true},     // type arguments of the JDK only
+		{"lib/GenRef", false},   // a source class as a supertype's type argument
+		{"lib/Bounded", false},  // as a type parameter bound
+		{"lib/IfaceRef", false}, // as an interface's array type argument
 	}
 	// Twice, the second time in the reverse order (memoized answers).
 	for round := range 2 {

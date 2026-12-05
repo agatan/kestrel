@@ -101,8 +101,10 @@ func readFile(root *classpath.Root, path string) ([]byte, bool, error) {
 
 // ClassFileSupertypes are the JVM internal names of the superclass and interfaces in the class
 // file of internalName, the first on the classpath, read without building the class (found
-// false: no class file), and whether the class carries Kotlin metadata (then its Kotlin
-// supertypes come from the metadata, not from these).
+// false: no class file), with every class its generic Signature attribute refers to
+// (supertypes, their type arguments, type parameter bounds; a malformed signature is an
+// error), and whether the class carries Kotlin metadata (then its Kotlin supertypes come from
+// the metadata, not from these).
 func (p *JvmLibraryProvider) ClassFileSupertypes(internalName string) (supers []string, kotlin, found bool, err error) {
 	buf := readBuffers.Get().(*zip.Buffer)
 	defer readBuffers.Put(buf)
@@ -119,6 +121,53 @@ func (p *JvmLibraryProvider) ClassFileSupertypes(internalName string) (supers []
 	}
 	for _, i := range class.Interfaces {
 		supers = append(supers, strings.Clone(i))
+	}
+	// The generic signature's supertypes, their type arguments and the type parameters'
+	// bounds: classes the Kotlin view of the class refers to besides the raw supertypes.
+	if class.Signature.Set {
+		sig, err := classfile.ParseClassSignature(class.Signature.V)
+		if err != nil {
+			return nil, false, true, err
+		}
+		seen := map[string]bool{}
+		for _, s := range supers {
+			seen[s] = true
+		}
+		var addClass func(c *classfile.ClassTypeSignature)
+		var addType func(t *classfile.JavaType)
+		addClass = func(c *classfile.ClassTypeSignature) {
+			if n := c.InternalName(); !seen[n] {
+				seen[n] = true
+				supers = append(supers, strings.Clone(n))
+			}
+			for _, seg := range c.Segments {
+				for i := range seg.TypeArguments {
+					if seg.TypeArguments[i].Kind != classfile.Star {
+						addType(&seg.TypeArguments[i].Type)
+					}
+				}
+			}
+		}
+		addType = func(t *classfile.JavaType) {
+			switch {
+			case t.Class != nil:
+				addClass(t.Class)
+			case t.Elem != nil:
+				addType(t.Elem)
+			}
+		}
+		addClass(&sig.Superclass)
+		for i := range sig.Interfaces {
+			addClass(&sig.Interfaces[i])
+		}
+		for _, tp := range sig.TypeParameters {
+			if tp.ClassBound.Set {
+				addType(&tp.ClassBound.V)
+			}
+			for i := range tp.InterfaceBounds {
+				addType(&tp.InterfaceBounds[i])
+			}
+		}
 	}
 	if a := class.Annotations; a != nil {
 		for _, x := range append(slices.Clip(a.Visible), a.Invisible...) {
