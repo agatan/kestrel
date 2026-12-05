@@ -1,0 +1,66 @@
+package body
+
+import (
+	"testing"
+
+	"github.com/agatan/ktrs/internal/jvm/metadata"
+	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/ktrs/internal/sema"
+)
+
+// A leased file is not released; a released file gives no lease, and its producers and
+// readers panic instead of reading released bodies.
+func TestBodyLeases(t *testing.T) {
+	if !EvictionEnabled() {
+		t.Skip("KTRS_DISABLE_BODY_EVICT")
+	}
+	m := resolver.MemoryModule{Name: "m", Files: []resolver.MemoryFile{{Name: "a.kt", Text: "fun f(): Int { return 1 }\n"}}, Language: resolver.DefaultLanguageVersionSettings()}
+	pr, err := resolver.BuildMemoryProject([]resolver.MemoryModule{m}, nil, resolver.HarnessOptions{Compiler: metadata.Kotlinc2421})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver.RunHeaderPhasesSequential(pr.Resolver)
+	p := CreatePhase(pr.Resolver)
+	file := pr.Resolver.Session(0).File(0).Id
+	bodies := releasableBodies(pr.Resolver.HirFile(file))
+	if len(bodies) != 1 {
+		t.Fatalf("releasable bodies = %v", bodies)
+	}
+	ran := false
+	RunPipelined(p, func(sema.SessionId) bool { return true }, func() {}, func(f sema.FileId) {
+		ran = true
+		lease, ok := p.AcquireBody(f)
+		if !ok {
+			t.Error("no lease on a resident file")
+			return
+		}
+		if p.TryEvict(f) {
+			t.Error("released a leased file")
+			return
+		}
+		lease.Release()
+		if !p.TryEvict(f) {
+			t.Error("kept a done file without leases")
+			return
+		}
+		if _, ok := p.AcquireBody(f); ok {
+			t.Error("lease on a released file")
+			return
+		}
+		mustPanic(t, "Resolved", func() { p.Resolved(f, bodies[0]) })
+		mustPanic(t, "ResolveFile", func() { ResolveFile(p, 0, 0, false) })
+	})
+	if !ran {
+		t.Fatal("after did not run")
+	}
+}
+
+func mustPanic(t *testing.T, what string, f func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Errorf("%s did not panic", what)
+		}
+	}()
+	f()
+}

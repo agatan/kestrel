@@ -18,6 +18,14 @@ import (
 // Released bodies read again panic (hir.File.Body, Phase.Resolved): an unknown reader is a
 // crash, never a silently wrong result.
 //
+// Synchronization with readers: TryEvict releases only a done file (stageDone) without a
+// lease, and the release takes the lease lock. Every path reading a file's releasable bodies
+// holds a lease while it reads: the producers (ResolveFile, ResolveDesignated: an evicted file
+// is done, its declarations resolved and published, so a designated resolution has nothing to
+// do) and the semantic models (semantic.New, until Release). Published bodies are read through
+// atomics (Resolved), and a published ResolvedBody is never mutated: a reader holding one keeps
+// a valid body. Checkers read only kept bodies of other files.
+//
 // KTRS_DISABLE_BODY_EVICT=1 keeps every body (the oracle for the release).
 
 var bodyEvictDisabled = os.Getenv("KTRS_DISABLE_BODY_EVICT") != ""

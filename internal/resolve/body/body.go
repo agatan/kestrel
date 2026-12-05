@@ -229,7 +229,11 @@ func (p *Phase) Publish(file sema.FileId, b *ResolvedBody) *ResolvedBody {
 	if cell.CompareAndSwap(nil, b) {
 		return b
 	}
-	return cell.Load()
+	published := cell.Load()
+	// A producer holds a lease on the file (ResolveFile, ResolveDesignated): nothing is
+	// released under it.
+	checkResident(published, file, b.Body)
+	return published
 }
 
 // FileResults are the published bodies of a file, in BodyId order.

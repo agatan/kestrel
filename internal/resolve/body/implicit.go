@@ -178,6 +178,13 @@ func ResolveDesignated(p *Phase, session sema.SessionId, file sema.FileId, decl 
 	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 		path[i], path[j] = path[j], path[i]
 	}
+	// The file's bodies stay while this resolution reads them. A file whose bodies were released
+	// is done: every declaration of it is resolved and its types are published.
+	lease, ok := p.AcquireBody(file)
+	if !ok {
+		return
+	}
+	defer lease.Release()
 	p.resolveOnce(designated{file, target}, func() {
 		t := NewTransformer(p, session, fileIdx, true)
 		t.enterFile()

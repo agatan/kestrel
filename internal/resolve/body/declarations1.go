@@ -13,6 +13,7 @@ package body
 // resolved by the DFA package from the raw description), plugin status transformers.
 
 import (
+	"fmt"
 	"github.com/agatan/ktrs/internal/hir"
 	"github.com/agatan/ktrs/internal/resolve/calls"
 	"github.com/agatan/ktrs/internal/resolve/dfa"
@@ -25,6 +26,12 @@ import (
 
 // ResolveFile resolves the bodies of a file: IMPLICIT_TYPES (implicitTypeOnly) or BODY_RESOLVE.
 func ResolveFile(p *Phase, session sema.SessionId, fileIdx uint32, implicitTypeOnly bool) {
+	// A file's bodies are released only once it is done, after this.
+	lease, ok := p.AcquireBody(p.R.Session(session).File(fileIdx).Id)
+	if !ok {
+		panic(fmt.Sprintf("body: file %d of session %d is resolved after its bodies were released", fileIdx, session))
+	}
+	defer lease.Release()
 	t := NewTransformer(p, session, fileIdx, implicitTypeOnly)
 	t.transformFile()
 	t.DFA.GraphBuilder.Release()

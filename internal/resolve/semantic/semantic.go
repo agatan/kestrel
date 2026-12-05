@@ -8,6 +8,7 @@
 package semantic
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -75,6 +76,8 @@ func (s *FileSemantic) Release() {
 }
 
 func (s *FileSemantic) release() {
+	s.lease.Release()
+	s.lease = body.BodyLease{}
 	t := s.tables
 	if t == nil {
 		t = &tables{}
@@ -119,7 +122,10 @@ func (m *nodeMap[V]) orInsert(n uint32, v V) {
 // FileSemantic is the semantic model of one file of a resolved body phase.
 type FileSemantic struct {
 	// tables is the storage to return on Release (nil once released).
-	tables      *tables
+	tables *tables
+	// lease keeps the file's bodies from being released while the model reads them (until
+	// Release).
+	lease       body.BodyLease
 	phase       *body.Phase
 	session     sema.SessionId
 	fileIdx     uint32
@@ -270,13 +276,17 @@ func IsExpressionKind(k Kind) bool { return expressionKinds.Contains(k) }
 func New(phase *body.Phase, file sema.FileId, tree *Tree, header []resolver.Diagnostic) *FileSemantic {
 	r := phase.R
 	session, fileIdx := r.FileLoc(file)
+	lease, ok := phase.AcquireBody(file)
+	if !ok {
+		panic(fmt.Sprintf("semantic: model of file %d after its bodies were released", file))
+	}
 	bodies := phase.FileResults(file)
 	n := tree.Len()
 	t, _ := tablePool.Get().(*tables)
 	if t == nil {
 		t = &tables{}
 	}
-	s := &FileSemantic{phase: phase, session: session, fileIdx: fileIdx, file: file, tree: tree, bodies: bodies,
+	s := &FileSemantic{lease: lease, phase: phase, session: session, fileIdx: fileIdx, file: file, tree: tree, bodies: bodies,
 		exprs: reuse(t.exprs, n), desugared: reuse(t.desugared, n), decls: reuse(t.decls, n),
 		typeRefs: reuse(t.typeRefs, n), headerDiagnostics: header, tables: t}
 	callees := reuse(t.calleeSlots, n)

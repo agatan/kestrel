@@ -795,6 +795,7 @@ func lintFileOf(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source)
 	sem := s.sem
 	if sem == nil {
 		sem = typed.semantic(f)
+		defer sem.Release()
 	}
 	issues, err := w.LintTree(s.path, typed.tree(f), sem)
 	if err != nil {

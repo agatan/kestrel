@@ -254,12 +254,15 @@ func (p *Phase) resolvePipelined(pl *pipelineState, f fileRef) {
 	if x != nil {
 		pl.failures = append(pl.failures, *x)
 	}
-	if fb.body {
-		pl.ready = append(pl.ready, p.fileId(f))
-	}
 	pl.mu.Unlock()
+	// Done before its consumers can see it: after (and TryEvict) find the file done.
 	fb.stage.Store(stageDone)
 	close(fb.done)
+	if fb.body {
+		pl.mu.Lock()
+		pl.ready = append(pl.ready, p.fileId(f))
+		pl.mu.Unlock()
+	}
 }
 
 // popAhead is a resolved file whose checkers have not run, once every implicit type is done.
