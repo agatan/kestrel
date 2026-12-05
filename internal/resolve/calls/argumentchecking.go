@@ -254,7 +254,7 @@ func isTypeMismatchDueToNullability(h Host, actual, expected sema.TypeId) bool {
 // after it is created, so a subtype check involving one is not a function of the type. Such a
 // type is also left unchanged by a substitution of type variables.
 func hasNoUniqueParts(t sema.TypeId) bool {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return false // a type variable or stub type
 	}
 	d := t.Data()

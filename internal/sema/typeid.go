@@ -3,13 +3,23 @@ package sema
 // The layout of a TypeId (32 bits). The four upper bits are a tag (see docs/GO_REWRITE.md,
 // "Zero-base plan, P0" and "P5"):
 //
-//	tag 0x0       [0000][global index:28]                  interned (0: none)
+//	tag 0x0       [0000][table index:28]                   interned (0: none), unless 0x3-0x7
 //	tag 0x1       [0001][nullability:2][type variable:26]  a type variable type without attributes
 //	tag 0x2       [0010][stub kind:2][nullability:2][type variable:24]  a stub type likewise
-//	tag 0x3-0x7   reserved
+//	tag 0x3       [0011][table index:28]  a class type without arguments, not marked nullable
+//	tag 0x4       [0100][table index:28]  the same, marked nullable
+//	tag 0x5       [0101][table index:28]  a class type with arguments, not marked nullable
+//	tag 0x6       [0110][table index:28]  the same, marked nullable
+//	tag 0x7       [0111][table index:28]  a type parameter type, not marked nullable
 //	tag 0x8-0xF   ids local to an inference region (bit 31); layout open: the P0 counters showed
 //	              that one 15-bit region id per resolved body would cover only about 1.6 times
 //	              the bodies of Exposed, so region ids must be reusable (with a generation check)
+//
+// Tags 0x3-0x7 are given to interned types (Wave 2 W1b) whose interning key has no other
+// field set (no attributes, ErrNullable unknown, not for subtyping): their kind and
+// nullability, and for the first and last whether they have arguments, are read from the id
+// without the table. Every other interned type has tag 0. The tag follows from the key, so id
+// equality stays type equality.
 //
 // Nullability is 0 (not null) or 1 (nullable); stub kind is 0 or 1 (for subtyping). The types
 // of inference variables are made and compared all over inference: encoded, they take no slot
@@ -24,11 +34,16 @@ const (
 	TypeIdTagGlobal       = 0x0
 	TypeIdTagTypeVariable = 0x1
 	TypeIdTagStub         = 0x2
+	TypeIdTagClass        = 0x3
+	TypeIdTagClassN       = 0x4
+	TypeIdTagGeneric      = 0x5
+	TypeIdTagGenericN     = 0x6
+	TypeIdTagParameter    = 0x7
 	// TypeIdLocalBit marks an id local to an inference region.
 	TypeIdLocalBit = 1 << 31
 )
 
-// The global table never hands out an id with a tag: its capacity is the index space of tag 0.
+// The table's capacity is the index space of the 28 bits under the tag.
 const _ = uint32(TypeIdIndexMask + 1 - maxChunks*chunkSize)
 const _ = uint32(maxChunks*chunkSize - (TypeIdIndexMask + 1))
 
@@ -42,8 +57,36 @@ func (t TypeId) IsDirect() bool {
 	return tag == TypeIdTagTypeVariable || tag == TypeIdTagStub
 }
 
-// IsGlobal reports whether the id is an index of the global type table.
-func (t TypeId) IsGlobal() bool { return uint32(t)>>TypeIdTagShift == TypeIdTagGlobal }
+// HasTableSlot reports whether the type is stored in the type table (every type but the
+// directly encoded ones): its index is Index.
+func (t TypeId) HasTableSlot() bool { return !t.IsDirect() }
+
+// Index is the table index of a type with a table slot.
+func (t TypeId) Index() uint32 { return uint32(t) & TypeIdIndexMask }
+
+// tableTag is the tag of an interned type: 0x3-0x7 for the rigid class and type parameter
+// types described in the layout, 0 otherwise.
+func (d *TypeData) tableTag() uint32 {
+	if d.attrsID != 0 || d.ErrNullable != BoolUnknown || d.ForSubtyping {
+		return TypeIdTagGlobal
+	}
+	switch d.Kind {
+	case KClass:
+		tag := uint32(TypeIdTagClass)
+		if d.list.n != 0 {
+			tag = TypeIdTagGeneric
+		}
+		if d.Nullable {
+			tag++
+		}
+		return tag
+	case KTypeParameter:
+		if !d.Nullable {
+			return TypeIdTagParameter
+		}
+	}
+	return TypeIdTagGlobal
+}
 
 const (
 	typeVarNullableShift = 26
@@ -130,12 +173,12 @@ func (t TypeId) Nullability() bool { return t.IsMarkedNullable() }
 // Value is the stored form of t by value, for any type (Data only has those of the table):
 // no allocation where the caller keeps it local.
 func (t TypeId) Value() TypeData {
-	switch t.Tag() {
-	case TypeIdTagTypeVariable:
-		return TypeData{Kind: KTypeVariable, Var: TypeVarId(uint32(t) & typeVarVarMask), Nullable: uint32(t)>>typeVarNullableShift&1 != 0}
-	case TypeIdTagStub:
-		return TypeData{Kind: KStub, Var: TypeVarId(uint32(t) & stubVarMask), Nullable: uint32(t)>>stubNullableShift&1 != 0,
-			ForSubtyping: uint32(t)>>stubKindShift&1 != 0}
+	if tag := t.Tag(); tag-1 < 2 {
+		// A type variable (tag 1: nullability bit 26) or stub type (tag 2: bit 24, stub kind 26).
+		shift := TypeIdTagShift - 2*tag
+		return TypeData{Kind: KTypeVariable - TypeIdTagTypeVariable + TypeKind(tag), Var: TypeVarId(uint32(t) & (1<<shift - 1)), Nullable: uint32(t)>>shift&1 != 0,
+			ForSubtyping: (uint32(t)>>stubKindShift)&(tag>>1) != 0}
 	}
-	return *t.Data()
+	i := uint32(t) & TypeIdIndexMask
+	return typeTable.vals.chunks[i>>chunkBits].Load()[i&(chunkSize-1)]
 }

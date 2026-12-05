@@ -39,8 +39,8 @@ func Standard() *StandardTypes { return standardTypes }
 
 // FlexibleBounds are the bounds of a ConeFlexibleType (including ConeDynamicType).
 func FlexibleBounds(t TypeId) (lower, upper TypeId, ok bool) {
-	if !t.IsGlobal() {
-		return 0, 0, false
+	if t.Tag() != TypeIdTagGlobal {
+		return 0, 0, false // flexible types are untagged
 	}
 	d := t.Data()
 	if d.Kind == KFlexible || d.Kind == KDynamic {
@@ -93,7 +93,7 @@ func isTrivialFlexible(t TypeId) bool {
 
 // Attributes is ConeKotlinType.attributes (shared slices; do not modify).
 func Attributes(t TypeId) Attrs {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return Attrs{}
 	}
 	d := t.Data()
@@ -116,7 +116,7 @@ func ptr[T any](v T) *T { return &v }
 
 // IsMarkedNullable is the cone extension (no type alias expansion).
 func IsMarkedNullable(t TypeId) bool {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return t.IsMarkedNullable()
 	}
 	d := t.Data()
@@ -176,7 +176,7 @@ func UnwrapToSimpleTypeUsingLowerBound(t TypeId) TypeId {
 }
 
 func isBuiltinType(t TypeId, class ClassId, nullable bool) bool {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return false
 	}
 	d := t.Data()
@@ -466,7 +466,7 @@ func containsRec(t TypeId, predicate func(TypeId) bool, visited map[TypeId]struc
 		return true
 	}
 	visited[t] = struct{}{}
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return false
 	}
 	d := t.Data()

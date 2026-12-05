@@ -7,20 +7,44 @@ import (
 	"testing"
 )
 
-// Interned types use tag 0 only: the tags above it stay free for directly encoded types.
-func TestInternedTypesAreGlobal(t *testing.T) {
-	ts := []TypeId{
-		ClassType(ClassId(1), nil, false),
-		TypeParameterType(TypeParamId(1), false),
-		Intern(TypeSpec{Kind: KTypeVariable, Var: AllocTypeVar(Name(0), 0, 0), Attrs: &Attrs{Flags: AttrNoInfer}}),
+// Interned types get the tag of their key (0 or the table tags 0x3-0x7), never a direct tag;
+// the tag is read back as the kind and nullability, and the index under it is the table's.
+func TestInternedTypeTags(t *testing.T) {
+	param := TypeParamId(1)
+	cases := []struct {
+		t    TypeId
+		tag  uint32
+		kind TypeKind
+		null bool
+	}{
+		{ClassType(ClassId(1), nil, false), TypeIdTagClass, KClass, false},
+		{ClassType(ClassId(1), nil, true), TypeIdTagClassN, KClass, true},
+		{ClassType(ClassId(2), []Projection{{Kind: ProjInvariant, Type: ClassType(ClassId(1), nil, false)}}, false), TypeIdTagGeneric, KClass, false},
+		{ClassType(ClassId(2), []Projection{{Kind: ProjInvariant, Type: ClassType(ClassId(1), nil, false)}}, true), TypeIdTagGenericN, KClass, true},
+		{TypeParameterType(param, false), TypeIdTagParameter, KTypeParameter, false},
+		{TypeParameterType(param, true), TypeIdTagGlobal, KTypeParameter, true},
+		{ClassTypeWithAttrs(ClassId(1), nil, false, &Attrs{Flags: AttrNoInfer}), TypeIdTagGlobal, KClass, false},
+		{Intern(TypeSpec{Kind: KTypeVariable, Var: AllocTypeVar(Name(0), 0, 0), Attrs: &Attrs{Flags: AttrNoInfer}}), TypeIdTagGlobal, KTypeVariable, false},
 	}
-	for _, x := range ts {
-		if !x.IsGlobal() || x.Tag() != TypeIdTagGlobal || uint32(x)&TypeIdIndexMask != uint32(x) {
-			t.Errorf("type %d: tag %d, global %v", x, x.Tag(), x.IsGlobal())
+	for _, c := range cases {
+		x := c.t
+		if x.IsDirect() || !x.HasTableSlot() || x.Tag() != c.tag || x.Kind() != c.kind || x.IsMarkedNullable() != c.null {
+			t.Errorf("type %#x: tag %d (want %d), kind %v, nullable %v", uint32(x), x.Tag(), c.tag, x.Kind(), x.IsMarkedNullable())
+		}
+		d := x.Data()
+		if d.Kind != c.kind || d.Nullable != c.null || x.Value() != *d {
+			t.Errorf("type %#x: stored %+v", uint32(x), *d)
+		}
+		// Canonical: the same key gives the same id, also through Spec.
+		if Intern(d.Spec()) != x {
+			t.Errorf("type %#x: interned again as %#x", uint32(x), uint32(Intern(d.Spec())))
+		}
+		if (c.tag == TypeIdTagClass || c.tag == TypeIdTagClassN || c.tag == TypeIdTagParameter) && x.TypeArguments() != nil {
+			t.Errorf("type %#x has arguments", uint32(x))
 		}
 	}
-	if TypeId(TypeIdLocalBit).Tag() < 0x8 || TypeId(TypeIdTagStub<<TypeIdTagShift).IsGlobal() {
-		t.Error("tag layout: the local bit or a direct tag reads as global")
+	if TypeId(TypeIdLocalBit).Tag() < 0x8 || TypeId(TypeIdTagStub<<TypeIdTagShift).HasTableSlot() {
+		t.Error("tag layout: the local bit or a direct tag reads as stored")
 	}
 }
 
@@ -83,7 +107,7 @@ func TestDirectEncodingOverflow(t *testing.T) {
 		} else {
 			b = StubType(c.v, true, false)
 		}
-		if !a.IsGlobal() || a != b || a.TypeVar() != c.v || a.Kind() != c.kind || !a.Nullability() {
+		if a.IsDirect() || a != b || a.TypeVar() != c.v || a.Kind() != c.kind || !a.Nullability() {
 			t.Errorf("var %d of kind %d: %#x / %#x", c.v, c.kind, uint32(a), uint32(b))
 		}
 	}
@@ -118,7 +142,7 @@ func TestDirectEncodingKeepsKeyFields(t *testing.T) {
 		{Kind: KStub, Var: v, ForSubtyping: true, ErrNullable: BoolFalse},
 	} {
 		x := Intern(spec)
-		if !x.IsGlobal() {
+		if x.IsDirect() {
 			t.Fatalf("%+v encoded as %#x", spec, uint32(x))
 		}
 		d := x.Data()
@@ -163,7 +187,7 @@ func TestHotAccessorsInline(t *testing.T) {
 	}
 	want := map[string][]string{
 		"github.com/agatan/ktrs/internal/sema": {"TypeId.Data", "TypeId.Kind", "TypeId.Attrs", "TypeId.IsMarkedNullable",
-			"TypeId.LowerBoundIfFlexible", "TypeId.UpperBoundIfFlexible", "TypeId.Value", "(*TypeData).Attrs"},
+			"TypeId.LowerBoundIfFlexible", "TypeId.UpperBoundIfFlexible", "(*TypeData).Attrs"},
 		"github.com/agatan/ktrs/internal/sema/typesystem": {"FlexibleBounds"},
 	}
 	for pkg, fns := range want {

@@ -88,7 +88,7 @@ func abstractSubstituteOrNull(self Substitutor, ts typeSubstituter, c Context, t
 }
 
 func substituteRecursive(s Substitutor, c Context, t TypeId) (TypeId, bool) {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return 0, false
 	}
 	d := t.Data()
@@ -246,7 +246,7 @@ func CreateSubstitutorByMap(substitution []ParamSubstitution, allowIdenticalSubs
 		// If all arguments match their parameters, no substitutor is needed.
 		identical := true
 		for _, e := range substitution {
-			if !e.Type.IsGlobal() {
+			if e.Type.IsDirect() {
 				identical = false
 				break
 			}
@@ -273,7 +273,7 @@ func (s *ConeSubstitutorByMap) Get(p TypeParamId) (TypeId, bool) {
 }
 
 func (s *ConeSubstitutorByMap) SubstituteType(c Context, t TypeId) (TypeId, bool) {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return 0, false
 	}
 	d := t.Data()
@@ -459,7 +459,7 @@ var typeVariableTypeRemovingSubstitutor Substitutor = &funcSubstitutor{func(_ Su
 // type (by the variable's name: returnTypeVariableName); variables in skipped stay.
 func RemoveTypeVariableTypesToErrors(c Context, t TypeId, returnTypeVariableName string, skipped []TypeVarId) TypeId {
 	s := &funcSubstitutor{func(self Substitutor, c Context, t TypeId) (TypeId, bool) {
-		if !t.IsGlobal() && t.Kind() != KTypeVariable {
+		if t.IsDirect() && t.Kind() != KTypeVariable {
 			return 0, false
 		}
 		d := t.Value()

@@ -571,7 +571,7 @@ func Intern(d TypeSpec) TypeId {
 	}
 	var buf [128]byte
 	key := d.key(buf[:0], attrs)
-	return TypeId(typeTable.Intern(key, func() TypeData {
+	i := typeTable.Intern(key, func() TypeData {
 		if d.encodable(attrs) {
 			// Canonical encoding: an encodable type in the table would be a second id of it.
 			panic("sema: interning a directly encoded type")
@@ -586,7 +586,8 @@ func Intern(d TypeSpec) TypeId {
 			stored.list = typeSlab.add(d.Types)
 		}
 		return stored
-	}))
+	})
+	return TypeId(i | typeTable.Get(i).tableTag()<<TypeIdTagShift)
 }
 
 // Data is the stored form of a type of the table. A directly encoded type (a type variable or
@@ -595,26 +596,39 @@ func Intern(d TypeSpec) TypeId {
 // or the accessors (Kind, TypeVar, Stub, Nullability, Attrs). Data calls nothing, so it inlines
 // (inline cost 20, checked by TestHotAccessorsInline): it is read all over the type system.
 func (t TypeId) Data() *TypeData {
+	// The index under the tag; tags 1 and 2 keep their bits, which index past the directory.
 	// The chunk of a published id is set before the id is handed out (a nil chunk would panic
 	// too, never read another type).
+	i := uint32(t) & indexMasks[uint32(t)>>TypeIdTagShift]
+	return &typeTable.vals.chunks[i>>chunkBits].Load()[i&(chunkSize-1)]
+}
+
+// indexMasks take the table index out of an id by its tag (the directly encoded types keep
+// everything, see Data).
+var indexMasks = [16]uint32{TypeIdIndexMask, ^uint32(0), ^uint32(0), TypeIdIndexMask, TypeIdIndexMask, TypeIdIndexMask, TypeIdIndexMask,
+	TypeIdIndexMask, ^uint32(0), ^uint32(0), ^uint32(0), ^uint32(0), ^uint32(0), ^uint32(0), ^uint32(0), ^uint32(0)}
+
+// data0 is Data of a type with tag 0.
+func (t TypeId) data0() *TypeData {
 	return &typeTable.vals.chunks[uint32(t)>>chunkBits].Load()[uint32(t)&(chunkSize-1)]
 }
 
 func (t TypeId) Kind() TypeKind {
-	switch t.Tag() {
-	case TypeIdTagTypeVariable:
-		return KTypeVariable
-	case TypeIdTagStub:
-		return KStub
+	if tag := t.Tag(); tag != TypeIdTagGlobal {
+		return tagKinds[tag&7]
 	}
-	return t.Data().Kind
+	return t.data0().Kind
 }
+
+// tagKinds are the kinds of the tagged types (typeid.go).
+var tagKinds = [8]TypeKind{TypeIdTagTypeVariable: KTypeVariable, TypeIdTagStub: KStub, TypeIdTagClass: KClass, TypeIdTagClassN: KClass,
+	TypeIdTagGeneric: KClass, TypeIdTagGenericN: KClass, TypeIdTagParameter: KTypeParameter}
 
 func (t TypeId) Attrs() *Attrs {
 	if t.Tag() != TypeIdTagGlobal {
-		return &noAttrs
+		return &noAttrs // tagged types have no attributes
 	}
-	return t.Data().Attrs()
+	return t.data0().Attrs()
 }
 
 func ClassType(class ClassId, args []Projection, nullable bool) TypeId {
@@ -689,36 +703,43 @@ func NewCapturedType(projection Projection, lower TypeId, status CaptureStatus, 
 
 // IsMarkedNullable is isMarkedNullable (it does not look into flexible bounds).
 func (t TypeId) IsMarkedNullable() bool {
-	if tag := t.Tag(); tag != TypeIdTagGlobal {
-		// The nullability bit of tag 1 is bit 26, of tag 2 bit 24 (typeid.go).
-		return uint32(t)>>(TypeIdTagShift-2*tag)&1 != 0
+	tag := uint32(t) >> TypeIdTagShift
+	if tag == TypeIdTagGlobal {
+		d := t.data0()
+		if nullableKinds>>d.Kind&1 != 0 {
+			return d.Nullable
+		}
+		return d.Kind == KError && d.ErrNullable == BoolTrue
 	}
-	d := t.Data()
-	if nullableKinds>>d.Kind&1 != 0 {
-		return d.Nullable
-	}
-	return d.Kind == KError && d.ErrNullable == BoolTrue
+	// The nullability is a bit of the id: bit 26 for tag 1, 24 for tag 2, and for tags 3-7 bit
+	// 28 inverted (the nullable tags 4 and 6 are even).
+	return (uint32(t)>>nullShift[tag]^nullFlip[tag])&1 != 0
 }
+
+var (
+	nullShift = [16]uint8{1: typeVarNullableShift, 2: stubNullableShift, 3: 28, 4: 28, 5: 28, 6: 28, 7: 28}
+	nullFlip  = [16]uint32{3: 1, 4: 1, 5: 1, 6: 1, 7: 1}
+)
 
 // nullableKinds are the kinds whose types carry a nullability flag.
 const nullableKinds = 1<<KClass | 1<<KTypeParameter | 1<<KCaptured | 1<<KTypeVariable | 1<<KStub | 1<<KIntegerLiteral
 
 // LowerBoundIfFlexible is the lower bound of a flexible type, t otherwise.
 func (t TypeId) LowerBoundIfFlexible() TypeId {
-	if !t.IsGlobal() {
-		return t
+	if t.Tag() != TypeIdTagGlobal {
+		return t // flexible types are not tagged
 	}
-	if d := t.Data(); d.Kind == KFlexible || d.Kind == KDynamic {
+	if d := t.data0(); d.Kind == KFlexible || d.Kind == KDynamic {
 		return d.Lower
 	}
 	return t
 }
 
 func (t TypeId) UpperBoundIfFlexible() TypeId {
-	if !t.IsGlobal() {
+	if t.Tag() != TypeIdTagGlobal {
 		return t
 	}
-	if d := t.Data(); d.Kind == KFlexible || d.Kind == KDynamic {
+	if d := t.data0(); d.Kind == KFlexible || d.Kind == KDynamic {
 		return d.Upper
 	}
 	return t
@@ -735,7 +756,7 @@ func (t TypeId) IsError() bool { return t.Kind() == KError }
 // others.
 func (t TypeId) ClassId() ClassId {
 	t = t.LowerBoundIfFlexible()
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return 0
 	}
 	d := t.Data()
@@ -751,7 +772,7 @@ func (t TypeId) ClassId() ClassId {
 // TypeArguments are the arguments of the lower bound's class type (empty for others).
 func (t TypeId) TypeArguments() []Projection {
 	l := t.LowerBoundIfFlexible()
-	if !l.IsGlobal() {
+	if tag := l.Tag(); tag != TypeIdTagGlobal && tag != TypeIdTagGeneric && tag != TypeIdTagGenericN {
 		return nil
 	}
 	if d := l.Data(); d.Kind == KClass {

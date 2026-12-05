@@ -112,7 +112,7 @@ func (c Context) IsFlexible(t TypeId) bool  { _, _, f := FlexibleBounds(t); retu
 
 // IsError is KotlinTypeMarker.isError().
 func (c Context) IsError(t TypeId) bool {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return false
 	}
 	d := t.Data()
@@ -126,7 +126,7 @@ func (c Context) IsError(t TypeId) bool {
 }
 
 func (c Context) IsUninferredParameter(t TypeId) bool {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return false
 	}
 	d := t.Data()
@@ -184,7 +184,7 @@ func (c Context) UpperBoundIfFlexible(t TypeId) TypeId {
 
 // AsCapturedType is SimpleTypeMarker.asCapturedType() (no DNN unwrapping).
 func (c Context) AsCapturedType(t TypeId) (CapturedConstructorId, bool) {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return 0, false
 	}
 	if d := t.Data(); d.Kind == KCaptured {
@@ -213,7 +213,7 @@ func (c Context) IsCapturedType(t TypeId) bool {
 
 // AsDefinitelyNotNullType returns the original type.
 func (c Context) AsDefinitelyNotNullType(t TypeId) (TypeId, bool) {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return 0, false
 	}
 	if d := t.Data(); d.Kind == KDefinitelyNotNull {
@@ -848,7 +848,7 @@ func (c Context) SupportsImprovedVarianceInCst() bool { return c.Supports(Improv
 
 // TypeDepth is typeDepth().
 func (c Context) TypeDepth(t TypeId) int {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return 1 // no arguments
 	}
 	d := t.Data()
@@ -900,7 +900,7 @@ func (c Context) Contains(t TypeId, predicate func(TypeId) bool) bool {
 			return true
 		}
 	}
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return false
 	}
 	d := t.Data()

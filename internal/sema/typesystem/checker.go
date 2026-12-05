@@ -192,7 +192,7 @@ func PrepareType(c Context, t TypeId) TypeId {
 }
 
 func prepareRigid(c Context, t TypeId) TypeId {
-	if !t.IsGlobal() {
+	if t.IsDirect() {
 		return t
 	}
 	d := t.Data()
