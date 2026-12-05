@@ -5,7 +5,8 @@
 #     byte-identical, then a cached (unchanged) run of each with the same output and exit
 #     code that analyzes no session again;
 #   - --fix on two copies of the workload (APFS clones where possible, the model rewritten to
-#     the copy's paths): the same stdout, exit code and rewritten sources;
+#     the copy's paths; never run when a symbolic link or a source, project or config path of
+#     the model leads outside the copy): the same stdout, exit code and rewritten sources;
 #   - verify.sh where its edit target exists (cached runs, edits, reverts);
 #   - determinism.sh on the candidate (output independent of GOMAXPROCS and repetition).
 # Every run of both binaries must complete: exit 0 or 1, the closing "cache:" line on stderr,
@@ -76,6 +77,40 @@ open(model, 'w').write(text)
 PY
     then
       echo "FIX skipped ($side): the model could not be pointed at the copy"; fail=1; continue
+    fi
+    # --fix writes through symbolic links and to every source the model names: refuse a copy
+    # with a link leaving it, or a model naming a source, project or config path outside it.
+    if ! python3 -I - "$c/build/ktrs/model.json" "$c" <<'PY'
+import json, os, sys
+model, copy = sys.argv[1], os.path.realpath(sys.argv[2])
+def inside(p):
+    r = os.path.realpath(p)
+    return r == copy or r.startswith(copy + os.sep)
+bad = []
+for root, dirs, files in os.walk(copy):
+    for n in dirs + files:
+        p = os.path.join(root, n)
+        if os.path.islink(p) and not inside(p):
+            bad.append('link ' + p + ' -> ' + os.path.realpath(p))
+m = json.load(open(model))
+def check(v, what):
+    if isinstance(v, str) and v and not inside(v):
+        bad.append(what + ' ' + v)
+check(m.get('rootDir'), 'rootDir')
+for c in m.get('compilations', []):
+    check(c.get('projectDir'), 'projectDir')
+    for s in c.get('sources', []):
+        check(s, 'compilation source')
+for d in m.get('detekt', []):
+    check(d.get('basePath'), 'detekt basePath')
+    check(d.get('baseline'), 'detekt baseline')
+    for s in d.get('sources', []) + d.get('config', []):
+        check(s, 'detekt source/config')
+if bad:
+    sys.exit('outside the copy:\n  ' + '\n  '.join(bad[:20]))
+PY
+    then
+      echo "FIX skipped ($side): the copy reaches outside itself"; fail=1; continue
     fi
     "$bin" check "$c" --fix > "$d/fix-$side.out" 2> "$d/fix-$side.err"
     echo $? > "$d/fix-$side.rc"
