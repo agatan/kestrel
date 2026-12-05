@@ -54,11 +54,16 @@ const (
 
 // encodable reports whether d is a type the id encodes (attrs: its attribute id).
 func (d *TypeSpec) encodable(attrs uint32) bool {
+	// Everything of the interning key must be in the id: other fields set (ErrNullable, the
+	// ForSubtyping of a type variable) keep the type in the table.
+	if attrs != 0 || d.Var == 0 || d.ErrNullable != BoolUnknown {
+		return false
+	}
 	switch d.Kind {
 	case KTypeVariable:
-		return attrs == 0 && d.Var != 0 && d.Var <= typeVarVarMask
+		return !d.ForSubtyping && d.Var <= typeVarVarMask
 	case KStub:
-		return attrs == 0 && d.Var != 0 && d.Var <= stubVarMask
+		return d.Var <= stubVarMask
 	}
 	return false
 }

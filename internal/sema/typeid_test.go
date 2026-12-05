@@ -102,3 +102,31 @@ func TestTypeBoolMemoEncodedTypes(t *testing.T) {
 		t.Errorf("calls = %d", calls)
 	}
 }
+
+// Fields of the interning key the id does not hold keep the type in the table, distinct from
+// the encoded one.
+func TestDirectEncodingKeepsKeyFields(t *testing.T) {
+	v := AllocTypeVar(Name(0), 0, 0)
+	for _, spec := range []TypeSpec{
+		{Kind: KTypeVariable, Var: v, ForSubtyping: true},
+		{Kind: KTypeVariable, Var: v, ErrNullable: BoolTrue},
+		{Kind: KStub, Var: v, ForSubtyping: true, ErrNullable: BoolFalse},
+	} {
+		x := Intern(spec)
+		if !x.IsGlobal() {
+			t.Fatalf("%+v encoded as %#x", spec, uint32(x))
+		}
+		d := x.Data()
+		if d.ForSubtyping != spec.ForSubtyping || d.ErrNullable != spec.ErrNullable || x != Intern(spec) {
+			t.Errorf("%+v stored as %+v", spec, *d)
+		}
+		plain := spec
+		plain.ErrNullable = BoolUnknown
+		if spec.Kind == KTypeVariable {
+			plain.ForSubtyping = false
+		}
+		if Intern(plain) == x {
+			t.Errorf("%+v is the same type as %+v", spec, plain)
+		}
+	}
+}
