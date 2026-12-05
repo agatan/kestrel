@@ -3824,6 +3824,71 @@ RSS needs the live heap at body end to fall by about 35% on every project; the l
 here reach about 120 MiB on Exposed (A2 54, B1 40, B2 10, B3 part), so syntax trees and member
 scopes remain the open items for RSS.
 
+## Wave 3, batch 1: E1, E2, E3, B4
+
+The four batch 1 items were each measured on their own, against b9f145ac (W3-P0).
+
+**E1, parked (`agatan/w3-e1-typeflags-parked`, 308602af; reverted by a1625ed2).**
+- Interned types carried TypeFlags (type parameter, type variable or stub, captured,
+  flexible, error, anywhere in the type).
+- The type parameter substitutor, and the type variable one when its keys are all variables,
+  stubs or parameters, returned at once for a type without them. `KTRS_VERIFY_TYPE_FLAGS`
+  ran the walk for every skipped type; it never substituted.
+- Result over 10 rounds (1-thread instructions): pilot +0.01%, Exposed -0.21%, komga 0.00%.
+  The 40-45% ground calls counted in W3-P0 were the cheap ones. No `IsSubtypeOfFull`
+  short-circuit was added.
+
+**E2, parked (`agatan/w3-e2-enhancement-cache-parked`).**
+- The Java enhancement scope cached its enhanced members per name.
+- Result: komga +0.23% (median of 6), pilot -0.15%. Its time is the first build of the
+  use-site members per name, which a cache does not remove.
+
+**E3 (d996e16b, 115b18be).** `notImplementedOverrideChecker` only goes through the names it
+can report.
+- *Why that is enough.* `implementationStatus` reports nothing for a member the class declares
+  in source. A reported member therefore comes from a direct supertype, as one of:
+  - abstract, delegated or an intersection override in the supertype's scope (also once
+    unwrapped from fake overrides); these names are memoized per class in
+    `ScopeSession.ClassSummaries`;
+  - an intersection of members of several direct supertypes.
+- Classes with delegation, or with a supertype that is not a class, keep every name. The order
+  of the names, and so of the reports, is unchanged.
+- *Verification.* `KTRS_VERIFY_OVERRIDE_PRUNE=1` also runs every name. It caught the first
+  version, which missed a supertype's intersection override of an abstract class member and
+  an interface default (`java8Overrides/abstractBaseClassMemberNotImplemented.kt`); that is
+  fixed in 115b18be.
+- *Effect.* On Exposed the checker went from 150 to 40 ms. Most of that work moved to
+  `implementationMismatchChecker` (34 -> 118 ms), the next checker that goes over every name,
+  because it now builds the shared per-name member caches first. That checker also checks the
+  class's own declarations, so the pruning does not carry over to it.
+
+**B4 (712ec9e0).** A member or nested import of a library class leaves the header phases when
+the class and every class around it are library classes whose JVM supertypes, transitively,
+include no class of the project's sources.
+- The supertypes come from the class files only (`ClassFileSupertypes`), memoized per session.
+- Resolution is source first, so a jar class extending a class the sources declare reaches
+  source members even without a library copy (no shadowing). Such a class stays, as do star
+  imports and classes without a class file.
+- `TestLibraryMemberImportFixed` covers these cases, and it fails when the supertype walk is
+  dropped.
+- komga's import checks phase: 39.5 -> 5.4 ms.
+
+10 interleaved cold rounds, b9f145ac against 115b18be (E3 and B4). `oracle.sh` passes against
+b9f145ac. Conformance gives FP 3 / FN 2 / CRASH 0 / VERDICT 0, also under
+`KTRS_VERIFY_OVERRIDE_PRUNE=1`.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| wall | 0.382 -> **0.370 s (-3.1%)** | 0.580 -> **0.568 s (-2.0%)** | 0.383 -> **0.367 s (-4.3%)** |
+| CPU | 3.65 -> 3.61 s (-1.0%) | 6.12 -> 6.02 s (-1.6%) | 3.47 -> 3.44 s (-1.0%) |
+| instructions, 1 thread | 35.64 -> 35.73 G (+0.3%) | 56.83 -> 56.40 G (-0.8%) | 30.88 -> 31.09 G (+0.7%) |
+| allocated | 1,716 / 1,716 MB | 2,741 / 2,730 MB | 2,023 / 2,033 MB |
+| live at body end | 442 / 444 MiB | 579 / 599 MiB | 390 / 401 MiB |
+| peak RSS | 1,134 / 1,110 MB | 1,651 / 1,642 MB | 1,306 / 1,236 MB |
+
+B4 reads class file headers on top of the class builds, which costs 1-thread instructions on
+pilot and komga. It takes them off the barrier, which is where the wall time goes down.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

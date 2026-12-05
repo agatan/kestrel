@@ -125,7 +125,8 @@ STATUS; wall pilot -3.0%, komga unchanged). Wave 2 is complete: against 5a1d93c5
 (GO_REWRITE.md, "Wave 2, final"). Wave 3 P0 measured the peak (body end, `KTRS_MEMPROFILE_AT`):
 595 MiB live on Exposed, the rest of `gctrace`'s 738 MB being floating garbage; syntax trees and
 slab chunks pinned by kept bodies are the largest body-end holders; gates and order in
-GO_REWRITE.md, "Wave 3, W3-P0".
+GO_REWRITE.md, "Wave 3, W3-P0". Batch 1 (E3 override name pruning, B4 library member imports off
+the barrier; E1 and E2 measured and parked): wall -3.1 / -2.0 / -4.3% (GO_REWRITE.md, "Wave 3, batch 1").
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),
