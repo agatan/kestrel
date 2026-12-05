@@ -167,6 +167,7 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		}
 	})
 	t2 := time.Now()
+	pl.done()
 	// Body resolution reports its diagnostics with the bodies: a diagnostic on the shared sink
 	// would have missed the pipeline.
 	if late := r.Sink.TakeSorted(); len(late) != 0 {

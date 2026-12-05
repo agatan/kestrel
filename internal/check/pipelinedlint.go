@@ -21,7 +21,10 @@ type pipelinedLint struct {
 	// results and errs by group and file index (nil: not linted in the pipeline).
 	results [][]*fileLint
 	errs    [][]error
-	workers []sync.Pool
+	// idle are the lint workers of each group not in use (a worker's scratch keeps the last
+	// file's tree and semantic model: dropped with the plan once the phase is done).
+	mu   sync.Mutex
+	idle [][]*lint.Worker
 }
 
 type lintJob struct{ g, i int }
@@ -30,15 +33,13 @@ type lintJob struct{ g, i int }
 // result (as runLint selects them: no key, or no cached result under it).
 func newPipelinedLint(groups []*lintGroup, keys [][]*Key, cached map[Key]*fileLint) *pipelinedLint {
 	pl := &pipelinedLint{groups: groups, jobs: map[string][]lintJob{}, results: make([][]*fileLint, len(groups)),
-		errs: make([][]error, len(groups)), workers: make([]sync.Pool, len(groups))}
+		errs: make([][]error, len(groups)), idle: make([][]*lint.Worker, len(groups))}
 	planned := false
 	for gi, g := range groups {
 		pl.results[gi], pl.errs[gi] = make([]*fileLint, len(g.files)), make([]error, len(g.files))
 		if !g.typed {
 			continue
 		}
-		engine := g.engine
-		pl.workers[gi].New = func() any { return engine.NewWorker() }
 		for i, f := range g.files {
 			if k := keys[gi][i]; k != nil && cached[*k] != nil {
 				continue
@@ -72,10 +73,37 @@ func (pl *pipelinedLint) lintFile(typed *typedAnalysis, f sema.FileId) {
 		defer s.sem.Release()
 	}
 	for _, j := range jobs {
-		w := pl.workers[j.g].Get().(*lint.Worker)
+		w := pl.worker(j.g)
 		pl.results[j.g][j.i], pl.errs[j.g][j.i] = lintFile(w, true, typed, s)
-		pl.workers[j.g].Put(w)
+		pl.release(j.g, w)
 	}
+}
+
+func (pl *pipelinedLint) worker(g int) *lint.Worker {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if n := len(pl.idle[g]); n > 0 {
+		w := pl.idle[g][n-1]
+		pl.idle[g] = pl.idle[g][:n-1]
+		return w
+	}
+	return pl.groups[g].engine.NewWorker()
+}
+
+func (pl *pipelinedLint) release(g int, w *lint.Worker) {
+	pl.mu.Lock()
+	pl.idle[g] = append(pl.idle[g], w)
+	pl.mu.Unlock()
+}
+
+// done drops the lint workers (call when the phase is over).
+func (pl *pipelinedLint) done() {
+	if pl == nil {
+		return
+	}
+	pl.mu.Lock()
+	pl.idle = nil
+	pl.mu.Unlock()
 }
 
 // result is the pipelined result of a file of a group (false: not linted in the pipeline).
