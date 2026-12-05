@@ -6,6 +6,8 @@ package checkers
 // FE10LikeConeSubstitutor, FirTypeInLhsOfCallableReferenceChecker).
 
 import (
+	"fmt"
+	"os"
 	"strconv"
 
 	"github.com/agatan/ktrs/internal/hir"
@@ -70,6 +72,18 @@ func upperBoundViolatedTypeChecker(ctx *Context, t *TypeRefNode, r *Reporter) {
 
 // upperBoundViolatedQualifiedAccessChecker is FirUpperBoundViolatedQualifiedAccessExpressionChecker.
 func upperBoundViolatedQualifiedAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
+	upperBoundViolatedQualifiedAccess(ctx, e, r, true)
+}
+
+// VerifyW4Checkers (KTRS_VERIFY_W4_CHECKERS) runs the full check where a checker's negative
+// summary skipped it, and panics when it reports.
+var VerifyW4Checkers = os.Getenv("KTRS_VERIFY_W4_CHECKERS") != ""
+
+// upperBoundViolatedQualifiedAccess: skipUnbounded lets a call without written type arguments
+// whose type parameters are all bounded by Any? only, and whose inferred arguments carry no
+// source, return early: every argument is then implicit (no nested check) and a subtype of
+// Any?, so nothing is reported.
+func upperBoundViolatedQualifiedAccess(ctx *Context, e *ExprNode, r *Reporter, skipUnbounded bool) {
 	var callee *hir.Reference
 	var typeArguments []hir.TypeProjectionRef
 	var resolved *hir.ResolvedAccess
@@ -104,6 +118,16 @@ func upperBoundViolatedQualifiedAccessChecker(ctx *Context, e *ExprNode, r *Repo
 		return
 	}
 	params := calls.TypeParametersOf(symbol, ctx.classLike)
+	if skipUnbounded && len(typeArguments) == 0 && unboundedImplicitArguments(ctx, params, resolved) && calls.TypeAliasOfConstructor(symbol) == 0 {
+		if VerifyW4Checkers {
+			scratch := &Reporter{File: r.File}
+			upperBoundViolatedQualifiedAccess(ctx, e, scratch, false)
+			if len(scratch.Diagnostics) != 0 {
+				panic(fmt.Sprintf("KTRS_VERIFY_W4_CHECKERS: upperBoundViolatedQualifiedAccessChecker skipped %v", scratch.Diagnostics))
+			}
+		}
+		return
+	}
 	inferredAt := func(i int) (sema.TypeId, bool) {
 		if resolved == nil || i >= len(resolved.TypeArguments) {
 			return 0, false
@@ -177,6 +201,28 @@ func upperBoundViolatedQualifiedAccessChecker(ctx *Context, e *ExprNode, r *Repo
 		return
 	}
 	checkUpperBoundArguments(ctx, e.Arena, params, args, func(c ts.Context, t sema.TypeId) sema.TypeId { return substitutor.SubstituteOrSelf(c, t) }, &fallback, upperBoundOptions{}, r)
+}
+
+// unboundedImplicitArguments: every type parameter is bounded by Any? only and no inferred
+// type argument has a source of its own (one would make it explicit).
+func unboundedImplicitArguments(ctx *Context, params []sema.TypeParamId, resolved *hir.ResolvedAccess) bool {
+	c := ctx.Types()
+	for _, p := range params {
+		b := c.GetUpperBounds(p)
+		if len(b) > 1 || len(b) == 1 && !ts.IsNullableAny(b[0]) {
+			return false
+		}
+	}
+	if resolved != nil {
+		for _, a := range resolved.TypeArguments {
+			if t, ok := a.TypeOrNone(); ok {
+				if at := t.Attrs(); at != nil && at.Source != nil {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // withTypeArgumentSource is ConeTypeProjection.withSource (an existing source is kept).
