@@ -729,3 +729,52 @@ func LocalClassifierClasses(s *Scope) []sema.ClassSymbol {
 	}
 	return out
 }
+
+// MayHaveVariableOrClassifier is false only when the scope has no property, field or classifier
+// named name (Wave 2 W2c: the invoke receiver of a call of name can come only from such a
+// declaration). It is conservative: the scopes not indexed here answer true.
+func (sc *Scope) MayHaveVariableOrClassifier(r *Resolver, session sema.SessionId, name sema.Name) bool {
+	switch sc.Kind {
+	case ScopeExplicitSimpleImporting, ScopeDefaultSimpleImporting:
+		_, ok := sc.Simple.SimpleImports[name]
+		return ok
+	case ScopeExplicitStarImporting:
+		return starMayHaveVariableOrClassifier(r, session, sc.Star, name)
+	case ScopeDefaultStarImporting:
+		return starMayHaveVariableOrClassifier(r, session, sc.Star, name) || starMayHaveVariableOrClassifier(r, session, sc.Low, name)
+	case ScopePackageMember:
+		return !containsName(sc.Excluded, name) && packageMayHaveVariableOrClassifier(r, session, sc.Package, name)
+	}
+	return true
+}
+
+func starMayHaveVariableOrClassifier(r *Resolver, session sema.SessionId, s *StarImportingScope, name sema.Name) bool {
+	if s == nil {
+		return false
+	}
+	for i := range s.StarImports {
+		im := &s.StarImports[i]
+		if im.RelativeParentClassName != 0 {
+			return true // the members of a class or object: not indexed here
+		}
+		if s.isExcluded(im, name) {
+			continue
+		}
+		if packageMayHaveVariableOrClassifier(r, session, im.PackageFqName, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// packageMayHaveVariableOrClassifier: the package has a top-level callable named name that is
+// not a function, or a class named name.
+func packageMayHaveVariableOrClassifier(r *Resolver, session sema.SessionId, pkg sema.FqName, name sema.Name) bool {
+	for _, c := range r.TopLevelCallables(nil, session, pkg, name) {
+		if c.Kind() != sema.CallableFunction {
+			return true
+		}
+	}
+	_, ok := r.ClassLike(session, sema.TopLevelClassId(pkg, name))
+	return ok
+}

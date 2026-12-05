@@ -220,8 +220,11 @@ type towerTask struct {
 	factory   *CandidateFactory
 	// interceptInvokeReceiver is interceptTowerGroup of InvokeReceiverResolveTask.
 	interceptInvokeReceiver bool
-	onSuccessfulLevel       *invokeReceiverMode
-	steps                   []step
+	// predictedEmpty: invokeReceiverMayExist said this invoke receiver task finds nothing
+	// (made only with KTRS_VERIFY_TOWER_FUSION, to check it).
+	predictedEmpty    bool
+	onSuccessfulLevel *invokeReceiverMode
+	steps             []step
 	// inLevel: a level step of the task runs from its slot (no step may be pushed).
 	inLevel bool
 	// used is the most steps the stack held (popped slots are cleared on release).
@@ -580,7 +583,7 @@ func (r *towerResolver) enqueueResolutionTasks(info *CallInfo, factory *Candidat
 	case er == nil:
 		runResolverForNoReceiver(main, info, false)
 		r.enqueue(main)
-		r.enqueueResolveTasksForNoReceiver(info)
+		r.enqueueResolveTasksForNoReceiver(info, main.names)
 	case er.IsStub:
 		runResolverForExpressionReceiver(h, main, info, *er, EmptyRootGroup)
 		r.enqueue(main)
@@ -602,7 +605,7 @@ func (r *towerResolver) enqueueResolutionTasks(info *CallInfo, factory *Candidat
 			}
 			runResolverForExpressionReceiver(h, main, info, *er, EmptyRootGroup)
 			r.enqueue(main)
-			r.enqueueResolveTasksForExpressionReceiver(info)
+			r.enqueueResolveTasksForExpressionReceiver(info, main.names)
 		}
 	}
 }
@@ -611,22 +614,36 @@ func (r *towerResolver) enqueueResolutionTasks(info *CallInfo, factory *Candidat
 
 func (r *towerResolver) enqueueResolveTasksForQualifier(info *CallInfo) {
 	if info.CallKind == KindFunction {
-		r.enqueueResolveForExplicitReceiver(info)
+		r.enqueueResolveForExplicitReceiver(info, false)
 	}
 }
 
-func (r *towerResolver) enqueueResolveTasksForExpressionReceiver(info *CallInfo) {
-	if info.CallKind == KindFunction {
-		r.enqueueResolveForExplicitReceiver(info)
-	}
-}
-
-func (r *towerResolver) enqueueResolveTasksForNoReceiver(info *CallInfo) {
+// enqueueResolveTasksForExpressionReceiver: names are the tower elements of the call's name
+// (the main task's).
+func (r *towerResolver) enqueueResolveTasksForExpressionReceiver(info *CallInfo, names *towerDataElementsForName) {
 	if info.CallKind != KindFunction {
+		return
+	}
+	h := r.ctx.h
+	recv := expressionReceiver(*info.ExplicitReceiver)
+	mayExist := typeScopeMayHaveVariable(recv.scope(h), info.Name) || invokeReceiverMayExist(h, names, info.Name)
+	if !mayExist && !VerifyTowerFusion {
+		return
+	}
+	r.enqueueResolveForExplicitReceiver(info, !mayExist)
+}
+
+func (r *towerResolver) enqueueResolveTasksForNoReceiver(info *CallInfo, names *towerDataElementsForName) {
+	if info.CallKind != KindFunction {
+		return
+	}
+	mayExist := invokeReceiverMayExist(r.ctx.h, names, info.Name)
+	if !mayExist && !VerifyTowerFusion {
 		return
 	}
 	receiverInfo := info.AsImplicitInvokeReceiver()
 	t := r.invokeReceiverTask(info, receiverInfo, false)
+	t.predictedEmpty = !mayExist
 	runResolverForNoReceiver(t, receiverInfo, false)
 	r.enqueue(t)
 }
@@ -642,10 +659,11 @@ func (r *towerResolver) enqueueResolveTasksForSuperReceiver(info *CallInfo, rece
 }
 
 // enqueueResolveForExplicitReceiver is enqueueResolveForExplicitReceiver.
-func (r *towerResolver) enqueueResolveForExplicitReceiver(original *CallInfo) {
+func (r *towerResolver) enqueueResolveForExplicitReceiver(original *CallInfo, predictedEmpty bool) {
 	h := r.ctx.h
 	receiverInfo := original.AsImplicitInvokeReceiver()
 	t := r.invokeReceiverTask(original, receiverInfo, false)
+	t.predictedEmpty = predictedEmpty
 	er := receiverInfo.ExplicitReceiver
 	if er == nil || er.IsStub {
 		panic(fmt.Sprintf("calls: explicit receiver expected, got %+v", er))
@@ -658,6 +676,7 @@ func (r *towerResolver) enqueueResolveForExplicitReceiver(original *CallInfo) {
 	r.enqueue(t)
 	noReceiverInfo := receiverInfo.ReplaceExplicitReceiver(nil)
 	t = r.invokeReceiverTask(original, noReceiverInfo, true)
+	t.predictedEmpty = predictedEmpty
 	runResolverForNoReceiver(t, noReceiverInfo, true)
 	r.enqueue(t)
 }
@@ -1050,6 +1069,13 @@ func RunResolver(h Host, info *CallInfo, collector *CandidateCollector, factory 
 	r.runTasks()
 	if sampled {
 		towerTime.Stop(start)
+	}
+	if VerifyTowerFusion {
+		for _, t := range r.tasks {
+			if t.predictedEmpty {
+				checkPredictedEmpty(t, info.Name)
+			}
+		}
 	}
 	if perfcount.On {
 		for _, t := range r.tasks {
