@@ -111,6 +111,10 @@ type FileBodies struct {
 	done  chan struct{}
 	// body: the pipelined phase resolves the file's bodies (not only its implicit types).
 	body bool
+	// failed: the file's resolution panicked in the pipelined phase (set before stageDone). Its
+	// declarations may be unresolved, so its bodies are never released (TryEvict): a designated
+	// resolution of it must still find them.
+	failed bool
 	// res is the residency of the file's bodies, pins the leases (evict.go).
 	resMu sync.Mutex
 	res   uint8

@@ -8,7 +8,7 @@ import (
 	"github.com/agatan/ktrs/internal/sema"
 )
 
-// A leased file is not released; a released file gives no lease, and its producers and
+// A leased file is not released, nor a failed one; a released file gives no lease, and its producers and
 // readers panic instead of reading released bodies.
 func TestBodyLeases(t *testing.T) {
 	if !EvictionEnabled() {
@@ -39,6 +39,13 @@ func TestBodyLeases(t *testing.T) {
 			return
 		}
 		lease.Release()
+		// A file whose resolution failed keeps its bodies (its declarations may be unresolved).
+		p.fileBodies(f).failed = true
+		if p.TryEvict(f) {
+			t.Error("released a failed file")
+			return
+		}
+		p.fileBodies(f).failed = false
 		if !p.TryEvict(f) {
 			t.Error("kept a done file without leases")
 			return

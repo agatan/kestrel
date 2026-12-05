@@ -21,8 +21,8 @@ import (
 // Synchronization with readers: TryEvict releases only a done file (stageDone) without a
 // lease, and the release takes the lease lock. Every path reading a file's releasable bodies
 // holds a lease while it reads: the producers (ResolveFile, ResolveDesignated: an evicted file
-// is done, its declarations resolved and published, so a designated resolution has nothing to
-// do) and the semantic models (semantic.New, until Release). Published bodies are read through
+// is done without failure, its declarations resolved and published, so a designated
+// resolution has nothing to do) and the semantic models (semantic.New, until Release). Published bodies are read through
 // atomics (Resolved), and a published ResolvedBody is never mutated: a reader holding one keeps
 // a valid body. Checkers read only kept bodies of other files.
 //
@@ -69,7 +69,8 @@ func (p *Phase) AcquireBody(file sema.FileId) (BodyLease, bool) {
 func EvictionEnabled() bool { return !bodyEvictDisabled }
 
 // TryEvict releases the bodies of a done file that nothing reads afterwards (see above),
-// unless they are leased; it reports whether it did. Call it once the file's consumers in the
+// unless they are leased or its resolution failed (its declarations may be unresolved, and a
+// designated resolution of it reads its bodies); it reports whether it did. Call it once the file's consumers in the
 // pipelined phase are done.
 func (p *Phase) TryEvict(file sema.FileId) bool {
 	if bodyEvictDisabled {
@@ -77,7 +78,7 @@ func (p *Phase) TryEvict(file sema.FileId) bool {
 	}
 	fb := p.fileBodies(file)
 	fb.resMu.Lock()
-	if fb.res != resResident || fb.pins > 0 || fb.stage.Load() != stageDone {
+	if fb.res != resResident || fb.pins > 0 || fb.stage.Load() != stageDone || fb.failed {
 		fb.resMu.Unlock()
 		return false
 	}

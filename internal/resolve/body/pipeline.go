@@ -257,6 +257,7 @@ func (p *Phase) resolvePipelined(pl *pipelineState, f fileRef) {
 		pl.failures = append(pl.failures, *x)
 	}
 	pl.mu.Unlock()
+	fb.failed = x != nil
 	// Done before its consumers can see it: after (and TryEvict) find the file done.
 	fb.stage.Store(stageDone)
 	close(fb.done)
