@@ -4,6 +4,7 @@ import groovy.json.JsonOutput
 import org.gradle.api.DefaultTask
 import org.gradle.api.Task
 import org.gradle.api.file.FileCollection
+import org.gradle.api.file.FileVisitDetails
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -127,13 +128,15 @@ class CompilationInput {
         ]
     }
 
-    /** [entry] (from [resolve]) with the sources listed now. */
+    /** [entry] (from [resolve]) with the sources listed now, and their verified roots. */
     Map withSources(Map entry) {
         // KSP's Java output is exported as a directory (kspOutputDirs) instead.
         def java = javaSources == null ? [] : javaSources.files.collect { it.absolutePath }.findAll { path ->
             !kspOutputDirs.any { path.startsWith(it + File.separator) }
         }
-        entry + [sources: (paths(sources) + java).unique().sort()]
+        def roots = SourceRoots.of(sources, ['.kt'], kspOutputDirs)
+        if (javaSources != null) roots += SourceRoots.of(javaSources, ['.java'], kspOutputDirs)
+        entry + [sources: (paths(sources) + java).unique().sort(), sourceRoots: roots]
     }
 
     static List<String> paths(FileCollection fc) {
@@ -201,7 +204,63 @@ class DetektInput {
     }
 
     Map withSources(Map entry) {
-        entry + [sources: CompilationInput.paths(sources)]
+        entry + [sources: CompilationInput.paths(sources), sourceRoots: SourceRoots.of(sources, ['.kt', '.kts'], [])]
+    }
+}
+
+/**
+ * The source directories of a task that ktrs can list again when it loads the model, so that a
+ * file added, removed or renamed after the export is seen without running Gradle again
+ * (`sourceRoots` of the model; ktrs: project.ListSources). A directory is a root of the task's
+ * file tree; it is exported only if listing it now (every file with one of the extensions, as
+ * [list], which ktrs repeats) gives exactly the task's files there: a source set with include or
+ * exclude patterns that leave a file out keeps the static `sources` list for that directory.
+ */
+class SourceRoots {
+    /** Gradle's default excludes that can hide a source file (ktrs: skippedDir, skippedFile). */
+    static final Set<String> SKIPPED_DIRS = ['.git', '.svn', '.hg', '.bzr', 'CVS', 'SCCS'] as Set
+
+    static boolean skippedFile(String name) {
+        name.startsWith('.#') || name.startsWith('._') ||
+            name.length() > 1 && (name.startsWith('%') && name.endsWith('%') || name.startsWith('#') && name.endsWith('#'))
+    }
+
+    static List<Map> of(FileCollection files, List<String> extensions, List<String> excludedDirs) {
+        Set<String> listed = [] as Set
+        Set<String> candidates = [] as Set
+        files.asFileTree.visit { FileVisitDetails d ->
+            if (d.directory) return
+            def path = d.file.absolutePath
+            listed << path
+            def rel = d.relativePath.pathString.replace('/', File.separator)
+            if (path.length() > rel.length() && path.endsWith(File.separator + rel)) {
+                candidates << path.substring(0, path.length() - rel.length() - 1)
+            }
+        }
+        def matching = { String path -> extensions.any { path.endsWith(it) } }
+        candidates.findAll { root ->
+            !excludedDirs.any { root == it || root.startsWith(it + File.separator) } &&
+                list(new File(root), extensions) == listed.findAll { it.startsWith(root + File.separator) && matching(it) } as Set
+        }.sort().collect { [dir: it, extensions: extensions] }
+    }
+
+    /** The files under [root] with one of [extensions]; links are followed, a directory reached twice is listed once. */
+    static Set<String> list(File root, List<String> extensions) {
+        Set<String> out = [] as Set
+        Set<String> visited = [] as Set
+        def walk
+        walk = { File dir ->
+            if (!visited.add(dir.canonicalPath)) return
+            dir.listFiles()?.each { File f ->
+                if (f.isDirectory()) {
+                    if (!SKIPPED_DIRS.contains(f.name)) walk(f)
+                } else if (f.isFile() && !skippedFile(f.name) && extensions.any { f.name.endsWith(it) }) {
+                    out << f.absolutePath
+                }
+            }
+        }
+        if (root.isDirectory()) walk(root)
+        out
     }
 }
 

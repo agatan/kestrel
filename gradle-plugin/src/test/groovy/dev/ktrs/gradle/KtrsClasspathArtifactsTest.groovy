@@ -50,6 +50,9 @@ class KtrsClasspathArtifactsTest {
             'empty/build/classes/kotlin/main', 'empty/build/libs/empty.jar', 'mixed/build/libs/mixed-plain.jar',
             'app/build/classes/kotlin/test',
         ]))
+        // The source directories ktrs lists again at load time (files added after the export).
+        def lib = model.compilations.find { it.project == ':lib' && it.task == 'compileKotlin' }
+        assertTrue(lib.sourceRoots.toString(), lib.sourceRoots.any { relative(it.dir) == 'lib/src/main/kotlin' && it.extensions == ['.kt'] })
         def app = model.compilations.find { it.project == ':app' && it.task == 'compileKotlin' }
         def binaries = app.libraries.collect { relative(it) }.findAll { !it.startsWith('/') && !(it in outputs) }
         assertEquals(['bundle/build/libs/bundle.jar', 'mixed/build/libs/mixed.jar'], binaries)

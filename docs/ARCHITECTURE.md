@@ -215,6 +215,16 @@ task's sources, but the task's file list contains them only after `ksp<SourceSet
 The model export therefore records these directories (`kspOutputDirs`) for projects applying
 `com.google.devtools.ksp`, and ktrs lists their files every time it loads the model.
 
+The same holds for the hand-written sources: a compilation's and a detekt task's `sources` are
+the files at export time, so a file added, removed or renamed afterwards would make a cached model
+stale. The export also records `sourceRoots` (a directory and the extensions listed there:
+`.kt` for Kotlin compilations, `.java` for their Java sources, `.kt`/`.kts` for detekt tasks),
+and only for a directory whose listing at export time gives exactly the task's files there (a
+source set whose include or exclude patterns leave a file out keeps the static list). When it
+loads the model, ktrs replaces the files under those roots by a fresh listing (Gradle's default
+excludes such as `.git` and `.#*` skipped, links followed) and keeps the other files of `sources`.
+Models without `sourceRoots` (older plugins) use `sources` as they are.
+
 The `ktrs` CLI never starts Gradle or KSP itself, and `ktrs check` has no option to generate
 sources. Generation is the job of the Gradle task: `./gradlew ktrsCheck` runs the source
 generators (the build dependencies of the compile tasks' sources, KSP included) before it exports

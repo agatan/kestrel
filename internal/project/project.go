@@ -52,6 +52,9 @@ type DetektTask struct {
 	// DetektVersion is the version of detekt-cli on the task's detekt classpath; nil in models
 	// of older plugins and when the classpath has no detekt-cli jar.
 	DetektVersion *Resolved[string]
+	// SourceRoots are the task's verified source directories, listed again at load time
+	// (ListSources); empty in models of older plugins.
+	SourceRoots []SourceRoot `json:"sourceRoots"`
 }
 
 // Resolved is a value Gradle may have failed to resolve (recorded as {"error": "..."}).
@@ -133,9 +136,13 @@ type Compilation struct {
 	// task sees their files only after `ksp<SourceSet>Kotlin` ran, so they are listed at load
 	// time instead of being taken from Sources.
 	KspOutputDirs []string `json:"kspOutputDirs"`
+	// SourceRoots are the compilation's verified source directories (Kotlin and Java), listed
+	// again at load time (ListSources): Sources is the list at export time.
+	SourceRoots []SourceRoot `json:"sourceRoots"`
 }
 
-// LoadModel reads and decodes a model file.
+// LoadModel reads and decodes a model file, and lists the sources of the source roots it
+// records (files added or removed since the export).
 func LoadModel(path string) (*GradleModel, error) {
 	text, err := os.ReadFile(path)
 	if err != nil {
@@ -144,6 +151,9 @@ func LoadModel(path string) (*GradleModel, error) {
 	m, err := ParseModel(text)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := m.listSources(); err != nil {
+		return nil, fmt.Errorf("%s: listing the source roots: %w", path, err)
 	}
 	return m, nil
 }

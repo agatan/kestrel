@@ -167,6 +167,42 @@ class KtrsPluginTest {
         assertEquals([detektMain: null, detektPlain: null, detektV1: '1.23.8'], detekt.collectEntries { [it.task, it.detektVersion] })
     }
 
+    /**
+     * The model records the source directories ktrs can list again at load time: a directory
+     * whose listing gives exactly the task's files, not one where an exclude pattern hides a file.
+     */
+    @Test void sourceRootsAreExportedWhenTheListingMatches() {
+        new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
+        def task = new File(temporary.root, 'buildSrc/src/main/groovy/dev/detekt/gradle/Detekt.groovy')
+        task.parentFile.mkdirs()
+        task.text = """
+            package dev.detekt.gradle
+            import org.gradle.api.tasks.*
+            abstract class Detekt extends SourceTask {
+                @TaskAction void run() {}
+            }
+        """
+        ['src/main/kotlin/p/A.kt', 'src/main/kotlin/p/notes.txt', 'src/test/kotlin/p/T.kt', 'src/test/kotlin/p/Skip.kt'].each {
+            def f = new File(temporary.root, it)
+            f.parentFile.mkdirs()
+            f.text = 'package p\n'
+        }
+        new File(temporary.root, 'build.gradle').text = """
+            plugins { id 'dev.ktrs' }
+            tasks.register('detektMain', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); include('**/*.kt', '**/*.kts') }
+            tasks.register('detektTest', dev.detekt.gradle.Detekt) { source('src/test/kotlin'); exclude('**/Skip.kt') }
+        """
+        runner('ktrsModel').build()
+        def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')).detekt
+        def byTask = detekt.collectEntries { [it.task, it] }
+        def root = temporary.root.canonicalPath
+        assertEquals([[dir: "${root}/src/main/kotlin".toString(), extensions: ['.kt', '.kts']]], byTask.detektMain.sourceRoots)
+        assertEquals(["${root}/src/main/kotlin/p/A.kt".toString()], byTask.detektMain.sources)
+        // The exclude pattern hides Skip.kt from the task: the directory keeps its static list.
+        assertEquals([], byTask.detektTest.sourceRoots)
+        assertEquals(["${root}/src/test/kotlin/p/T.kt".toString()], byTask.detektTest.sources)
+    }
+
     private GradleRunner runner(String... args) {
         GradleRunner.create().withProjectDir(temporary.root).withPluginClasspath()
             .withArguments(args.toList() + ['--stacktrace', '--no-watch-fs'])
