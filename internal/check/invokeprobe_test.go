@@ -37,6 +37,11 @@ class Holder(val callback: () -> String, val withReceiver: String.() -> Int) {
 }
 fun javaSynthetic(t: Thread): Int = t.name.length + t.priority + plain(1)
 fun plain(x: Int) = x
+interface Inv { val foo: () -> Int }
+interface Mark
+open class Base { val bar: () -> Int = { 1 } }
+class Sub : Base()
+fun smartCasts(x: Inv, b: Base): Int = (if (x is Mark) x.foo() else 0) + (if (b is Sub) b.bar() else 0)
 fun missing() = notThere(1) + Holder({ "" }, { 0 }).unknown(2)
 `
 	dir := t.TempDir()

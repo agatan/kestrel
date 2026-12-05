@@ -625,8 +625,7 @@ func (r *towerResolver) enqueueResolveTasksForExpressionReceiver(info *CallInfo,
 		return
 	}
 	h := r.ctx.h
-	recv := expressionReceiver(*info.ExplicitReceiver)
-	mayExist := typeScopeMayHaveVariable(recv.scope(h), info.Name) || invokeReceiverMayExist(h, names, info.Name)
+	mayExist := explicitReceiverMayHaveVariable(h, expressionReceiver(*info.ExplicitReceiver), info.Name) || invokeReceiverMayExist(h, names, info.Name)
 	if !mayExist && !VerifyTowerFusion {
 		return
 	}

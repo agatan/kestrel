@@ -63,6 +63,22 @@ func receiverMayHaveVariable(ss *Session, v *towerdata.ImplicitValue, name sema.
 	return v.Type() != v.OriginalType() && typeScopeMayHaveVariable(ss.Scopes.TypeScope(v.OriginalType(), memberscope.CalculatorDoNothing), name)
 }
 
+// explicitReceiverMayHaveVariable: the scopes processMembers searches for the receiver (its
+// member scope, and the scope of its type before a stable smart cast) may have a property of
+// the name.
+func explicitReceiverMayHaveVariable(h Host, recv *receiverValue, name sema.Name) bool {
+	if typeScopeMayHaveVariable(recv.memberScope(h), name) {
+		return true
+	}
+	if original := recv.originalIfStableSmartCast(h); original != nil {
+		if ot, ok := atomExprType(h, original); ok {
+			return typeScopeMayHaveVariable(h.Session().Scopes.TypeScope(ot, memberscope.CalculatorDoNothing), name)
+		}
+		return true
+	}
+	return false
+}
+
 func typeScopeMayHaveVariable(s memberscope.TypeScope, name sema.Name) bool {
 	if s == nil || namesMayHave(s, name) {
 		return true
