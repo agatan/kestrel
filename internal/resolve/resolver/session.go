@@ -211,7 +211,7 @@ type ResolveSession struct {
 
 	supertypesCache *ts.CorrespondingSupertypesCache
 	typeContext     atomic.Pointer[ts.Context]
-	classMemo       idMemo[sema.ClassId, sema.ClassSymbol]
+	classMemo       denseIdMemo[sema.ClassId, sema.ClassSymbol]
 	// aliases mirror classMemo for ExpandTypeAlias (aliasbits.go).
 	aliases     aliasBits
 	packageMemo idMemo[sema.FqName, uint32]
