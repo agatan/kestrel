@@ -6,12 +6,7 @@ package typesystem
 // Apache License 2.0). ConeSubstitutor.Empty is EmptySubstitutor; factories that may return
 // Empty upstream return a nil pointer where the concrete type matters.
 
-import (
-	"fmt"
-	"os"
-
-	. "github.com/agatan/ktrs/internal/sema"
-)
+import . "github.com/agatan/ktrs/internal/sema"
 
 // Substitutor is ConeSubstitutor.
 type Substitutor interface {
@@ -293,22 +288,8 @@ func (s *ConeSubstitutorByMap) SubstituteType(c Context, t TypeId) (TypeId, bool
 }
 
 func (s *ConeSubstitutorByMap) SubstituteOrNull(c Context, t TypeId) (TypeId, bool) {
-	// A type without a type parameter anywhere in it has nothing this substitutor replaces
-	// (Wave 3 E1): the walk below would find nothing.
-	if t.Flags()&TypeFlagTypeParameter == 0 {
-		if VerifyTypeFlags {
-			if n, ok := abstractSubstituteOrNull(s, s, c, t); ok {
-				panic(fmt.Sprintf("KTRS_VERIFY_TYPE_FLAGS: %s has no type parameter but substitutes to %s", RenderType(t), RenderType(n)))
-			}
-		}
-		return 0, false
-	}
 	return abstractSubstituteOrNull(s, s, c, t)
 }
-
-// VerifyTypeFlags (KTRS_VERIFY_TYPE_FLAGS) checks every substitution skipped by TypeFlags.
-var VerifyTypeFlags = os.Getenv("KTRS_VERIFY_TYPE_FLAGS") != ""
-
 func (s *ConeSubstitutorByMap) SubstituteArgument(c Context, p Projection, _ int) (Projection, bool) {
 	return abstractSubstituteArgument(s, c, p)
 }
@@ -375,24 +356,10 @@ type ConstructorSubstitution struct {
 type ConeTypeSubstitutorByTypeConstructor struct {
 	m                          []ConstructorSubstitution
 	approximateIntegerLiterals bool
-	// keyFlags: every key is a type variable, stub or type parameter constructor, and a type
-	// without these TypeFlags has nothing to substitute (0: some key is another constructor).
-	keyFlags uint8
 }
 
 func NewConeTypeSubstitutorByTypeConstructor(m []ConstructorSubstitution, approximateIntegerLiterals bool) *ConeTypeSubstitutorByTypeConstructor {
-	var flags uint8
-	for _, e := range m {
-		switch e.Constructor.Kind {
-		case TCTypeVariable, TCStub:
-			flags |= TypeFlagTypeVariable
-		case TCTypeParameter:
-			flags |= TypeFlagTypeParameter
-		default:
-			return &ConeTypeSubstitutorByTypeConstructor{m, approximateIntegerLiterals, 0}
-		}
-	}
-	return &ConeTypeSubstitutorByTypeConstructor{m, approximateIntegerLiterals, flags}
+	return &ConeTypeSubstitutorByTypeConstructor{m, approximateIntegerLiterals}
 }
 
 // CreateTypeSubstitutorByTypeConstructor is createTypeSubstitutorByTypeConstructor(map, context,
@@ -433,14 +400,6 @@ func (s *ConeTypeSubstitutorByTypeConstructor) SubstituteType(c Context, t TypeI
 }
 
 func (s *ConeTypeSubstitutorByTypeConstructor) SubstituteOrNull(c Context, t TypeId) (TypeId, bool) {
-	if s.keyFlags != 0 && t.Flags()&s.keyFlags == 0 {
-		if VerifyTypeFlags {
-			if n, ok := abstractSubstituteOrNull(s, s, c, t); ok {
-				panic(fmt.Sprintf("KTRS_VERIFY_TYPE_FLAGS: %s has none of the keys' types but substitutes to %s", RenderType(t), RenderType(n)))
-			}
-		}
-		return 0, false
-	}
 	return abstractSubstituteOrNull(s, s, c, t)
 }
 func (s *ConeTypeSubstitutorByTypeConstructor) SubstituteArgument(c Context, p Projection, _ int) (Projection, bool) {
