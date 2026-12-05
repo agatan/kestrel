@@ -35,6 +35,51 @@ type nodeMap[V comparable] struct{ slots []V }
 
 func newNodeMap[V comparable](n int) nodeMap[V] { return nodeMap[V]{make([]V, n)} }
 
+// reuse is a zero map of n slots on the storage of slots (zeroed when it was released).
+func reuse[V comparable](slots []V, n int) nodeMap[V] {
+	if cap(slots) < n {
+		return newNodeMap[V](n)
+	}
+	return nodeMap[V]{slots[:n]}
+}
+
+// calleeSlot is the callee of a node while New indexes the calls (real ones win).
+type calleeSlot struct {
+	ref  exprRef
+	real bool
+}
+
+// tables are the slot storage of a FileSemantic, returned to tablePool by Release (zeroed)
+// and reused by the next New: a file's semantic model allocates nothing per node when
+// semantic models are released as files are done (the pipelined lint).
+type tables struct {
+	exprs, desugared, callees []exprRef
+	decls                     []api.SymbolHandle
+	typeRefs                  []sema.TypeId
+	calleeSlots               []calleeSlot
+}
+
+var tablePool sync.Pool
+
+// Release returns the semantic model's tables for reuse: s must not be used afterwards (nor
+// anything that reads it). Semantic models that are not released are garbage collected.
+func (s *FileSemantic) Release() {
+	t := s.tables
+	if t == nil {
+		t = &tables{}
+	}
+	t.exprs, t.desugared, t.callees = zeroed(s.exprs.slots), zeroed(s.desugared.slots), zeroed(s.callees.slots)
+	t.decls, t.typeRefs = zeroed(s.decls.slots), zeroed(s.typeRefs.slots)
+	s.tables = nil
+	s.exprs, s.desugared, s.callees, s.decls, s.typeRefs = nodeMap[exprRef]{}, nodeMap[exprRef]{}, nodeMap[exprRef]{}, nodeMap[api.SymbolHandle]{}, nodeMap[sema.TypeId]{}
+	tablePool.Put(t)
+}
+
+func zeroed[V any](slots []V) []V {
+	clear(slots[:cap(slots)])
+	return slots[:0]
+}
+
 func (m *nodeMap[V]) get(n NodeID) (V, bool) {
 	var zero V
 	if int(n) >= len(m.slots) {
@@ -62,6 +107,8 @@ func (m *nodeMap[V]) orInsert(n uint32, v V) {
 
 // FileSemantic is the semantic model of one file of a resolved body phase.
 type FileSemantic struct {
+	// tables is the storage to return on Release (nil once released).
+	tables      *tables
 	phase       *body.Phase
 	session     sema.SessionId
 	fileIdx     uint32
@@ -214,14 +261,14 @@ func New(phase *body.Phase, file sema.FileId, tree *Tree, header []resolver.Diag
 	session, fileIdx := r.FileLoc(file)
 	bodies := phase.FileResults(file)
 	n := tree.Len()
-	s := &FileSemantic{phase: phase, session: session, fileIdx: fileIdx, file: file, tree: tree, bodies: bodies,
-		exprs: newNodeMap[exprRef](n), desugared: newNodeMap[exprRef](n), decls: newNodeMap[api.SymbolHandle](n),
-		typeRefs: newNodeMap[sema.TypeId](n), headerDiagnostics: header}
-	type calleeSlot struct {
-		ref  exprRef
-		real bool
+	t, _ := tablePool.Get().(*tables)
+	if t == nil {
+		t = &tables{}
 	}
-	callees := newNodeMap[calleeSlot](n)
+	s := &FileSemantic{phase: phase, session: session, fileIdx: fileIdx, file: file, tree: tree, bodies: bodies,
+		exprs: reuse(t.exprs, n), desugared: reuse(t.desugared, n), decls: reuse(t.decls, n),
+		typeRefs: reuse(t.typeRefs, n), headerDiagnostics: header, tables: t}
+	callees := reuse(t.calleeSlots, n)
 	hf := r.Session(session).File(fileIdx)
 	fileSymbols := &r.Session(session).Sources.FileSymbols[fileIdx]
 	for i := range hf.Arena.Decls {
@@ -339,10 +386,11 @@ func New(phase *body.Phase, file sema.FileId, tree *Tree, header []resolver.Diag
 			}
 		}
 	}
-	s.callees = newNodeMap[exprRef](len(callees.slots))
+	s.callees = reuse(t.callees, len(callees.slots))
 	for i, c := range callees.slots {
 		s.callees.slots[i] = c.ref
 	}
+	t.calleeSlots = zeroed(callees.slots)
 	return s
 }
 
@@ -696,10 +744,19 @@ func (s *FileSemantic) isVarargParameter(c sema.CallableSymbol) bool {
 		sid, i := s.phase.R.FileLoc(o.File)
 		return isVararg(s.phase.R.Session(sid).File(i).Arena.Decl(o.Decl).Kind)
 	case sema.OriginLocal:
-		b := s.phase.Resolved(o.File, o.Body)
+		b := s.resolved(o.File, o.Body)
 		return b != nil && isVararg(b.Arena.Decl(o.Decl).Kind)
 	}
 	return false
+}
+
+// resolved is a published body, of another file once that file's bodies are all resolved (a
+// lint running in the pipelined body phase may ask before that file's worker got to it).
+func (s *FileSemantic) resolved(file sema.FileId, id sema.BodyId) *body.ResolvedBody {
+	if file != s.file {
+		return s.phase.ResolvedAwait(file, id)
+	}
+	return s.phase.Resolved(file, id)
 }
 
 func (s *FileSemantic) classSymbol(id sema.ClassId) (sema.ClassSymbol, bool) {

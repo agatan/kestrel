@@ -86,7 +86,7 @@ func resolveTyped(modelPath string, files map[string]bool, stderr io.Writer) (*t
 	}
 	restricted, _ := project.RestrictSessions(p, roots)
 	// Like the Rust ktrs's TypedAnalysis::resolve: no JDK image is added here.
-	a, err := Load(restricted, nil, "")
+	a, err := Load(restricted, nil, nil, "")
 	if err != nil {
 		return nil, err
 	}

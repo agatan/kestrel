@@ -280,6 +280,23 @@ func (pl *pipelineState) popAhead() (sema.FileId, bool) {
 	return f, true
 }
 
+// FileFailed reports whether the resolution of file panicked in the pipelined body phase that is
+// running (known once the file's resolution ended: in RunPipelined's after for the file).
+func (p *Phase) FileFailed(file sema.FileId) bool {
+	pl := p.pipeline.Load()
+	if pl == nil {
+		return false
+	}
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	for _, f := range pl.failures {
+		if f.File == file {
+			return true
+		}
+	}
+	return false
+}
+
 // AwaitFile makes sure the bodies of file are resolved before they are read by a consumer of a
 // pipelined body phase (RunPipelined's after): a file not started yet is resolved on the
 // caller's goroutine, one being resolved is waited for. Body resolution never waits for a

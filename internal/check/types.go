@@ -102,7 +102,7 @@ func lineCol(text []byte, offset int) (int, int) {
 // typeCheck resolves the sessions selected by analyze (over their dependencies): their reports
 // by session index (nil for the others) and the resolution for the type-resolution lint (nil
 // when no session is analyzed). An error is a failure of the analysis (reported).
-func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string]*syntax.Tree, stderr io.Writer) ([]*SessionReport, *typedAnalysis, error) {
+func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string]*syntax.Tree, keys map[string]Key, pl *pipelinedLint, stderr io.Writer) ([]*SessionReport, *typedAnalysis, error) {
 	n := len(p.Sessions)
 	fresh := make([]*SessionReport, n)
 	if !slices.Contains(analyze, true) {
@@ -110,7 +110,7 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	}
 	t0 := time.Now()
 	restricted, original := project.RestrictSessions(p, analyze)
-	a, err := Load(restricted, parsed, jdk)
+	a, err := Load(restricted, parsed, keys, jdk)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -144,6 +144,9 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	// then (the resolver's sink gets none later).
 	var header []resolver.Diagnostic
 	var pipeline *checkers.FilePipeline
+	// view is the typed analysis the pipelined lint reads (the final one adds the failed files,
+	// which the pipelined lint leaves to runLint).
+	var view *typedAnalysis
 	b := body.RunPipelined(phase, func(s sema.SessionId) bool { return analyzed[s] }, func() {
 		header = r.Sink.TakeSorted()
 		var ds []resolver.Diagnostic
@@ -154,7 +157,15 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		}
 		pipeline = checkers.NewFilePipeline(phase, func(f sema.FileId) *syntax.Tree { return a.Files[f.Idx()].Tree }, files,
 			func(s sema.SessionId) *checkers.DiagnosticSettings { return settings[s] }, ds)
-	}, func(f sema.FileId) { pipeline.Check(f) })
+		if pl != nil {
+			view = newTypedAnalysis(a, phase, header, nil)
+		}
+	}, func(f sema.FileId) {
+		pipeline.Check(f)
+		if pl != nil && !phase.FileFailed(f) {
+			pl.lintFile(view, f)
+		}
+	})
 	t2 := time.Now()
 	// Body resolution reports its diagnostics with the bodies: a diagnostic on the shared sink
 	// would have missed the pipeline.

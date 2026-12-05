@@ -8,6 +8,7 @@ package check
 import (
 	"bytes"
 	"fmt"
+	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
 	"io"
 	"os"
 	"path/filepath"
@@ -457,6 +458,9 @@ type fileLint struct {
 	Issues []lint.Issue `json:"issues"`
 	// Skipped is why the file was linted without type resolution in a type-resolution group.
 	Skipped string `json:"skipped,omitempty"`
+	// changed: the text linted is not the content fingerprinted (changed during the run); the
+	// result is not cached.
+	changed bool
 }
 
 // resolution is the type-check resolution the type-resolution lint uses.
@@ -469,7 +473,7 @@ type resolution struct {
 
 // runLint lints the files of groups that have no cached result. It returns the exit code and,
 // when the lint succeeded, every file's result (by group and file).
-func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPath string, typedFiles map[string]bool, out *Output, write bool, nTasks int, stderr io.Writer) (int, [][]*fileLint) {
+func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPath string, typedFiles map[string]bool, out *Output, write bool, nTasks int, pl *pipelinedLint, contentKeys map[string]Key, stderr io.Writer) (int, [][]*fileLint) {
 	t0 := time.Now()
 	typed := res.typed
 	if res.failed && len(typedFiles) > 0 {
@@ -493,12 +497,16 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 	// rewritten are the files --fix rewrote so far: later groups lint their new text (without
 	// the resolved tree, which is of the old text).
 	rewritten := map[string]bool{}
+	// dirtyOf are the indices of the uncached files of each group (the order of sourcesOf).
+	dirtyOf := make([][]int, len(groups))
 	readGroup := func(gi int) error {
 		g := groups[gi]
 		var dirty []string
+		dirtyOf[gi] = dirtyOf[gi][:0]
 		for i, f := range g.files {
 			if cached[gi][i] == nil {
 				dirty = append(dirty, f)
+				dirtyOf[gi] = append(dirtyOf[gi], i)
 			}
 		}
 		nLinted += len(dirty)
@@ -507,7 +515,7 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 			groupTyped = typed
 		}
 		var err error
-		sourcesOf[gi], err = groupSources(dirty, groupTyped, rewritten)
+		sourcesOf[gi], err = groupSources(dirty, groupTyped, rewritten, contentKeys)
 		return err
 	}
 	for gi, g := range groups {
@@ -522,7 +530,7 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 	}
 	if !write {
 		var err error
-		if freshOf, err = lintSources(groups, typed, sourcesOf); err != nil {
+		if freshOf, err = lintSourcesAfterPipeline(groups, typed, sourcesOf, dirtyOf, pl); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 2, nil
 		}
@@ -624,16 +632,20 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 type source struct {
 	path string
 	text []byte
+	// sem is the file's semantic model when the caller built it (nil: lintFile builds one).
+	sem *rsem.FileSemantic
+	// changed: the text read is not the content fingerprinted.
+	changed bool
 }
 
-func groupSources(files []string, typed *typedAnalysis, rewritten map[string]bool) ([]source, error) {
+func groupSources(files []string, typed *typedAnalysis, rewritten map[string]bool, contentKeys map[string]Key) ([]source, error) {
 	out := make([]source, len(files))
 	errs := make([]error, len(files))
 	parallelFor(len(files), func(i int) {
 		p := files[i]
 		if typed != nil && !rewritten[p] {
 			if f, why := typed.file(p); why == "" {
-				out[i] = source{p, typed.tree(f).Text()}
+				out[i] = source{path: p, text: typed.tree(f).Text()}
 				return
 			}
 		}
@@ -642,7 +654,8 @@ func groupSources(files []string, typed *typedAnalysis, rewritten map[string]boo
 			errs[i] = err
 			return
 		}
-		out[i] = source{p, text}
+		// A file rewritten by --fix is expected to differ from its fingerprint.
+		out[i] = source{path: p, text: text, changed: !rewritten[p] && contentChanged(contentKeys, p, text)}
 	})
 	for _, err := range errs {
 		if err != nil {
@@ -652,9 +665,57 @@ func groupSources(files []string, typed *typedAnalysis, rewritten map[string]boo
 	return out, nil
 }
 
+// lintSourcesAfterPipeline is lintSources for the sources the pipelined lint did not lint:
+// the results by group and source, the pipelined ones in their places; the first error in
+// group and source order wins, as in lintSources.
+func lintSourcesAfterPipeline(groups []*lintGroup, typed *typedAnalysis, sourcesOf [][]source, dirtyOf [][]int, pl *pipelinedLint) ([][]*fileLint, error) {
+	if pl == nil {
+		return lintSources(groups, typed, sourcesOf)
+	}
+	rest := make([][]source, len(groups))
+	for gi, sources := range sourcesOf {
+		for j, s := range sources {
+			if _, _, ok := pl.result(gi, dirtyOf[gi][j]); !ok {
+				rest[gi] = append(rest[gi], s)
+			}
+		}
+	}
+	linted, lintErrs := lintSourcesEach(groups, typed, rest)
+	out := make([][]*fileLint, len(groups))
+	for gi, sources := range sourcesOf {
+		out[gi] = make([]*fileLint, len(sources))
+		next := 0
+		for j := range sources {
+			r, err, ok := pl.result(gi, dirtyOf[gi][j])
+			if !ok {
+				r, err = linted[gi][next], lintErrs[gi][next]
+				next++
+			}
+			if err != nil {
+				return nil, err
+			}
+			out[gi][j] = r
+		}
+	}
+	return out, nil
+}
+
 // lintSources lints the sources of every group on GOMAXPROCS goroutines (one engine worker per
 // goroutine and group): the results by group and source.
 func lintSources(groups []*lintGroup, typed *typedAnalysis, sourcesOf [][]source) ([][]*fileLint, error) {
+	results, errs := lintSourcesEach(groups, typed, sourcesOf)
+	for _, es := range errs {
+		for _, err := range es {
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return results, nil
+}
+
+// lintSourcesEach is lintSources with the error of each source.
+func lintSourcesEach(groups []*lintGroup, typed *typedAnalysis, sourcesOf [][]source) ([][]*fileLint, [][]error) {
 	type job struct{ g, i int }
 	var jobs []job
 	results := make([][]*fileLint, len(groups))
@@ -691,19 +752,20 @@ func lintSources(groups []*lintGroup, typed *typedAnalysis, sourcesOf [][]source
 		}()
 	}
 	wg.Wait()
-	for _, es := range errs {
-		for _, err := range es {
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	return results, nil
+	return results, errs
 }
 
 // lintFile lints one file, with its semantic model in a type-resolution group (typedGroup):
 // the issues in the engine's order and, when the semantic model is not used, why.
 func lintFile(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source) (*fileLint, error) {
+	r, err := lintFileOf(w, typedGroup, typed, s)
+	if r != nil {
+		r.changed = s.changed
+	}
+	return r, err
+}
+
+func lintFileOf(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source) (*fileLint, error) {
 	plain := func(reason unavailable) (*fileLint, error) {
 		issues, err := w.LintText(s.path, s.text)
 		if err != nil {
@@ -730,7 +792,11 @@ func lintFile(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source) (
 	if !bytes.Equal(s.text, typed.tree(f).Text()) {
 		return plain("rewritten by --fix of an earlier detekt task")
 	}
-	issues, err := w.LintTree(s.path, typed.tree(f), typed.semantic(f))
+	sem := s.sem
+	if sem == nil {
+		sem = typed.semantic(f)
+	}
+	issues, err := w.LintTree(s.path, typed.tree(f), sem)
 	if err != nil {
 		return nil, err
 	}

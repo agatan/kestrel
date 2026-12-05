@@ -78,6 +78,9 @@ type Analysis struct {
 	Resolver *resolver.Resolver
 	// ParseAndBuild and Index are the load timings.
 	ParseAndBuild, Index time.Duration
+	// Changed are the files read here whose content is not the content their fingerprint was
+	// computed of (changed during the run): results of this analysis must not be cached.
+	Changed []string
 }
 
 var parsers = sync.Pool{New: func() any { return new(syntax.Parser) }}
@@ -159,7 +162,9 @@ type providersKey struct {
 // Load reads, parses and builds the HIR of the Kotlin sources of every session (taking the
 // trees of parsed by path instead of parsing those files again), indexes them and builds the
 // resolver with the binary classpath of every session plus the JDK image (jdk "": none).
-func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Analysis, error) {
+// Load builds the analysis of p: the files of parsed are taken as they are, the others are
+// read and, when keys has their fingerprinted content key, checked against it (Changed).
+func Load(p *project.Project, parsed map[string]*syntax.Tree, keys map[string]Key, jdk string) (*Analysis, error) {
 	t0 := time.Now()
 	a := &Analysis{Project: p}
 	// The library providers of each distinct classpath exist before the sources are parsed, so
@@ -201,6 +206,7 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 		}
 	}
 	errs := make([]error, len(a.Files))
+	changed := make([]bool, len(a.Files))
 	parallelFor(len(a.Files), func(i int) {
 		f := a.Files[i]
 		if f.Tree == nil {
@@ -209,6 +215,7 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 				errs[i] = err
 				return
 			}
+			changed[i] = contentChanged(keys, f.Path, text)
 			if f.Tree, err = parse(f.Path, text); err != nil {
 				errs[i] = err
 				return
@@ -219,6 +226,11 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 	for _, err := range errs {
 		if err != nil {
 			return nil, err
+		}
+	}
+	for i, c := range changed {
+		if c {
+			a.Changed = append(a.Changed, a.Files[i].Path)
 		}
 	}
 	t1 := time.Now()
@@ -341,4 +353,11 @@ func parallelFor(n int, f func(int)) {
 		}()
 	}
 	wg.Wait()
+}
+
+// contentChanged reports whether text is not the content keys has the fingerprint of for path
+// (false without a fingerprint).
+func contentChanged(keys map[string]Key, path string, text []byte) bool {
+	k, ok := keys[path]
+	return ok && newHasher("content").bytes(text).finish() != k
 }

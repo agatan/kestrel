@@ -182,7 +182,23 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 	}
 	typesResult := 2
 	res := resolution{failed: true}
-	fresh, typed, err := typeCheck(p, jdk, analyze, parsed, stderr)
+	// The uncached files of type-resolution groups are linted in the body phase (not with
+	// --fix: a group lints the text earlier groups rewrote).
+	var pl *pipelinedLint
+	if !o.Fix && !o.TypesOnly && groupsOK {
+		pl = newPipelinedLint(groups, lintKeys, st.lint)
+	}
+	var contentKeys map[string]Key
+	if fp != nil {
+		contentKeys = fp.contents.keys
+	}
+	fresh, typed, err := typeCheck(p, jdk, analyze, parsed, contentKeys, pl, stderr)
+	// A file read for the analysis that is not the content fingerprinted (changed during the
+	// run): no result of this run is cached, as its keys would not describe it.
+	changedDuringRun := typed != nil && len(typed.a.Changed) > 0
+	if changedDuringRun {
+		warn(fmt.Sprintf("%d files changed during the check (%s): the results are not cached", len(typed.a.Changed), typed.a.Changed[0]))
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 	} else {
@@ -204,7 +220,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 			return 2
 		}
 		typesResult = printTypeReport(reports, out, stderr)
-		if fp != nil && (nAnalyzed > 0 || len(st.sessions) != n) {
+		if fp != nil && !changedDuringRun && (nAnalyzed > 0 || len(st.sessions) != n) {
 			// A session that was not checked has no result to reuse: whether it can be checked
 			// depends on files (build outputs of its dependencies) that its fingerprint does not
 			// cover.
@@ -248,12 +264,18 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 			}
 		}
 		var results [][]*fileLint
-		lintResult, results = runLint(groups, cached, res, modelPath, typedFiles, out, o.Fix, len(lintTasks(model.Detekt)), stderr)
-		if results != nil && fp != nil && !o.Fix && useCache {
+		if !useCache {
+			// The pipelined results are of the files a successful type check would not take
+			// from the cache; without it every file is linted afresh.
+			pl = nil
+		}
+		lintResult, results = runLint(groups, cached, res, modelPath, typedFiles, out, o.Fix, len(lintTasks(model.Detekt)), pl, contentKeys, stderr)
+		if results != nil && fp != nil && !o.Fix && useCache && !changedDuringRun {
 			entries := map[Key]*fileLint{}
 			for gi, keys := range lintKeys {
 				for i, k := range keys {
-					if k != nil {
+					// A file whose text changed after it was fingerprinted is not cached.
+					if k != nil && !results[gi][i].changed {
 						entries[*k] = results[gi][i]
 					}
 				}

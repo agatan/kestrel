@@ -904,7 +904,7 @@ func (s *FileSemantic) ValueParameters(h api.SymbolHandle) []api.ParameterInfo {
 	d := c.Data()
 	// Lambdas: the parameters of the resolved declaration, including an implicit `it`.
 	if d.Kind == sema.CallableAnonymousFunction && d.Origin.Kind == sema.OriginLocal {
-		b := s.phase.Resolved(d.Origin.File, d.Origin.Body)
+		b := s.resolved(d.Origin.File, d.Origin.Body)
 		if b == nil {
 			return nil
 		}
@@ -1164,6 +1164,8 @@ func (s *FileSemantic) otherFile(file sema.FileId, tree *Tree) *FileSemantic {
 	if o, ok := s.others[file]; ok {
 		return o
 	}
+	// The other file's bodies are read whole (New): all of them resolved first.
+	s.phase.AwaitFile(file)
 	o := New(s.phase, file, tree, nil)
 	o.sourceTrees = s.sourceTrees
 	o.others = s.others
