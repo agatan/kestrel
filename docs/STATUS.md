@@ -87,6 +87,10 @@ One table, latest value per measure. "Verified" means counted or run on the stat
 (kotlinc, detekt, ktlint). Its log, design rules and the deviations R1-R109 from the former Rust
 ktrs: [GO_REWRITE.md](GO_REWRITE.md). Open performance work: the cold `ktrs check` is 0.95-1.2x
 the former Rust ktrs; the gap is body resolution and checker CPU (GO_REWRITE.md, Phase 13).
+The zero-base plan (GO_REWRITE.md, "Zero-base plan"; phases P0-P7, each byte-identical through
+`scripts/perf/oracle.sh`) is at P0: counters (`KTRS_PERF_COUNTERS=1`), the store chunk race
+fixed (-5% allocation), the direct call path (P6b) dropped by its gate; next is P1 (Java class
+files and racing builds).
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),

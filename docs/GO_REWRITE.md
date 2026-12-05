@@ -2939,6 +2939,80 @@ counts by 4% (part 9: 17% fewer objects bought 3% of the wall time), and the typ
 dynamic hook calls were a small part of its time (`typesystem` is about 6% of the CPU, the hooks
 a fraction of that). Both changes are exact and kept.
 
+## Zero-base plan, P0: measurements, the store chunk race, the oracle
+
+A zero-base review (2026-12-05) planned seven phases, P0-P7: P1 Java class files (one parse,
+headers for import checks, no racing builds, members on demand), P2 single-supertype member
+scopes and an inheritance summary for the override checkers, P3 the typed lint per file in
+the body pipeline, P4 raw HIR released and resolved bodies as overlays on immutable raw HIR
+(no `Body.Clone`), P5 directly encoded type variable types, reusable worker arenas and
+(gated) region-local inference types, P6 flat inference storage and (gated) a direct call
+path, P7 a memory limit that follows the live heap. Every phase must leave the output
+byte-identical (`scripts/perf/oracle.sh`), keep the checker suite at FP 3 / FN 2 and pass the
+race tests. P0 measures what decides the gated parts and fixes one waste.
+
+**The store chunk race (563522e7).** `sema.store` allocates its 4,096-slot chunks lazily; every
+goroutine reaching a new chunk at once allocated one (a `TypeData` chunk is 256 KiB) and all
+but the winner of the CompareAndSwap dropped theirs. A leaf mutex now serializes the chunk
+allocation; lookups stay lock-free. Cold `ktrs check`, interleaved, medians (wall, CPU, RSS:
+10 rounds; allocation: 5 rounds of `KTRS_MEMSTATS`):
+
+| | pilot before / after | Exposed before / after | komga before / after |
+|---|---|---|---|
+| wall | 0.41 / 0.40 s | 0.60 / 0.60 s | 0.41 / 0.41 s |
+| CPU | 4.00 / 4.00 s | 6.31 / 6.30 s | 4.12 / 4.06 s |
+| max RSS | 1,504 / 1,509 MB | 2,274 / 2,238 MB | 1,920 / 1,892 MB |
+| allocated | 2,306 / **2,179 MB (-5.5%)** | 3,539 / **3,337 MB (-5.7%)** | 2,974 / **2,818 MB (-5.2%)** |
+| objects | 20.62M / 20.59M | 35.15M / 35.12M | 22.42M / 22.42M |
+
+Wall, CPU and RSS are within noise (RSS varies by hundreds of MB between runs).
+
+**Counters (`KTRS_PERF_COUNTERS=1`, `internal/perfcount`)**, one cold run each (12 threads):
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| types: type variable / stub | 14.7% | 21.9% | 12.4% |
+| types containing one (not through a captured type) | 20.2% | 23.4% | 18.6% |
+| inference-only types in all (of 377k / 649k / 722k) | 34.9% | **45.3%** | 31.1% |
+| captured types | 8.2% | 11.0% | 3.4% |
+| resolved bodies / transformers per run | 19,936 / 2,178 | 20,566 / 1,786 | 13,278 / 1,345 |
+| bodies in a 15-bit region id space | 60.8% | 62.8% | 40.5% |
+| binary Java classes, members never built | 71.5% of 8,088 | 61.8% of 5,461 | 53.6% of 3,238 |
+| of those first built by the import checks | 72.9% of 2,590 | 20.0% of 599 | 36.2% of 799 |
+| facade class builds lost to a race | 9.0% | 1.5% | 27.4% |
+| binary models lost to a race | 45.7% | 6.3% | 30.5% |
+| `library.memoMap` builds lost, inclusive time | 5.2%, 13.0% of CPU | 0.6%, 1.9% | 6.7%, 18.1% |
+| member scope maps lost, inclusive time | 1.7% + 8.5% of CPU | 0.4% | 2.7% |
+| body publications lost | 0 | 0 | 1 |
+| regular function calls | 40,858 | 79,453 | 36,264 |
+| eligible for the direct call path | 6.9% | 3.4% | 8.5% |
+| their resolution and completion, of the CPU | **1.2%** | **0.6%** | **0.9%** |
+
+(Lost times include the nested builds of the lost computation, which other caches may keep:
+they bound the waste from above and overlap between rows.)
+
+Decisions from the counters:
+- **P6b (direct call path): no.** Its gate is 4% of the CPU; even a free resolution of every
+  eligible call saves at most 0.6-1.2%. The calls fail on the resolution mode (an argument
+  position, 25-35%), on having no explicit receiver (22-27%) or on the receiver type
+  (13-20%). P6 is the flat inference storage alone.
+- **P5c (region-local inference types): the type count passes its gate** (Exposed 45% of the
+  types are inference-only; the gate is 35%), and the layout must change: one 15-bit region
+  id per resolved body uses 61-63% of the ids on pilot and Exposed, so a project 1.6 times
+  Exposed (or the private reference project, 15k files) would run out. Region ids must be
+  reused, with a generation check of stale ids. `sema/typeid.go` fixes the tag layout of the
+  directly encoded types (P5a) and leaves the local layout open.
+- **P1 (Java)** targets both the racing builds (komga loses 27-31% of facade classes and
+  binary models to races, pilot 46% of binary models) and the member builds that never
+  happen for most classes; `library.memoMap` races are as large on pilot and komga and join
+  P1's single-flight work.
+
+**Oracle.** `scripts/perf/oracle.sh <out> <base> <candidate> <workload>...` compares a
+candidate with a baseline cold (text and checkstyle), runs `verify.sh` on workloads with its
+edit target and `determinism.sh` (byte-identical output under GOMAXPROCS 1, 2, 4 and 12,
+repeated). P0's own changes (counters off) left pilot byte-identical through `verify.sh`, and
+the diagnostics of Exposed and komga equal to the baseline's and between 1 and 12 threads.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

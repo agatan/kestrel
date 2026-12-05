@@ -135,10 +135,14 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
 - Raw HIR is immutable and shared. Each non-local executable body is a separate arena;
   resolution produces resolved copies/side tables per body. This allows any thread to
   resolve any body (e.g. to compute an implicit return type) without locking the file.
-  When a file's BODY_RESOLVE task ends, the raw arenas of its published bodies are released
-  (`RawBodies`), except those raw HIR is still read from on demand (annotation arguments,
-  `const val` initializers, parameter defaults, functions with contracts); the copies would
-  otherwise be the largest duplicate in memory (~8% of a cold check's peak RSS).
+  Each resolution clones the raw arena (`WithPrivateBody`) and the published copy is kept in
+  the body phase (`FileBodies`) as long as the phase lives, which is until the typed lint of
+  `ktrs check` is done. The raw arenas are never released: the Rust implementation released
+  those of published bodies when a file's BODY_RESOLVE task ended (keeping the ones read on
+  demand: annotation arguments, `const val` initializers, parameter defaults, functions with
+  contracts), and the Go port does not. Raw and resolved bodies are the largest part of the
+  live heap (Exposed: about 117 MiB raw and 126 MiB resolved of 692 MiB); releasing them is
+  phase P4 of the plan in [GO_REWRITE.md](GO_REWRITE.md) ("Zero-base plan").
 
 ## Pipeline (mirrors FirResolvePhase)
 
