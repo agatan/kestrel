@@ -749,10 +749,11 @@ func (t TypeId) ClassId() ClassId {
 
 // TypeArguments are the arguments of the lower bound's class type (empty for others).
 func (t TypeId) TypeArguments() []Projection {
-	if !t.IsGlobal() {
+	l := t.LowerBoundIfFlexible()
+	if !l.IsGlobal() {
 		return nil
 	}
-	if d := t.LowerBoundIfFlexible().Data(); d.Kind == KClass {
+	if d := l.Data(); d.Kind == KClass {
 		return d.Args()
 	}
 	return nil

@@ -174,7 +174,8 @@ func (r *TypeRenderer) RenderTypeRef(t sema.TypeId) string {
 }
 
 func (r *TypeRenderer) renderInto(t sema.TypeId, out *strings.Builder) {
-	d := t.Data()
+	dv := t.Value()
+	d := &dv
 	switch d.Kind {
 	case sema.KClass:
 		if isFunctionClass(d.Class) {
@@ -574,7 +575,8 @@ func replacePrefixes(lower, lowerPrefix, upper, upperPrefix, foldedPrefix string
 }
 
 func collectRendered(t sema.TypeId, classes *[]sema.ClassId, params *[]sema.TypeParamId) {
-	d := t.Data()
+	dv := t.Value()
+	d := &dv
 	switch d.Kind {
 	case sema.KClass:
 		*classes = append(*classes, d.Class)

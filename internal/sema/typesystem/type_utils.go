@@ -284,7 +284,8 @@ func computeNullabilityAttrs(a *Attrs, nullable, preserveAttributes bool) Attrs 
 
 func withNullabilitySimpleAttrs(t TypeId, nullable bool, a *Attrs, preserveAttributes bool) TypeId {
 	attrs := computeNullabilityAttrs(a, nullable, preserveAttributes)
-	d := t.Data()
+	dv := t.Value()
+	d := &dv
 	if IsMarkedNullable(t) == nullable && d.Attrs().Equal(&attrs) {
 		return t
 	}
@@ -541,7 +542,8 @@ func (c Context) WithNullabilityFull(t TypeId, nullable bool, attrsOverride *Att
 	if !HasFlexibleMarkedNullability(t) && IsMarkedNullable(t) == nullable && own.Equal(&attrs) && t.LowerBoundIfFlexible().Kind() != KIntersection {
 		return t
 	}
-	d := t.Data()
+	dv := t.Value()
+	d := &dv
 	switch d.Kind {
 	case KDynamic:
 		return t

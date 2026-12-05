@@ -123,17 +123,27 @@ func (t TypeId) Nullability() bool { return t.IsMarkedNullable() }
 
 var directDataCopies = perfcount.NewCounter("type: Data() copies of directly encoded types")
 
+// Value is the stored form of t by value: no allocation for an encoded type, where the
+// caller keeps it local (Data copies it to the heap).
+func (t TypeId) Value() TypeData {
+	switch t.Tag() {
+	case TypeIdTagTypeVariable:
+		return TypeData{Kind: KTypeVariable, Var: TypeVarId(uint32(t) & typeVarVarMask), Nullable: uint32(t)>>typeVarNullableShift&1 != 0}
+	case TypeIdTagStub:
+		return TypeData{Kind: KStub, Var: TypeVarId(uint32(t) & stubVarMask), Nullable: uint32(t)>>stubNullableShift&1 != 0,
+			ForSubtyping: uint32(t)>>stubKindShift&1 != 0}
+	}
+	return *t.Data()
+}
+
 // directData is the stored form of an encoded type: a fresh copy (never in the table).
 func (t TypeId) directData() *TypeData {
 	if perfcount.On {
 		directDataCopies.Add(1)
 	}
-	switch t.Tag() {
-	case TypeIdTagTypeVariable:
-		return &TypeData{Kind: KTypeVariable, Var: TypeVarId(uint32(t) & typeVarVarMask), Nullable: uint32(t)>>typeVarNullableShift&1 != 0}
-	case TypeIdTagStub:
-		return &TypeData{Kind: KStub, Var: TypeVarId(uint32(t) & stubVarMask), Nullable: uint32(t)>>stubNullableShift&1 != 0,
-			ForSubtyping: uint32(t)>>stubKindShift&1 != 0}
+	if t.Tag() != TypeIdTagTypeVariable && t.Tag() != TypeIdTagStub {
+		panic(fmt.Sprintf("sema: type id %#x has no stored form", uint32(t)))
 	}
-	panic(fmt.Sprintf("sema: type id %#x has no stored form", uint32(t)))
+	d := t.Value()
+	return &d
 }
