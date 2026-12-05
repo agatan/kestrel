@@ -134,8 +134,9 @@ var VerifyOverridePrune = os.Getenv("KTRS_VERIFY_OVERRIDE_PRUNE") != ""
 
 // overrideCandidateNames are the names notImplementedOverrideChecker can report something for
 // (false: all of them). implementationStatus reports nothing for a member the class declares in
-// source, so a reported member is inherited: abstract (or delegated) in the scope of a direct
-// supertype, or an intersection of the members of several direct supertypes. A class with
+// source, so a reported member is inherited: one a subclass can report in the scope of a
+// direct supertype (mayBeReportedInSubclass), or an intersection of the members of several
+// direct supertypes. A class with
 // delegation, or a supertype that is not a class, keeps every name.
 func overrideCandidateNames(ctx *Context, ss *memberscope.ScopeSession, class sema.ClassSymbol, k *hir.ClassDecl) (memberscope.NameSet, bool) {
 	if len(k.DelegateFields) > 0 {
@@ -169,7 +170,21 @@ func overrideCandidateNames(ctx *Context, ss *memberscope.ScopeSession, class se
 	return out, true
 }
 
-// inheritedAbstractNames are the names of class's members that are abstract or delegated
+// mayBeReportedInSubclass: a member of a supertype's scope a subclass can report as not
+// implemented or ambiguous through: abstract, delegated, or an intersection override (whose
+// overridden members can be abstract although it is not, as for an abstract class member and an
+// interface default), also once unwrapped from fake overrides.
+func mayBeReportedInSubclass(s sema.CallableSymbol) bool {
+	for _, x := range [...]sema.CallableSymbol{s, memberscope.UnwrapFakeOverrides(s)} {
+		if ovStatus(x).Modality == sema.Abstract || memberscope.IsDelegated(x) || memberscope.IsIntersectionOverride(x) {
+			return true
+		}
+	}
+	return false
+}
+
+// inheritedAbstractNames are the names of class's members a subclass can report
+// (mayBeReportedInSubclass)
 // (memoized in the scope session: the same for every subclass).
 func inheritedAbstractNames(ss *memberscope.ScopeSession, class sema.ClassSymbol) memberscope.NameSet {
 	key := class
@@ -180,7 +195,7 @@ func inheritedAbstractNames(ss *memberscope.ScopeSession, class sema.ClassSymbol
 	names := memberscope.NameSet{}
 	for n := range scope.CallableNames() {
 		memberscope.ProcessCallablesByNameOnce(scope, n, func(s sema.CallableSymbol) {
-			if ovStatus(s).Modality == sema.Abstract || memberscope.IsDelegated(s) {
+			if mayBeReportedInSubclass(s) {
 				names[n] = struct{}{}
 			}
 		})
