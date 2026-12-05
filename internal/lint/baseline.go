@@ -1,4 +1,4 @@
-package check
+package lint
 
 // detekt baselines (baseline.xml): findings whose baseline id is listed are not reported. Port
 // of crates/ktrs/src/baseline.rs, itself of detekt-core/src/main/kotlin/dev/detekt/core/baseline
@@ -11,12 +11,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 )
 
-// loadBaseline reads the ids of <ManuallySuppressedIssues> and <CurrentIssues>
+// LoadBaseline reads the ids of <ManuallySuppressedIssues> and <CurrentIssues>
 // (DefaultBaseline.contains).
-func loadBaseline(path string) (map[string]bool, error) {
+func LoadBaseline(path string) (map[string]bool, error) {
 	text, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -71,4 +72,10 @@ func parseBaseline(text string) (map[string]bool, error) {
 		ids[id] = true
 	}
 	return ids, nil
+}
+
+// WithoutBaselined are issues without those whose baseline id (Issue.BaselineID: the engine
+// needs Signatures) is in ids (detekt BaselineResultMapping.filterByBaseline).
+func WithoutBaselined(issues []Issue, ids map[string]bool) []Issue {
+	return slices.DeleteFunc(issues, func(i Issue) bool { return ids[i.BaselineID()] })
 }

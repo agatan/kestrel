@@ -33,8 +33,10 @@ const usageText = `usage:
       --checkstyle     lint report in checkstyle XML (same as --format checkstyle)
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
-            [--base dir] [--format text|checkstyle] [--auto-correct] [--detekt-version 1.23.8] <paths...>
+            [--base dir] [--baseline baseline.xml] [--format text|checkstyle] [--auto-correct]
+            [--detekt-version 1.23.8] <paths...>
       Lint files without a Gradle project (detekt's default config unless --config).
+      --baseline reads a detekt baseline: its findings are not reported.
       --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does;
       2.0.0-alpha.7 (and later 2.x) uses that release's defaults and rule sets (default:
       2.0.0-alpha.6).

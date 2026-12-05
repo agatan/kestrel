@@ -2,7 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"html"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/agatan/ktrs/internal/lint"
 )
 
 func TestCheckJSONOnBadArguments(t *testing.T) {
@@ -10,5 +16,63 @@ func TestCheckJSONOnBadArguments(t *testing.T) {
 	code := Run(Env{Args: []string{"check", "--bogus", "--format", "json"}, Stdout: &out, Stderr: &errOut})
 	if code != 2 || !bytes.Contains(out.Bytes(), []byte(`"exitCode": 2`)) {
 		t.Fatalf("code %d, stdout %q", code, out.String())
+	}
+}
+
+// ktrs lint --baseline: the baselined finding is not reported, the others are; a missing file
+// suppresses nothing (with a warning), a malformed one is an error.
+func TestLintBaseline(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "A.kt")
+	code := "package a\n\nfun f() = 42\n\nfun g() = 43\n"
+	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The baseline id of the finding in f (what detekt writes into baseline.xml).
+	e, err := lint.NewEngine(lint.Providers(), lint.DefaultConfig(lint.Providers()), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Signatures = true
+	issues, err := e.LintFiles([]lint.Source{{Path: src, Text: []byte(code)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ""
+	for _, i := range issues {
+		if i.Rule == "FunctionOnlyReturningConstant" && i.Line == 3 {
+			id = i.BaselineID()
+		}
+	}
+	if id == "" {
+		t.Fatalf("no FunctionOnlyReturningConstant finding on line 3: %+v", issues)
+	}
+	baseline := filepath.Join(dir, "baseline.xml")
+	if err := os.WriteFile(baseline, []byte("<SmellBaseline>\n  <CurrentIssues>\n    <ID>"+html.EscapeString(id)+"</ID>\n  </CurrentIssues>\n</SmellBaseline>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(extra ...string) (int, string, string) {
+		var out, errOut bytes.Buffer
+		args := append([]string{"lint", "--base", dir}, extra...)
+		code := Run(Env{Args: append(args, src), Stdout: &out, Stderr: &errOut})
+		return code, out.String(), errOut.String()
+	}
+	code0, without, _ := run()
+	if code0 != 1 || !strings.Contains(without, "A.kt:3:") || !strings.Contains(without, "A.kt:5:") {
+		t.Fatalf("without baseline: exit %d\n%s", code0, without)
+	}
+	exit, with, _ := run("--baseline", baseline)
+	if exit != 1 || strings.Contains(with, "A.kt:3:") || !strings.Contains(with, "A.kt:5:") {
+		t.Errorf("with baseline: exit %d\n%s", exit, with)
+	}
+	exit, missing, stderr := run("--baseline", filepath.Join(dir, "missing.xml"))
+	if exit != 1 || missing != without || !strings.Contains(stderr, "does not exist") {
+		t.Errorf("missing baseline: exit %d\n%s\n%s", exit, missing, stderr)
+	}
+	if err := os.WriteFile(baseline, []byte("<checkstyle/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if exit, _, stderr := run("--baseline", baseline); exit != 2 || !strings.Contains(stderr, "baseline") {
+		t.Errorf("malformed baseline: exit %d\n%s", exit, stderr)
 	}
 }

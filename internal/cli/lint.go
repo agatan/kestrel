@@ -16,7 +16,7 @@ import (
 // yet (see internal/lint's Engine.Unsupported) still lint everything else, then exit 2 with
 // the list (C5): the result is never a silent pass.
 func lintCommand(env Env, args []string) int {
-	var configPath, base, detektVersion *string
+	var configPath, base, detektVersion, baselinePath *string
 	format := "text"
 	buildUpon := true
 	autoCorrect := false
@@ -44,6 +44,10 @@ func lintCommand(env Env, args []string) int {
 			buildUpon = false
 		case "--base":
 			base = next(&i)
+		case "--baseline":
+			if baselinePath = next(&i); baselinePath == nil {
+				return usage(env)
+			}
 		case "--detekt-version":
 			if detektVersion = next(&i); detektVersion == nil {
 				return usage(env)
@@ -136,6 +140,20 @@ func lintCommand(env Env, args []string) int {
 	for _, w := range engine.Warnings {
 		fmt.Fprintf(env.Stderr, "warning: %s\n", w)
 	}
+	// detekt baseline: findings whose baseline id is listed are not reported. A missing file is
+	// ignored, as detekt's Gradle plugin does, with a warning.
+	var baseline map[string]bool
+	if baselinePath != nil {
+		if fileExists(*baselinePath) {
+			if baseline, err = lint.LoadBaseline(*baselinePath); err != nil {
+				fmt.Fprintf(env.Stderr, "error: baseline: %v\n", err)
+				return 2
+			}
+			engine.Signatures = true
+		} else {
+			fmt.Fprintf(env.Stderr, "warning: baseline %s does not exist: no finding is suppressed\n", *baselinePath)
+		}
+	}
 	files := lint.CollectFiles(paths, func(w string) { fmt.Fprintf(env.Stderr, "warning: %s\n", w) })
 	sources, err := readAll(files)
 	if err != nil {
@@ -157,6 +175,11 @@ func lintCommand(env Env, args []string) int {
 			fmt.Fprintf(env.Stderr, "error: %v\n", err)
 			return 2
 		}
+	}
+	// After the rules ran: baselined findings are still auto-corrected (detekt
+	// BaselineResultMapping).
+	if baseline != nil {
+		issues = lint.WithoutBaselined(issues, baseline)
 	}
 	out := lint.Text(issues)
 	if format == "checkstyle" {

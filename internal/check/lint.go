@@ -191,7 +191,7 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		ids, ok := loaded[*t.Baseline]
 		if !ok {
 			var err error
-			if ids, err = loadBaseline(*t.Baseline); err != nil {
+			if ids, err = lint.LoadBaseline(*t.Baseline); err != nil {
 				return fail("%s:%s: baseline: %v", t.Project, t.Task, err)
 			}
 			loaded[*t.Baseline] = ids
