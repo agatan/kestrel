@@ -440,7 +440,14 @@ func (s *DiagnosticSink) TakeSorted() []Diagnostic {
 	v := s.diagnostics
 	s.diagnostics = nil
 	s.mu.Unlock()
-	ExpandDeferredArgs(s.r, v)
+	return SortDiagnostics(s.r, v)
+}
+
+// SortDiagnostics is the order and deduplication of TakeSorted (deferred arguments expanded)
+// over v, in place: sorting a part of a sorted list together with diagnostics of its own
+// files gives that part of the sorted list of all of them.
+func SortDiagnostics(r *Resolver, v []Diagnostic) []Diagnostic {
+	ExpandDeferredArgs(r, v)
 	slices.SortStableFunc(v, func(a, b Diagnostic) int {
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Source.Src, b.Source.Src), cmp.Compare(a.Factory, b.Factory), compareArgs(a.Args, b.Args),
 			cmp.Compare(a.Positioning.Kind, b.Positioning.Kind), cmp.Compare(a.Positioning.N, b.Positioning.N),

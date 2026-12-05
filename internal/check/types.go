@@ -127,7 +127,14 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		analyzed[i] = analyze[o]
 	}
 	t1 := time.Now()
-	h := resolver.RunHeaderPhases(r)
+	// The import checks of the analyzed files run in the pipeline (W5a: no barrier before the
+	// STATUS phase): each file's run owns its diagnostics, merged into the file's header-phase
+	// diagnostics in the sink's order; they never reach the sink.
+	var deferImports func(sema.SessionId) bool
+	if pipelinedImportChecks {
+		deferImports = func(s sema.SessionId) bool { return analyzed[s] }
+	}
+	h := resolver.RunHeaderPhasesDeferringImportChecks(r, deferImports)
 	phase := body.CreatePhase(r)
 	sessionOf := func(f sema.FileId) int { return a.Files[f.Idx()].Session }
 	var files []sema.FileId
@@ -148,6 +155,8 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	// view is the typed analysis the pipelined lint reads (the final one adds the failed files,
 	// which the pipelined lint leaves to runLint).
 	var view *typedAnalysis
+	// importDiags are the import check diagnostics of each analyzed file, by file index.
+	importDiags := make([][]resolver.Diagnostic, len(a.Files))
 	b := body.RunPipelined(phase, func(s sema.SessionId) bool { return analyzed[s] }, func() {
 		header = r.Sink.TakeSorted()
 		var ds []resolver.Diagnostic
@@ -162,8 +171,16 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 			view = newTypedAnalysis(a, phase, header, nil)
 		}
 	}, func(f sema.FileId) {
-		pipeline.Check(f)
+		fileHeader := pipeline.HeaderOf(f)
+		if pipelinedImportChecks {
+			session, idx := r.FileLoc(f)
+			imports := resolver.CheckImports(r, session, idx)
+			importDiags[f.Idx()] = imports
+			fileHeader = resolver.SortDiagnostics(r, append(slices.Clone(fileHeader), imports...))
+		}
+		pipeline.CheckWithHeader(f, fileHeader)
 		if pl != nil && !phase.FileFailed(f) {
+			view.setHeader(f, fileHeader)
 			pl.lintFile(view, f)
 		}
 		// Every consumer of the file's bodies in this run is done: release them.
@@ -173,6 +190,10 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	})
 	t2 := time.Now()
 	pl.done()
+	for _, ds := range importDiags {
+		header = append(header, ds...)
+	}
+	header = resolver.SortDiagnostics(r, header)
 	// Body resolution reports its diagnostics with the bodies: a diagnostic on the shared sink
 	// would have missed the pipeline.
 	if late := r.Sink.TakeSorted(); len(late) != 0 {
@@ -202,6 +223,10 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	}
 	return fresh, newTypedAnalysis(a, phase, header, b.Failures), nil
 }
+
+// pipelinedImportChecks: the import checks of the analyzed files run in the pipeline, not as a
+// barrier of the header phases (tests compare both).
+var pipelinedImportChecks = true
 
 // evictedFiles counts the files whose bodies a type check released (tests).
 var evictedFiles atomic.Int64

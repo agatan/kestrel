@@ -86,7 +86,12 @@ func parallel[T any](items []T, f func(T)) {
 }
 
 // RunHeaderPhases runs the header phases for every file of every session.
-func RunHeaderPhases(r *Resolver) HeaderTimings {
+func RunHeaderPhases(r *Resolver) HeaderTimings { return RunHeaderPhasesDeferringImportChecks(r, nil) }
+
+// RunHeaderPhasesDeferringImportChecks is RunHeaderPhases without the import checks of the files
+// of the sessions deferred selects (nil: none): their caller runs CheckImports for each such
+// file itself, later, and owns its diagnostics (they never reach the sink).
+func RunHeaderPhasesDeferringImportChecks(r *Resolver, deferred func(sema.SessionId) bool) HeaderTimings {
 	// Largest files first (see largestFilesFirst). The phases' diagnostics render the symbols of
 	// other files when they are taken (DeferredSymRendering), so the order changes no text.
 	files := largestFilesFirst(r, allFiles(r))
@@ -106,7 +111,11 @@ func RunHeaderPhases(r *Resolver) HeaderTimings {
 	parallel(files, func(f fileRef) { ResolveAnnotationsOfFile(r, f.session, f.idx) })
 	t4 := time.Now()
 	perfcount.SetPhase("import checks")
-	parallel(files, func(f fileRef) { r.Sink.ReportAll(CheckImports(r, f.session, f.idx)) })
+	parallel(files, func(f fileRef) {
+		if deferred == nil || !deferred(f.session) {
+			r.Sink.ReportAll(CheckImports(r, f.session, f.idx))
+		}
+	})
 	t5 := time.Now()
 	perfcount.SetPhase("status+body")
 	t.Imports, t.Supertypes, t.Sealed, t.Types, t.ImportChecks = t1.Sub(t0), t2.Sub(t1), t3.Sub(t2), t4.Sub(t3), t5.Sub(t4)

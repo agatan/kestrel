@@ -143,6 +143,28 @@ func (fp *FilePipeline) Check(f sema.FileId) {
 	fp.c.check(i, true)
 }
 
+// CheckWithHeader is Check with header as the file's diagnostics of the header phases, in
+// place of those NewFilePipeline was given (the caller adds diagnostics it ran for the file
+// itself, sorted with resolver.SortDiagnostics).
+func (fp *FilePipeline) CheckWithHeader(f sema.FileId, header []resolver.Diagnostic) {
+	i, ok := fp.c.index[f]
+	if !ok {
+		panic(fmt.Sprintf("checkers: file %v is not part of the pipeline", f))
+	}
+	fp.c.perFile[i] = header
+	fp.c.check(i, true)
+}
+
+// HeaderOf is the file's diagnostics of the header phases NewFilePipeline was given (before
+// its Check).
+func (fp *FilePipeline) HeaderOf(f sema.FileId) []resolver.Diagnostic {
+	i, ok := fp.c.index[f]
+	if !ok {
+		panic(fmt.Sprintf("checkers: file %v is not part of the pipeline", f))
+	}
+	return fp.c.perFile[i]
+}
+
 // Result is what CheckFiles returns, once every file was checked; a checker crash is re-raised.
 func (fp *FilePipeline) Result() []resolver.Diagnostic { return fp.c.result() }
 

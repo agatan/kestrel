@@ -26,9 +26,10 @@ type typedAnalysis struct {
 	byPath map[string]sema.FileId
 	// analyzed are the paths of every file of the analysis (also those that failed).
 	analyzed map[string]bool
-	// header are the header-phase diagnostics by file (part of the files' compiler
-	// diagnostics).
-	header map[sema.FileId][]resolver.Diagnostic
+	// header are the header-phase diagnostics by file index (part of the files' compiler
+	// diagnostics). The pipelined type check sets a file's slot (setHeader) from the worker
+	// that lints it, before linting it.
+	header [][]resolver.Diagnostic
 	// incomplete by session: the compilation's classpath lacks outputs of compilations that
 	// were not exported, so its resolution is not trustworthy.
 	incomplete []bool
@@ -44,9 +45,9 @@ const (
 )
 
 func newTypedAnalysis(a *Analysis, phase *body.Phase, header []resolver.Diagnostic, failures []body.FileFailure) *typedAnalysis {
-	t := &typedAnalysis{a: a, phase: phase, byPath: make(map[string]sema.FileId, len(a.Files)), header: map[sema.FileId][]resolver.Diagnostic{}}
+	t := &typedAnalysis{a: a, phase: phase, byPath: make(map[string]sema.FileId, len(a.Files)), header: make([][]resolver.Diagnostic, len(a.Files))}
 	for _, d := range header {
-		t.header[d.File] = append(t.header[d.File], d)
+		t.header[d.File.Idx()] = append(t.header[d.File.Idx()], d)
 	}
 	t.analyzed = make(map[string]bool, len(a.Files))
 	for _, f := range a.Files {
@@ -119,10 +120,13 @@ func (t *typedAnalysis) file(path string) (sema.FileId, unavailable) {
 	return f, ""
 }
 
+// setHeader replaces the header-phase diagnostics of f (one goroutine per file).
+func (t *typedAnalysis) setHeader(f sema.FileId, ds []resolver.Diagnostic) { t.header[f.Idx()] = ds }
+
 func (t *typedAnalysis) tree(f sema.FileId) *syntax.Tree { return t.a.Files[f.Idx()].Tree }
 
 func (t *typedAnalysis) semantic(f sema.FileId) *rsem.FileSemantic {
-	return rsem.New(t.phase, f, t.tree(f), t.header[f]).WithSourceTrees(func(id sema.FileId) *syntax.Tree {
+	return rsem.New(t.phase, f, t.tree(f), t.header[f.Idx()]).WithSourceTrees(func(id sema.FileId) *syntax.Tree {
 		if i := id.Idx(); i >= 0 && i < len(t.a.Files) {
 			return t.a.Files[i].Tree
 		}
