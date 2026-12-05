@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"runtime/pprof"
 	"runtime/trace"
 	"strconv"
@@ -19,7 +20,15 @@ func main() {
 }
 
 func run() int {
-	applyBatchGCPolicy()
+	// KTRS_MEMSTATS=1 also follows the runtime's heap in use (peakHeapInuse).
+	memstats := os.Getenv("KTRS_MEMSTATS") != ""
+	if memstats {
+		watchGC(observeHeapInuse)
+	}
+	if err := applyBatchGCPolicy(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
 	// KTRS_CPUPROFILE=<file> writes a CPU profile of the run (go tool pprof).
 	if path := os.Getenv("KTRS_CPUPROFILE"); path != "" {
 		f, err := os.Create(path)
@@ -64,12 +73,18 @@ func run() int {
 	}
 	// KTRS_MEMSTATS=1 prints the run's allocation totals and GC cycles to stderr at exit (exact,
 	// unlike the sampled heap profile).
-	if os.Getenv("KTRS_MEMSTATS") != "" {
+	if memstats {
 		defer func() {
 			var m runtime.MemStats
 			runtime.ReadMemStats(&m)
 			fmt.Fprintf(os.Stderr, "memstats: allocated %.1f MB in %d objects, %d GC cycles, GC CPU %.1f%%\n",
 				float64(m.TotalAlloc)/1e6, m.Mallocs, m.NumGC, 100*m.GCCPUFraction)
+			// The runtime's memory: peak HeapInuse at the end of a collection, and at exit
+			// HeapSys (heap address space obtained from the OS, never returned) and
+			// HeapReleased (returned to the OS).
+			fmt.Fprintf(os.Stderr, "memstats: heap inuse peak %.1f MB, sys %.1f MB, released %.1f MB, limit %.1f MB\n",
+				float64(max(peakHeapInuse.Load(), m.HeapInuse))/1e6, float64(m.HeapSys)/1e6, float64(m.HeapReleased)/1e6,
+				float64(debug.SetMemoryLimit(-1))/1e6)
 		}()
 	}
 	// KTRS_MUTEXPROFILE=<file> writes the mutex contention profile of the run.
