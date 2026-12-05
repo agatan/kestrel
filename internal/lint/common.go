@@ -108,7 +108,8 @@ func TakeRegexMatchFailures() []string {
 func (r *JavaRegex) btMatch(re *regexp2.Regexp, s string) *regexp2.Match {
 	m, err := re.FindStringMatch(s)
 	if err != nil {
-		regexMatchFailures.LoadOrStore(r.pattern, err.Error())
+		// A fixed reason: the engine's error text can quote the input.
+		regexMatchFailures.LoadOrStore(r.pattern, "regex match timed out or exceeded the backtracking limit")
 		return nil
 	}
 	return m
