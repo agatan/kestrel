@@ -824,7 +824,7 @@ func analyzeLambdaWith(h Host, c *Candidate, atom *PostponedAtom, mode lambdaAna
 	approximate := func(t sema.TypeId, parameter int) sema.TypeId {
 		// useErrorTypeInsteadOfTypeVariableForParameterType
 		if t.Kind() == sema.KTypeVariable {
-			v := t.Data().Var
+			v := t.TypeVar()
 			if parameter < 0 || !inPCLA || v.Data().OriginalTypeParameter == 0 {
 				fresh := v.Data().Kind == sema.TypeVarLambdaParameterType
 				switch {

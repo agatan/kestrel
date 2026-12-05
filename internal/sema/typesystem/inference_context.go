@@ -28,11 +28,11 @@ func (c Context) CreateStubTypeForTypeVariablesInSubtyping(v TypeVarId) TypeId {
 
 // GetOriginalTypeVariable is StubTypeMarker.getOriginalTypeVariable().
 func (c Context) GetOriginalTypeVariable(stub TypeId) TypeVarId {
-	d := stub.Data()
-	if d.Kind != KStub {
+	v, _, ok := stub.Stub()
+	if !ok {
 		panic("not a stub type: " + RenderType(stub))
 	}
-	return d.Var
+	return v
 }
 
 // IsStubTypeForVariableInSubtypingOrCaptured is RigidTypeMarker.isStubTypeForVariableInSubtypingOrCaptured().

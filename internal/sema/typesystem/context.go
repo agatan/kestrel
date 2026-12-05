@@ -112,6 +112,9 @@ func (c Context) IsFlexible(t TypeId) bool  { _, _, f := FlexibleBounds(t); retu
 
 // IsError is KotlinTypeMarker.isError().
 func (c Context) IsError(t TypeId) bool {
+	if !t.IsGlobal() {
+		return false
+	}
 	d := t.Data()
 	switch d.Kind {
 	case KError:
@@ -123,6 +126,9 @@ func (c Context) IsError(t TypeId) bool {
 }
 
 func (c Context) IsUninferredParameter(t TypeId) bool {
+	if !t.IsGlobal() {
+		return false
+	}
 	d := t.Data()
 	return d.Kind == KError && d.Error().Tag == ErrUninferred
 }
@@ -178,6 +184,9 @@ func (c Context) UpperBoundIfFlexible(t TypeId) TypeId {
 
 // AsCapturedType is SimpleTypeMarker.asCapturedType() (no DNN unwrapping).
 func (c Context) AsCapturedType(t TypeId) (CapturedConstructorId, bool) {
+	if !t.IsGlobal() {
+		return 0, false
+	}
 	if d := t.Data(); d.Kind == KCaptured {
 		return d.Constructor, true
 	}
@@ -204,6 +213,9 @@ func (c Context) IsCapturedType(t TypeId) bool {
 
 // AsDefinitelyNotNullType returns the original type.
 func (c Context) AsDefinitelyNotNullType(t TypeId) (TypeId, bool) {
+	if !t.IsGlobal() {
+		return 0, false
+	}
 	if d := t.Data(); d.Kind == KDefinitelyNotNull {
 		return d.Lower, true
 	}
@@ -239,6 +251,13 @@ func (c Context) IsFlexibleWithDifferentTypeConstructors(t TypeId) bool {
 
 // TypeConstructorRigid is RigidTypeMarker.typeConstructor() (no expansion).
 func (c Context) TypeConstructorRigid(t TypeId) TypeConstructor {
+	switch t.Tag() {
+	case TypeIdTagTypeVariable:
+		return TypeConstructor{Kind: TCTypeVariable, Var: t.TypeVar()}
+	case TypeIdTagStub:
+		v, forSubtyping, _ := t.Stub()
+		return TypeConstructor{Kind: TCStub, Var: v, ForSubtyping: forSubtyping}
+	}
 	d := t.Data()
 	switch d.Kind {
 	case KClass:
@@ -829,6 +848,9 @@ func (c Context) SupportsImprovedVarianceInCst() bool { return c.Supports(Improv
 
 // TypeDepth is typeDepth().
 func (c Context) TypeDepth(t TypeId) int {
+	if !t.IsGlobal() {
+		return 1 // no arguments
+	}
 	d := t.Data()
 	switch d.Kind {
 	case KFlexible, KDynamic:
@@ -877,6 +899,9 @@ func (c Context) Contains(t TypeId, predicate func(TypeId) bool) bool {
 		if !IsTrivialFlexible(t) && c.Contains(u, predicate) {
 			return true
 		}
+	}
+	if !t.IsGlobal() {
+		return false
 	}
 	d := t.Data()
 	switch d.Kind {

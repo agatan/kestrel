@@ -88,6 +88,9 @@ func abstractSubstituteOrNull(self Substitutor, ts typeSubstituter, c Context, t
 }
 
 func substituteRecursive(s Substitutor, c Context, t TypeId) (TypeId, bool) {
+	if !t.IsGlobal() {
+		return 0, false
+	}
 	d := t.Data()
 	switch d.Kind {
 	case KClass, KError:
@@ -243,6 +246,10 @@ func CreateSubstitutorByMap(substitution []ParamSubstitution, allowIdenticalSubs
 		// If all arguments match their parameters, no substitutor is needed.
 		identical := true
 		for _, e := range substitution {
+			if !e.Type.IsGlobal() {
+				identical = false
+				break
+			}
 			d := e.Type.Data()
 			if d.Kind != KTypeParameter || d.Nullable || d.Param != e.Param {
 				identical = false
@@ -266,6 +273,9 @@ func (s *ConeSubstitutorByMap) Get(p TypeParamId) (TypeId, bool) {
 }
 
 func (s *ConeSubstitutorByMap) SubstituteType(c Context, t TypeId) (TypeId, bool) {
+	if !t.IsGlobal() {
+		return 0, false
+	}
 	d := t.Data()
 	if d.Kind != KTypeParameter {
 		return 0, false
@@ -419,9 +429,8 @@ func (s *funcSubstitutor) IsEmpty() bool { return false }
 
 // StubTypesToTypeVariablesSubstitutor is createSubstitutionFromSubtypingStubTypesToTypeVariables().
 var StubTypesToTypeVariablesSubstitutor Substitutor = &funcSubstitutor{func(_ Substitutor, c Context, t TypeId) (TypeId, bool) {
-	d := t.Data()
-	if d.Kind == KStub && d.ForSubtyping {
-		return c.WithNullabilityOf(TypeVariableType(d.Var, false), t), true
+	if v, forSubtyping, ok := t.Stub(); ok && forSubtyping {
+		return c.WithNullabilityOf(TypeVariableType(v, false), t), true
 	}
 	return 0, false
 }}
@@ -434,12 +443,11 @@ func RemoveTypeVariableTypesToTypeParameters(c Context, t TypeId) TypeId {
 }
 
 var typeVariableTypeRemovingSubstitutor Substitutor = &funcSubstitutor{func(_ Substitutor, c Context, t TypeId) (TypeId, bool) {
-	d := t.Data()
-	if d.Kind != KTypeVariable {
+	if t.Kind() != KTypeVariable {
 		return 0, false
 	}
-	if p := d.Var.Data().OriginalTypeParameter; p != 0 {
-		return WithAttributes(TypeParameterType(p, d.Nullable), Attributes(t)), true
+	if p := t.TypeVar().Data().OriginalTypeParameter; p != 0 {
+		return WithAttributes(TypeParameterType(p, t.IsMarkedNullable()), Attributes(t)), true
 	}
 	// ConeUnknownLambdaParameterTypeDiagnostic
 	return ErrorType(ErrorKind{Tag: ErrOther, Text: "Unknown lambda parameter type"}), true
@@ -451,6 +459,9 @@ var typeVariableTypeRemovingSubstitutor Substitutor = &funcSubstitutor{func(_ Su
 // type (by the variable's name: returnTypeVariableName); variables in skipped stay.
 func RemoveTypeVariableTypesToErrors(c Context, t TypeId, returnTypeVariableName string, skipped []TypeVarId) TypeId {
 	s := &funcSubstitutor{func(self Substitutor, c Context, t TypeId) (TypeId, bool) {
+		if !t.IsGlobal() && t.Kind() != KTypeVariable {
+			return 0, false
+		}
 		d := t.Data()
 		switch d.Kind {
 		case KTypeVariable:

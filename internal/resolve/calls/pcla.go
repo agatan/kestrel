@@ -84,7 +84,7 @@ func (p *PclaSession) SemiFixed() []inference.VarType {
 
 func (p *PclaSession) containsNotFixedTypeVariables(t sema.TypeId) bool {
 	all := p.CommonSystem().AllTypeVariables()
-	return ts.Contains(t, func(x sema.TypeId) bool { return x.Kind() == sema.KTypeVariable && containsVar(all, x.Data().Var) })
+	return ts.Contains(t, func(x sema.TypeId) bool { return x.Kind() == sema.KTypeVariable && containsVar(all, x.TypeVar()) })
 }
 
 // MightBeAnalyzedAndCompletedIndependently is mightBeAnalyzedAndCompletedIndependently.
@@ -149,7 +149,7 @@ func (p *PclaSession) SemiFixCurrentResultIfTypeVariableAndReturnBinding(t sema.
 	if u.Kind() != sema.KTypeVariable {
 		return inference.VarType{}, false
 	}
-	v := u.Data().Var
+	v := u.TypeVar()
 	if !containsVar(cs.AllTypeVariables(), v) {
 		panic("calls: type variable " + v.Data().DebugName.String() + " not found")
 	}

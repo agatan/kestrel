@@ -12,6 +12,10 @@ type TypeBoolMemo struct {
 // Get is the memoized property of t, computing it with f on first use. Goroutines that race on
 // a type may each run f (it must be a pure function of t); they store the same bits.
 func (m *TypeBoolMemo) Get(t TypeId, f func(TypeId) bool) bool {
+	if t.Tag() != TypeIdTagGlobal {
+		// Not a table index (a directly encoded type): computed, the memo stays in bounds.
+		return f(t)
+	}
 	w := m.words.slot(uint32(t) / 16)
 	shift := (uint32(t) % 16) * 2
 	if bits := w.Load() >> shift; bits&1 != 0 {

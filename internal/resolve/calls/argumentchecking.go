@@ -254,6 +254,9 @@ func isTypeMismatchDueToNullability(h Host, actual, expected sema.TypeId) bool {
 // after it is created, so a subtype check involving one is not a function of the type. Such a
 // type is also left unchanged by a substitution of type variables.
 func hasNoUniqueParts(t sema.TypeId) bool {
+	if !t.IsGlobal() {
+		return false // a type variable or stub type
+	}
 	d := t.Data()
 	switch d.Kind {
 	case sema.KClass:
@@ -817,7 +820,7 @@ func createLambdaWithTypeVariableAsExpectedTypeAtomIfNeeded(h Host, c *ArgumentC
 	if l.Kind() != sema.KTypeVariable {
 		return false
 	}
-	vc, ok := cs.NotFixedTypeVariables().Get(l.Data().Var)
+	vc, ok := cs.NotFixedTypeVariables().Get(l.TypeVar())
 	if !ok {
 		return false
 	}
@@ -1015,7 +1018,7 @@ func checkLambdaAgainstTypeVariableContradiction(h Host, c *Candidate, sink *Che
 		}
 		hasFunctionTypeConstraint := false
 		if l := x.LowerBoundIfFlexible(expected); l.Kind() == sema.KTypeVariable {
-			if vc, ok := c.System().NotFixedTypeVariables().Get(l.Data().Var); ok {
+			if vc, ok := c.System().NotFixedTypeVariables().Get(l.TypeVar()); ok {
 				for _, k := range vc.Constraints().Items {
 					if x.IsSomeFunctionType(k.Type) {
 						hasFunctionTypeConstraint = true

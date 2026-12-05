@@ -16,7 +16,7 @@ func typeCensus(w io.Writer) {
 	n := typeTable.next.Load()
 	inference := make([]bool, n)
 	var direct, transitive, captured, other int64
-	contains := func(t TypeId) bool { return uint32(t) < n && inference[t] }
+	contains := func(t TypeId) bool { return !t.IsGlobal() || uint32(t) < n && inference[t] }
 	for id := uint32(firstIndex); id < n; id++ {
 		d := typeTable.Get(id)
 		var inf bool

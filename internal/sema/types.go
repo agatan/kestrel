@@ -265,8 +265,6 @@ type TypeVarData struct {
 	// ContainedInInvariantOrContravariantPositions is mutable upstream.
 	ContainedInInvariantOrContravariantPositions atomic.Bool
 	Kind                                         TypeVarKind
-	// notNullType caches TypeVariableType(v, false) (0: not interned yet).
-	notNullType atomic.Uint32
 }
 
 var typeVars = NewArena[TypeVarData]()
@@ -567,9 +565,16 @@ func (d *TypeSpec) key(b []byte, attrs uint32) []byte {
 // Intern is the type described by d (d's slices are copied on a miss).
 func Intern(d TypeSpec) TypeId {
 	attrs := internAttrs(d.Attrs)
+	if d.encodable(attrs) {
+		return d.encode()
+	}
 	var buf [128]byte
 	key := d.key(buf[:0], attrs)
 	return TypeId(typeTable.Intern(key, func() TypeData {
+		if d.encodable(attrs) {
+			// Canonical encoding: an encodable type in the table would be a second id of it.
+			panic("sema: interning a directly encoded type")
+		}
 		stored := TypeData{Kind: d.Kind, Nullable: d.Nullable, ForSubtyping: d.ForSubtyping, ErrNullable: d.ErrNullable, Class: d.Class,
 			Param: d.Param, Var: d.Var, Constructor: d.Constructor, Lower: d.Lower, Upper: d.Upper, ErrorID: d.ErrorID, Lit: d.Lit,
 			attrsID: attrs}
@@ -583,9 +588,31 @@ func Intern(d TypeSpec) TypeId {
 	}))
 }
 
-func (t TypeId) Data() *TypeData { return typeTable.Get(uint32(t)) }
-func (t TypeId) Kind() TypeKind  { return t.Data().Kind }
-func (t TypeId) Attrs() *Attrs   { return t.Data().Attrs() }
+// Data is the stored form of t. For a directly encoded type it is a fresh copy: the hot paths
+// use the accessors (Kind, TypeVar, Stub, Nullability, Attrs), which never allocate.
+func (t TypeId) Data() *TypeData {
+	if t.Tag() != TypeIdTagGlobal {
+		return t.directData()
+	}
+	return typeTable.Get(uint32(t))
+}
+
+func (t TypeId) Kind() TypeKind {
+	switch t.Tag() {
+	case TypeIdTagTypeVariable:
+		return KTypeVariable
+	case TypeIdTagStub:
+		return KStub
+	}
+	return typeTable.Get(uint32(t)).Kind
+}
+
+func (t TypeId) Attrs() *Attrs {
+	if t.Tag() != TypeIdTagGlobal {
+		return &noAttrs
+	}
+	return typeTable.Get(uint32(t)).Attrs()
+}
 
 func ClassType(class ClassId, args []Projection, nullable bool) TypeId {
 	return Intern(TypeSpec{Kind: KClass, Class: class, Args: args, Nullable: nullable})
@@ -616,21 +643,16 @@ func IntersectionType(types []TypeId, upperBoundForApproximation TypeId) TypeId 
 }
 
 func TypeVariableType(v TypeVarId, nullable bool) TypeId {
-	if nullable {
-		return Intern(TypeSpec{Kind: KTypeVariable, Var: v, Nullable: true})
+	if v != 0 && v <= typeVarVarMask {
+		return encodeTypeVariable(v, nullable)
 	}
-	// The not-null type of a variable is asked for over and over (substitutors, constraints):
-	// it is interned once and kept on the variable.
-	d := v.Data()
-	if t := d.notNullType.Load(); t != 0 {
-		return TypeId(t)
-	}
-	t := Intern(TypeSpec{Kind: KTypeVariable, Var: v})
-	d.notNullType.Store(uint32(t))
-	return t
+	return Intern(TypeSpec{Kind: KTypeVariable, Var: v, Nullable: nullable})
 }
 
 func StubType(v TypeVarId, nullable, forSubtyping bool) TypeId {
+	if v != 0 && v <= stubVarMask {
+		return encodeStub(v, nullable, forSubtyping)
+	}
 	return Intern(TypeSpec{Kind: KStub, Var: v, Nullable: nullable, ForSubtyping: forSubtyping})
 }
 
@@ -664,7 +686,13 @@ func NewCapturedType(projection Projection, lower TypeId, status CaptureStatus, 
 
 // IsMarkedNullable is isMarkedNullable (it does not look into flexible bounds).
 func (t TypeId) IsMarkedNullable() bool {
-	d := t.Data()
+	switch t.Tag() {
+	case TypeIdTagTypeVariable:
+		return uint32(t)>>typeVarNullableShift&1 != 0
+	case TypeIdTagStub:
+		return uint32(t)>>stubNullableShift&1 != 0
+	}
+	d := typeTable.Get(uint32(t))
 	switch d.Kind {
 	case KClass, KTypeParameter, KCaptured, KTypeVariable, KStub, KIntegerLiteral:
 		return d.Nullable
@@ -676,6 +704,9 @@ func (t TypeId) IsMarkedNullable() bool {
 
 // LowerBoundIfFlexible is the lower bound of a flexible type, t otherwise.
 func (t TypeId) LowerBoundIfFlexible() TypeId {
+	if !t.IsGlobal() {
+		return t
+	}
 	if d := t.Data(); d.Kind == KFlexible || d.Kind == KDynamic {
 		return d.Lower
 	}
@@ -683,6 +714,9 @@ func (t TypeId) LowerBoundIfFlexible() TypeId {
 }
 
 func (t TypeId) UpperBoundIfFlexible() TypeId {
+	if !t.IsGlobal() {
+		return t
+	}
 	if d := t.Data(); d.Kind == KFlexible || d.Kind == KDynamic {
 		return d.Upper
 	}
@@ -699,7 +733,11 @@ func (t TypeId) IsError() bool { return t.Kind() == KError }
 // ClassId is the class of a class-like type (after unwrapping flexibility and DNN); 0 for
 // others.
 func (t TypeId) ClassId() ClassId {
-	d := t.LowerBoundIfFlexible().Data()
+	t = t.LowerBoundIfFlexible()
+	if !t.IsGlobal() {
+		return 0
+	}
+	d := t.Data()
 	switch d.Kind {
 	case KClass:
 		return d.Class
@@ -711,6 +749,9 @@ func (t TypeId) ClassId() ClassId {
 
 // TypeArguments are the arguments of the lower bound's class type (empty for others).
 func (t TypeId) TypeArguments() []Projection {
+	if !t.IsGlobal() {
+		return nil
+	}
 	if d := t.LowerBoundIfFlexible().Data(); d.Kind == KClass {
 		return d.Args()
 	}
@@ -744,6 +785,13 @@ func (t TypeId) WithAttrs(a *Attrs) TypeId {
 func (t TypeId) WithMarkedNullable(nullable bool) TypeId {
 	if t.IsMarkedNullable() == nullable {
 		return t
+	}
+	switch t.Tag() {
+	case TypeIdTagTypeVariable:
+		return encodeTypeVariable(t.TypeVar(), nullable)
+	case TypeIdTagStub:
+		v, sub, _ := t.Stub()
+		return encodeStub(v, nullable, sub)
 	}
 	d := t.Data().Spec()
 	switch d.Kind {

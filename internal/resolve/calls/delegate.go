@@ -153,7 +153,7 @@ func (d *DelegateSession) ProvideDelegateResultType(c *Candidate, t sema.TypeId)
 	s := c.System()
 	var bindings []inference.VarType
 	if u := ts.UnwrapToSimpleTypeUsingLowerBound(t); u.Kind() == sema.KTypeVariable {
-		v := u.Data().Var
+		v := u.TypeVar()
 		if s.NotFixedTypeVariables().Has(v) {
 			counted := s.OuterTypeVariables()
 			if counted == nil {

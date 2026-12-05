@@ -497,7 +497,7 @@ func isApplicableTypeVariableForMappingAsArray(c *Candidate, expectedParameter, 
 		return true
 	}
 	cs := c.System()
-	v := expectedParameter.Data().Var
+	v := expectedParameter.TypeVar()
 	vc, ok := cs.NotFixedTypeVariables().Get(v)
 	if !ok {
 		panic("calls: not found type variable: " + v.Data().DebugName.String())

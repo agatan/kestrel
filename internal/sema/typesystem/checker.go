@@ -192,6 +192,9 @@ func PrepareType(c Context, t TypeId) TypeId {
 }
 
 func prepareRigid(c Context, t TypeId) TypeId {
+	if !t.IsGlobal() {
+		return t
+	}
 	d := t.Data()
 	switch d.Kind {
 	case KClass:
