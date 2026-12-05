@@ -88,7 +88,7 @@ One table, latest value per measure. "Verified" means counted or run on the stat
 ktrs: [GO_REWRITE.md](GO_REWRITE.md). Open performance work: the cold `ktrs check` is 0.95-1.2x
 the former Rust ktrs; the gap is body resolution and checker CPU (GO_REWRITE.md, Phase 13).
 The zero-base plan (GO_REWRITE.md, "Zero-base plan"; phases P0-P7, each byte-identical through
-`scripts/perf/oracle.sh`) is at P5: P0 added counters (`KTRS_PERF_COUNTERS=1`) and fixed the store chunk race (-5%
+`scripts/perf/oracle.sh`) is done (P0-P7): P0 added counters (`KTRS_PERF_COUNTERS=1`) and fixed the store chunk race (-5%
 allocation), and dropped the direct call path (P6b) by its gate; P1 deduplicated the racing
 Java class builds and library lookups (komga CPU -15%, allocation -21%, RSS -28%), while lazy
 Java members measured no gain and were not adopted. P2 passed the members of
@@ -103,7 +103,12 @@ part 1 encodes type variable and stub types in the TypeId (the global type table
 and resets and reuses the transformers' call, inference and flow arenas per declaration
 (allocation -8 to -15%, peak RSS -5 to -15%, CPU -3 to +2%; checked with poisoned arenas).
 What is left for an inference-local type table (PR-5c) is the types containing a type
-variable, 35-47% of the table but 6-10 MiB.
+variable, 35-47% of the table but 6-10 MiB (not pursued). P6a (inference storage and call
+objects in arenas) measured no wall or CPU gain and is parked on a branch. P7 sets GOGC 800
+and a memory limit of 3x the live heap (at least 1 GiB), the Pareto choice of a 39-point
+sweep (peak RSS -11 to -27% at +1-2% wall). The plan ends there: against 5a1d93c5, allocation
+-22 to -32%, live heap -19 to -29%, peak RSS -29 to -33%, CPU -9 to +3%, wall unchanged
+(GO_REWRITE.md, "Zero-base plan, P6a and P7").
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),

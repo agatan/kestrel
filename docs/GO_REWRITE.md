@@ -3289,6 +3289,86 @@ inference-local table is the types that contain a type variable: 98,759 (46.5%, 
 the whole run, but at most 2% of the live heap; region-local ids would also need every
 memo keyed by type to handle them.
 
+## Zero-base plan, P6a and P7 (the last phases), and the plan's result
+
+**Review fixes of P5 part 1 first.** A file whose resolution failed was released too, and a
+designated resolution of it then returned without resolving: such files keep their bodies
+(67f3b064). A type variable or stub type is encoded only when the id holds its whole
+interning key: a spec with `ErrNullable` or, for a type variable, `ForSubtyping` set stays in
+the table (acdb0fef). A poisoned `Reset` cleared the dropped chunk headers it left in the
+backing array, and after the per-declaration reset the graph's nodes created by the
+declaration no longer point to their freed flows (`ForgetFlows`: a later read panics as
+uninitialized; the conformance suite is unchanged with and without poison) (d462635f).
+
+**P6a measured, not adopted (branch `agatan/p6a-inference-arenas-measured`, e579f230).** The
+allocation profile at d462635f (Exposed, 2.6 GB) shows little left in the inference storage
+itself: the maps and small slices of `System` and `Storage` do not register (the ordered maps
+are already linear below 8 keys), and the flat allocation of `internal/resolve/inference` is
+about 60 MB. The largest per-call heap allocations of calls and inference were moved to the
+transformer's arenas (the atoms of `createRawAtomForExpr`, `ResolvedCallWrite`, the `CallInfo`
+copies of implicit invoke receivers, `DependencyProvider`), and the constraints grouped by
+contained type variable became one ordered list instead of a map of slices (order unit
+tested; unchanged under poison). 10 rounds against d462635f: CPU 3.71 / 3.73 s (pilot),
+6.34 / 6.32 s (Exposed), 3.56 / 3.55 s (komga), wall equal, allocation -0.6% / -1.2% / 0%,
+objects -0.4%. No wall or CPU gain, so it is kept off the main line as the plan asks.
+
+**P7 (2371702e).** The batch GC policy was GOGC 400 with a memory limit of half the available
+memory, which a check never reaches: between collections the heap grew to 5x its live size,
+and that was the peak RSS. The limit now follows the live heap after every collection,
+`GOMEMLIMIT = min(maxCap, max(minCap, k x live))` (`/gc/heap/live:bytes`, read on a finalizer
+sentinel re-armed per cycle; maxCap stays half the physical or cgroup memory), and GOGC
+decides below it. `KTRS_GCPOLICY=gogc=,k=,min=` sets the parameters for measurement, and
+`KTRS_MEMSTATS` prints the runtime's memory (peak HeapInuse at the end of a collection,
+HeapSys and HeapReleased at exit).
+
+Pareto sweep: GOGC 200 / 400 / 800 x k off / 1.5 / 2 / 3 / 4 x minCap 256 MiB / 512 MiB / 1
+GiB (39 points), 10 interleaved cold rounds each on the three workloads, against the policy
+before (GOGC 400, k off). Wall is the interquartile mean (the median moves in steps of 10 ms,
+2.5% of a 0.4 s run), RSS the median; HeapInuse is the median peak:
+
+| GOGC, k, minCap | wall pilot / Exposed / komga | peak RSS pilot / Exposed / komga | HeapInuse (MB) |
+|---|---|---|---|
+| 400, off (before) | 0 / 0 / 0 | 1,478 / 1,955 / 1,549 MB | 1,399 / 1,766 / 1,311 |
+| 800, off | -1.7 / -0.5 / -3.7% | +2 / +37 / +18% | 1,420 / 2,564 / 1,739 |
+| 400, 4, 512 MiB | 0.0 / +2.2 / -0.8% | -24 / +2 / -4% | 1,046 / 1,831 / 1,378 |
+| **800, 3, 1 GiB** | **+1.2 / +1.9 / 0.0%** | **-28 / -15 / -16%** | 975 / 1,530 / 1,116 |
+| 400, 3, 1 GiB | +2.5 / +3.6 / -0.4% | -26 / -15 / -15% | 1,004 / 1,534 / 1,172 |
+| 400, 3, 512 MiB | +2.5 / +3.8 / -0.4% | -23 / -16 / -19% | 1,037 / 1,476 / 1,090 |
+| 400, 2, 512 MiB | +7.9 / +9.3 / +7.1% | -37 / -29 / -30% | 859 / 1,252 / 942 |
+| 400, 1.5, 512 MiB | +26 / +36 / +24% | -45 / -44 / -46% | 731 / 974 / 723 |
+
+HeapReleased stays at 4-8 MB except at k 1.5 (up to 70 MB): the limit makes the collector
+run earlier, it does not return much memory. The lowest RSS under 2% more wall on all three
+is GOGC 800, k 3, minCap 1 GiB; 10 confirmation rounds against the policy before gave wall
++1.2 / +1.3 / +2.1% (IQR 0.01-0.02 s) and RSS -27 / -20 / -6% (pilot median 1,467 -> 1,079 MB
+IQR 35 -> 31, Exposed 2,027 -> 1,619 MB IQR 268 -> 69, komga 1,411 -> 1,322 MB IQR 162 -> 74),
+HeapSys 1,393 -> 1,009 / 1,932 -> 1,532 / 1,324 -> 1,234 MB. Over both runs: wall +1.2 / +1.6
+/ +1.1%, RSS -27 / -18 / -11%. Its neighbour GOGC 400, k 3, 1 GiB averaged +2.1% and +2.2%
+on two workloads.
+
+**The plan's result: 5a1d93c5 against 2371702e.** Cold `ktrs check`, interleaved, medians (wall,
+CPU, RSS, warm: 10 rounds; allocation and objects: 3 rounds; live heap: `inuse_space` after the
+final GC; warm: the cache of the same binary, nothing edited, and the body edit of detekt-api
+`Rule.kt`), with a JDK; `oracle.sh` passes between the two:
+
+| | pilot before / after | Exposed before / after | komga before / after |
+|---|---|---|---|
+| wall | 0.41 / 0.41 s | 0.60 / 0.62 s (+3%) | 0.41 / 0.40 s |
+| CPU | 4.01 / **3.87 s (-3%)** | 6.35 / 6.55 s (+3%) | 4.09 / **3.71 s (-9%)** |
+| allocated | 2,304 / **1,721 MB (-25%)** | 3,544 / **2,768 MB (-22%)** | 2,995 / **2,029 MB (-32%)** |
+| objects | 20.60 / 19.30 M | 35.16 / 32.74 M | 22.58 / 18.01 M |
+| live heap | 458 / **369 MiB (-19%)** | 686 / **488 MiB (-29%)** | 457 / **349 MiB (-24%)** |
+| peak RSS | 1,521 / **1,083 MB (-29%)** | 2,372 / **1,645 MB (-31%)** | 1,968 / **1,327 MB (-33%)** |
+| warm, unchanged | 0.01 / 0.01 s, 49 / 50 MB | 0.01 / 0.01 s, 55 / 53 MB | 0.00 / 0.00 s, 37 / 37 MB |
+| warm, body edit | 0.05 / 0.05 s, CPU 0.14 / 0.12 s | | |
+
+Memory came down by a quarter to a third on every measure. Wall time did not: the run is
+about 0.4-0.6 s and its parallel part was not what the plan's phases removed (CPU moved -9%
+to +3%); P7 spends +1-2% of it on the lower RSS. The committed targets of the plan
+(neon_consensus_v3 section 3: wall 0.31-0.51 s, live heap 220-400 MiB, peak RSS 600-1,000 MB)
+are not met on any workload: live heap 349-488 MiB and peak RSS 1,083-1,645 MB remain above
+them, and wall time is where it was.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
