@@ -3889,6 +3889,91 @@ b9f145ac. Conformance gives FP 3 / FN 2 / CRASH 0 / VERDICT 0, also under
 B4 reads class file headers on top of the class builds, which costs 1-thread instructions on
 pilot and komga. It takes them off the barrier, which is where the wall time goes down.
 
+## Wave 3, batch 2: batch 1 review fixes, A2, B1 (B3 and D measured, not adopted)
+
+**Batch 1 review fixes.**
+- *2c55a8e4 (B4).*
+  - The library hierarchy check no longer depends on the order of the queries. Before, a depth
+    limit plus per-class memoization could store a different answer for a class first reached
+    deep. It now walks the whole class graph of a root, with no depth limit and cycles allowed,
+    and memoizes per root. The per-class facts are memoized separately.
+  - A class with Kotlin metadata stays in the header phases: its supertypes are the metadata's,
+    which the class file header does not give.
+  - `TestLibraryMemberImportFixed` adds Kotlin-metadata cases and asks every case again in
+    reverse order.
+- *bb7a0268 (E3).* `TestOverridePruneMatchesFullScan` runs the checkers with
+  `VerifyOverridePrune` on, sequential and pipelined. It covers a supertype's intersection
+  override (it fails with the pre-115b18be pruning), Java package-private abstract members, and
+  members typed through substituted type arguments.
+
+**A2 reshaped (6699bf0c).** Once a file is built, the arenas that stay for the whole analysis
+are deep-copied out of the builder's shared slabs. Those are the file's declarations and the
+bodies the release keeps (`hir.File.ReleasableBodies` is the rule `TryEvict` uses too). The
+slabs are then held only by releasable bodies and go with them. Releasing non-const property
+initializers through a 2-bit kind is not done: once their slabs are their own, the kept bodies
+are small.
+
+**B1 (e36c5832).** The type and attribute tables are `CodedInterner`s.
+- A slot is 8 bytes (hash, id) and no key copies are kept.
+- A lookup is compared with a stored value by re-encoding it with the same key function, so
+  the key equivalence is exactly the encoding's.
+- `TestCodedInternerConcurrent` (`-race`) covers contention, and values with equal key bytes
+  that only the equality tells apart.
+- 1-thread instructions rose 0.2-0.6% (the encoding on hits).
+
+**B3, not done.** A built Java class keeps its model (`ClassInfo.Java`), and the facade reads
+it lazily, member by member: enhanced signatures, member info, annotations and type parameter
+bounds. A class whose members are never all used never reaches a point where the model can go,
+and the process-wide model cache shares models across sessions. Releasing them needs the model
+data extracted eagerly into the symbols.
+
+**D, measured: no change.** A sweep of the GC policy on the A2 + B1 build, 8 interleaved cold
+rounds (wall IQM, RSS median):
+
+| policy | pilot | Exposed | komga |
+|---|---|---|---|
+| GOGC 800, k 3, 1 GiB (current) | 0.370 s, 1,107 MB | 0.565 s, 1,613 MB | 0.370 s, 1,231 MB |
+| 800, k 2.5, 512 MiB | +4.7%, 987 MB | +2.7%, 1,468 MB | +2.7%, 1,172 MB |
+| 800, k 2.2, 512 MiB | +6.1%, 957 MB | +5.3%, 1,430 MB | +5.4%, 1,078 MB |
+| 800, k 2, 512 MiB | +8.1%, 970 MB | +8.0%, 1,352 MB | +6.8%, 1,026 MB |
+| 400, k 2, 512 MiB | +8.1%, 952 MB | +8.4%, 1,390 MB | +6.1%, 996 MB |
+
+Every lower limit costs wall time, so the policy stays. The RSS targets (900 / 1,000 / 900 MB)
+are not reached: peak RSS is about 2.9-3.4x the live heap at body end.
+
+**Batch 2: b61a1470 -> bb7a0268 (review fixes) -> 6699bf0c (A2) -> e36c5832 (B1).** 10
+interleaved cold rounds (wall and CPU: IQM; RSS: median), 3 rounds of `KTRS_MEMSTATS` with
+the OS peak footprint, and one body-end heap profile per binary.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| live at body end | 448 / 447 / 402 / **380 MiB (-15%)** | 597 / 598 / 549 / **522 MiB (-13%)** | 395 / 390 / 375 / **353 MiB (-11%)** |
+| wall | 0.362 / 0.362 / 0.360 / 0.365 s | 0.577 / 0.585 / 0.583 / 0.582 s | 0.363 / 0.363 / 0.365 / 0.360 s |
+| CPU | 3.58 / 3.57 / 3.58 / 3.61 s | 6.15 / 6.18 / 6.19 / 6.17 s | 3.42 / 3.41 / 3.43 / 3.40 s |
+| peak RSS | 1,110 / 1,108 / 1,086 / 1,098 MB | 1,662 / 1,664 / 1,670 / 1,604 MB | 1,190 / 1,222 / 1,227 / 1,214 MB |
+| OS peak footprint | 1,062 / 1,050 / 1,020 / 1,061 MB | 1,578 / 1,597 / 1,589 / 1,537 MB | 1,249 / 1,155 / 1,123 / 1,123 MB |
+| allocated | 1,714 / 1,712 / 1,728 / 1,699 MB | 2,719 / 2,737 / 2,737 / 2,712 MB | 2,034 / 2,031 / 2,039 / 2,076 MB |
+
+**Against `origin/main` (5a1d93c5).**
+- Same methods; end-of-run live is `KTRS_MEMPROFILE` at exit.
+- Warm: 20 interleaved cached runs, timed in-process.
+- `oracle.sh` 5a1d93c5 vs e36c5832 passes on the three workloads.
+- Conformance gives FP 3 / FN 2 / CRASH 0 / VERDICT 0, also under
+  `KTRS_VERIFY_OVERRIDE_PRUNE=1`.
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| cold wall | 0.403 -> **0.363 s (-9.9%)** | 0.603 -> **0.582 s (-3.6%)** | 0.410 -> **0.365 s (-11.0%)** |
+| CPU | 3.95 -> **3.60 s (-8.8%)** | 6.31 -> 6.16 s (-2.4%) | 4.08 -> **3.42 s (-16.1%)** |
+| allocated | 2,311 -> **1,699 MB (-26%)** | 3,517 -> **2,712 MB (-23%)** | 2,980 -> **2,076 MB (-30%)** |
+| live at body end | - -> 380 MiB | - -> 522 MiB | - -> 353 MiB |
+| live at exit | 449 -> **330 MiB (-27%)** | 689 -> **400 MiB (-42%)** | 458 -> **306 MiB (-33%)** |
+| peak RSS | 1,490 -> **1,102 MB (-26%)** | 2,411 -> **1,622 MB (-33%)** | 1,950 -> **1,262 MB (-35%)** |
+| OS peak footprint | 1,504 -> **1,061 MB (-29%)** | 2,249 -> **1,537 MB (-32%)** | 1,919 -> **1,123 MB (-41%)** |
+| warm (cached) | 16.2 -> 16.4 ms | 19.6 -> 19.7 ms | 9.5 -> 10.1 ms |
+
+5a1d93c5 has no body-end profile point.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

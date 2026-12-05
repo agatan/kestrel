@@ -126,7 +126,7 @@ STATUS; wall pilot -3.0%, komga unchanged). Wave 2 is complete: against 5a1d93c5
 595 MiB live on Exposed, the rest of `gctrace`'s 738 MB being floating garbage; syntax trees and
 slab chunks pinned by kept bodies are the largest body-end holders; gates and order in
 GO_REWRITE.md, "Wave 3, W3-P0". Batch 1 (E3 override name pruning, B4 library member imports off
-the barrier; E1 and E2 measured and parked): wall -3.1 / -2.0 / -4.3% (GO_REWRITE.md, "Wave 3, batch 1").
+the barrier; E1 and E2 parked): wall -3.1 / -2.0 / -4.3%. Batch 2 (A2 kept arenas off the shared slabs, B1 keyless interner; B3 and D not adopted): body-end live -11 to -15%, RSS -1 to -4%; against 5a1d93c5 wall -4 to -11%, RSS -26 to -35% (GO_REWRITE.md, "Wave 3, batch 1/2").
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),
