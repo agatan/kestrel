@@ -69,6 +69,15 @@ func TestLintBaseline(t *testing.T) {
 	if exit != 1 || missing != without || !strings.Contains(stderr, "does not exist") {
 		t.Errorf("missing baseline: exit %d\n%s\n%s", exit, missing, stderr)
 	}
+	// A baseline path that cannot be examined (not a missing file: here a path through a regular
+	// file, ENOTDIR) is an error, not a silently empty baseline.
+	if exit, _, stderr := run("--baseline", filepath.Join(src, "baseline.xml")); exit != 2 || !strings.Contains(stderr, "error: baseline") {
+		t.Errorf("unreadable baseline path: exit %d\n%s", exit, stderr)
+	}
+	// A directory is not a baseline file either.
+	if exit, _, stderr := run("--baseline", dir); exit != 2 || !strings.Contains(stderr, "error: baseline") {
+		t.Errorf("directory baseline: exit %d\n%s", exit, stderr)
+	}
 	if err := os.WriteFile(baseline, []byte("<checkstyle/>"), 0o644); err != nil {
 		t.Fatal(err)
 	}

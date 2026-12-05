@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -141,17 +142,23 @@ func lintCommand(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "warning: %s\n", w)
 	}
 	// detekt baseline: findings whose baseline id is listed are not reported. A missing file is
-	// ignored, as detekt's Gradle plugin does, with a warning.
+	// ignored, as detekt's Gradle plugin does, with a warning; any other failure to read it is an
+	// error (findings it lists would otherwise be reported or hidden by accident).
 	var baseline map[string]bool
 	if baselinePath != nil {
-		if fileExists(*baselinePath) {
+		_, statErr := os.Stat(*baselinePath)
+		switch {
+		case errors.Is(statErr, os.ErrNotExist):
+			fmt.Fprintf(env.Stderr, "warning: baseline %s does not exist: no finding is suppressed\n", *baselinePath)
+		case statErr != nil:
+			fmt.Fprintf(env.Stderr, "error: baseline: %v\n", statErr)
+			return 2
+		default:
 			if baseline, err = lint.LoadBaseline(*baselinePath); err != nil {
 				fmt.Fprintf(env.Stderr, "error: baseline: %v\n", err)
 				return 2
 			}
 			engine.Signatures = true
-		} else {
-			fmt.Fprintf(env.Stderr, "warning: baseline %s does not exist: no finding is suppressed\n", *baselinePath)
 		}
 	}
 	files := lint.CollectFiles(paths, func(w string) { fmt.Fprintf(env.Stderr, "warning: %s\n", w) })
