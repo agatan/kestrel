@@ -43,7 +43,7 @@ func collectTypeUpperBounds(ctx *Context, t sema.TypeId) []sema.TypeId {
 			return
 		}
 		seen = append(seen, t)
-		d := t.Data()
+		d := t.Value()
 		switch d.Kind {
 		case sema.KError:
 		case sema.KClass:
@@ -171,7 +171,7 @@ func toArgumentInfo(ctx *Context, e ExprNode) (argumentInfo, bool) {
 
 // counterpartType is getCounterpartRelativelyToPlatform.
 func counterpartType(t sema.TypeId) (sema.TypeId, bool) {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != sema.KClass {
 		return 0, false
 	}
@@ -237,7 +237,7 @@ func isCaseMissedByAdditionalK1IncompatibleEnumsCheck(ctx *Context, a, b sema.Ty
 }
 
 func isNonReifiedTypeParameter(t sema.TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	return d.Kind == sema.KTypeParameter && !d.Param.Data().IsReified
 }
 

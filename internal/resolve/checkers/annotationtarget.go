@@ -222,7 +222,7 @@ func checkAllRepeatedAnnotations(ctx *Context, a Arena, typeRef *hir.TypeRef, ty
 // forEachExpandedType is ConeKotlinType.forEachExpandedType.
 func forEachExpandedType(ctx *Context, t sema.TypeId, action func(sema.TypeId)) {
 	t = fullyExpanded(ctx, t)
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KFlexible:
 		forEachExpandedType(ctx, d.Lower, action)

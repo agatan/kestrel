@@ -78,7 +78,7 @@ func buildSamConstructorForTypeAlias(h Host, alias sema.ClassSymbol) sema.Callab
 			case len(bounds) == 0:
 				t = ts.Standard().NullableAny
 			case ts.Contains(bounds[0], func(y sema.TypeId) bool {
-				return y.Kind() == sema.KTypeParameter && slices.Contains(own, y.Data().Param)
+				return y.Kind() == sema.KTypeParameter && slices.Contains(own, y.Value().Param)
 			}):
 				t = sema.ErrorType(sema.ErrorKind{Tag: sema.ErrCannotInferTypeParameterType, Param: p,
 					Text: "Parameter " + p.Data().Name.String() + " has a cycle in its upper bounds"})

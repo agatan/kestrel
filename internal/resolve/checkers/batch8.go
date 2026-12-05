@@ -145,18 +145,18 @@ func reflectionApiCallChecker(ctx *Context, e *ExprNode, r *Reporter) {
 func forEachClassId(t sema.TypeId, expand func(sema.TypeId) sema.TypeId, f func(sema.ClassId)) {
 	switch t.Kind() {
 	case sema.KFlexible, sema.KDefinitelyNotNull:
-		forEachClassId(t.Data().Lower, expand, f)
+		forEachClassId(t.Value().Lower, expand, f)
 	case sema.KIntersection:
 		for _, x := range t.Data().Types() {
 			forEachClassId(x, expand, f)
 		}
 	case sema.KCaptured:
-		for _, x := range t.Data().Constructor.Supertypes() {
+		for _, x := range t.Value().Constructor.Supertypes() {
 			forEachClassId(x, expand, f)
 		}
 	case sema.KTypeVariable, sema.KStub, sema.KIntegerLiteral:
 	case sema.KTypeParameter:
-		bounds, _ := t.Data().Param.Data().Bounds.Get()
+		bounds, _ := t.Value().Param.Data().Bounds.Get()
 		for _, b := range bounds {
 			forEachClassId(b, expand, f)
 		}
@@ -193,9 +193,9 @@ func typeParameterOf(t sema.TypeId) (sema.TypeParamId, bool) {
 	t = t.LowerBoundIfFlexible()
 	switch t.Kind() {
 	case sema.KTypeParameter:
-		return t.Data().Param, true
+		return t.Value().Param, true
 	case sema.KDefinitelyNotNull:
-		return typeParameterOf(t.Data().Lower)
+		return typeParameterOf(t.Value().Lower)
 	}
 	return 0, false
 }

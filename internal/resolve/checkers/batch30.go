@@ -230,7 +230,7 @@ func (c *varianceChecker) argumentTypeRefs(typeRef sema.TypeRefId) ([]sema.TypeR
 
 func (c *varianceChecker) check(ty sema.TypeId, v sema.Variance, typeRef sema.TypeRefId, containing sema.TypeId, source *hir.Source, inAbbreviation bool) {
 	reportDnnAndFlexible := c.ctx.Language().Supports(ts.ReportTypeVarianceConflictsInDnnAndFlexible)
-	d := ty.Data()
+	d := ty.Value()
 	switch d.Kind {
 	case sema.KTypeParameter:
 		c.checkTypeParameter(d.Param, ty, v, containing, source, inAbbreviation)
@@ -325,7 +325,7 @@ func (c *varianceChecker) checkTypeParameter(param sema.TypeParamId, ty sema.Typ
 
 // constituentTypes is forEachType into a set.
 func constituentTypes(t sema.TypeId, out *[]sema.TypeId) {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KFlexible:
 		constituentTypes(d.Lower, out)
@@ -492,7 +492,7 @@ func finiteBoundRestrictionChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		if t.Kind() != sema.KTypeParameter {
 			continue
 		}
-		c, ok := javaContainer(t.Data().Param)
+		c, ok := javaContainer(t.Value().Param)
 		if !ok {
 			return
 		}
@@ -613,7 +613,7 @@ func nonExpansiveInheritanceRestrictionChecker(ctx *Context, d *DeclNode, r *Rep
 					constituentTypes(argument, &cs)
 					unwrapped := argument.LowerBoundIfFlexible()
 					if unwrapped.Kind() == sema.KDefinitelyNotNull {
-						unwrapped = unwrapped.Data().Lower
+						unwrapped = unwrapped.Value().Lower
 					}
 					addEdges(params, cs, symbol, to, unwrapped.Kind() != sema.KTypeParameter)
 					continue

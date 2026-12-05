@@ -195,7 +195,7 @@ func checkTypeMismatch(ctx *Context, lOriginal sema.TypeId, assignment *ExprNode
 			}
 			if property != 0 && property.Kind() == sema.CallableProperty && receiverType != 0 && l.Kind() == sema.KCaptured {
 				kind := ""
-				switch l.Data().Constructor.Data().Projection.Kind {
+				switch l.Value().Constructor.Data().Projection.Kind {
 				case sema.ProjStar:
 					kind = "star"
 				case sema.ProjOut:

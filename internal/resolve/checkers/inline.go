@@ -1451,10 +1451,10 @@ func forEachTypePreorder(t sema.TypeId, out []sema.TypeId) []sema.TypeId {
 	out = append(out, t)
 	switch t.Kind() {
 	case sema.KFlexible:
-		out = forEachTypePreorder(t.Data().Lower, out)
-		out = forEachTypePreorder(t.Data().Upper, out)
+		out = forEachTypePreorder(t.Value().Lower, out)
+		out = forEachTypePreorder(t.Value().Upper, out)
 	case sema.KDefinitelyNotNull:
-		out = forEachTypePreorder(t.Data().Lower, out)
+		out = forEachTypePreorder(t.Value().Lower, out)
 	case sema.KIntersection:
 		for _, x := range t.Data().Types() {
 			out = forEachTypePreorder(x, out)

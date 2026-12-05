@@ -68,18 +68,18 @@ func isRestricted(ctx *Context, t sema.TypeId) restrictedness {
 			v = anyRestricted(ctx, ctx.R.Supertypes(class))
 		}
 	case sema.KTypeParameter:
-		bounds, ok := expanded.Data().Param.Data().Bounds.Get()
+		bounds, ok := expanded.Value().Param.Data().Bounds.Get()
 		if !ok {
 			v = restrictedUnknown
 		} else {
 			v = anyRestricted(ctx, bounds)
 		}
 	case sema.KFlexible:
-		v = isRestricted(ctx, expanded.Data().Upper)
+		v = isRestricted(ctx, expanded.Value().Upper)
 	case sema.KDefinitelyNotNull:
-		v = isRestricted(ctx, expanded.Data().Lower)
+		v = isRestricted(ctx, expanded.Value().Lower)
 	case sema.KCaptured:
-		c := expanded.Data().Constructor
+		c := expanded.Value().Constructor
 		if !c.HasSupertypes() {
 			v = restrictedUnknown
 		} else {

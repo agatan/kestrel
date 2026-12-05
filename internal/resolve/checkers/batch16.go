@@ -307,7 +307,7 @@ func isFunctionForExpectTypeFromCastFeature(f sema.CallableSymbol) bool {
 	}
 	isParam := func(t sema.TypeId) bool {
 		l := t.LowerBoundIfFlexible()
-		return l.Kind() == sema.KTypeParameter && l.Data().Param == param
+		return l.Kind() == sema.KTypeParameter && l.Value().Param == param
 	}
 	if !isParam(ret) {
 		return false
@@ -459,7 +459,7 @@ func javaGenericVarianceViolationTypeChecker(ctx *Context, e *ExprNode, rep *Rep
 		if expected.Kind() != sema.KFlexible {
 			continue
 		}
-		lower, upper := expected.Data().Lower, expected.Data().Upper
+		lower, upper := expected.Value().Lower, expected.Value().Upper
 		if len(lower.TypeArguments()) == 0 {
 			continue
 		}
@@ -489,7 +489,7 @@ func javaGenericVarianceViolationTypeChecker(ctx *Context, e *ExprNode, rep *Rep
 // removeOutProjection is removeOutProjection.
 func removeOutProjection(ctx *Context, t sema.TypeId, isCovariant bool) sema.TypeId {
 	c := ctx.Types()
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KFlexible:
 		return c.MapTypesOrSelf(t, false, func(b sema.TypeId) (sema.TypeId, bool) { return removeOutProjection(ctx, b, isCovariant), true })

@@ -44,7 +44,7 @@ func typeOfBit(b uint8) TypeId {
 }
 
 func bitOfType(t TypeId) (uint8, bool) {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KClass || d.Nullable || len(d.Args()) > 0 || !d.Attrs().IsEmpty() {
 		return 0, false
 	}
@@ -131,7 +131,7 @@ func CreateIntegerLiteralOperator(isUnsigned, nullable bool) TypeId {
 
 // IntegerLiteralSupertypes is createSupertypeList(type).
 func IntegerLiteralSupertypes(t TypeId) []TypeId {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KIntegerLiteral {
 		panic("not an integer literal type: " + RenderType(t))
 	}
@@ -159,7 +159,7 @@ func withNullabilityAndAttributes(t TypeId, nullable bool, a Attrs) TypeId {
 // GetApproximatedIntegerLiteralType is ConeIntegerLiteralType.getApproximatedType(expectedType)
 // (expected 0: none).
 func GetApproximatedIntegerLiteralType(t TypeId, expected TypeId) TypeId {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KIntegerLiteral {
 		panic("not an integer literal type: " + RenderType(t))
 	}
@@ -178,7 +178,7 @@ func GetApproximatedIntegerLiteralType(t TypeId, expected TypeId) TypeId {
 
 // ApproximateIntegerLiteralType is ConeKotlinType.approximateIntegerLiteralType(expectedType).
 func ApproximateIntegerLiteralType(t TypeId, expected TypeId) TypeId {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KIntegerLiteral:
 		return GetApproximatedIntegerLiteralType(t, expected)
@@ -208,7 +208,7 @@ func FindCommonIntegerLiteralSuperType(types []TypeId) (TypeId, bool) {
 }
 
 func iltCommonSuperType(left, right TypeId) (TypeId, bool) {
-	l, r := left.Data(), right.Data()
+	l, r := left.Value(), right.Value()
 	switch {
 	case l.Kind == KIntegerLiteral && r.Kind == KIntegerLiteral:
 	case l.Kind == KIntegerLiteral:
@@ -231,7 +231,7 @@ func iltCommonSuperType(left, right TypeId) (TypeId, bool) {
 }
 
 func iltCommonSuperTypeWithRegular(ilt, regular TypeId) (TypeId, bool) {
-	if containsType(PossibleIntegerLiteralTypes(ilt.Data().Lit.Possible), regular) {
+	if containsType(PossibleIntegerLiteralTypes(ilt.Value().Lit.Possible), regular) {
 		return regular, true
 	}
 	return 0, false

@@ -267,11 +267,11 @@ func isFunctionForExpectTypeFromCastFeature(c *Candidate) bool {
 	if u.Kind() == sema.KDefinitelyNotNull {
 		u = u.Data().Original()
 	}
-	if u.Kind() != sema.KTypeParameter || u.Data().Param != p {
+	if u.Kind() != sema.KTypeParameter || u.Value().Param != p {
 		return false
 	}
 	mentions := func(t sema.TypeId) bool {
-		return ts.Contains(t, func(x sema.TypeId) bool { return x.Kind() == sema.KTypeParameter && x.Data().Param == p })
+		return ts.Contains(t, func(x sema.TypeId) bool { return x.Kind() == sema.KTypeParameter && x.Value().Param == p })
 	}
 	sig := signatureOf(s.Callable)
 	for _, v := range sig.ValueParameters {

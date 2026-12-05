@@ -284,7 +284,7 @@ func (h *injector) isMyTypeVariable(t sema.TypeId) bool {
 // anyBoundIsMyTypeVariable is KotlinTypeMarker.anyBound(::isMyTypeVariable).
 func (h *injector) anyBoundIsMyTypeVariable(t sema.TypeId) bool {
 	if k := t.Kind(); k == sema.KFlexible || k == sema.KDynamic {
-		d := t.Data()
+		d := t.Value()
 		return h.isMyTypeVariable(d.Lower) || h.isMyTypeVariable(d.Upper)
 	}
 	return h.isMyTypeVariable(t)
@@ -316,7 +316,7 @@ func (h *injector) isCapturedTypeFromSubtyping(t sema.TypeId) bool {
 	if t.Kind() != sema.KCaptured {
 		return false
 	}
-	switch t.Data().Constructor.Data().CaptureStatus {
+	switch t.Value().Constructor.Data().CaptureStatus {
 	case sema.CaptureFromExpression:
 		return false
 	case sema.CaptureForSubtyping:
@@ -619,7 +619,7 @@ func (h *injector) extractTypeVariableForSubtype(sub, super sema.TypeId, isNoInf
 		return 0, false
 	case sema.ProjOut:
 		if k := pt.Kind(); k == sema.KFlexible || k == sema.KDynamic {
-			if l := pt.Data().Lower; h.isMyTypeVariable(l) {
+			if l := pt.Value().Lower; h.isMyTypeVariable(l) {
 				return l, true
 			}
 			return 0, false

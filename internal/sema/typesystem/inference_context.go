@@ -87,7 +87,7 @@ func (c Context) GetFunctionTypeFromSupertypes(t TypeId) TypeId {
 	}
 	var result TypeId
 	found := false
-	d := rigid.Data()
+	d := rigid.Value()
 	switch d.Kind {
 	case KCaptured:
 		result, found = firstOf(d.Constructor.Supertypes())
@@ -235,7 +235,7 @@ func (e *upperBoundEraser) eraseToUpperBound(p TypeParamId) TypeId {
 	}
 	// Marked against loops.
 	marker := ErrorType(ErrorKind{Tag: ErrOther, Text: "Recursive type parameter during erasure: " + p.Name().String()})
-	e.markers[marker.Data().ErrorID] = struct{}{}
+	e.markers[marker.Value().ErrorID] = struct{}{}
 	e.cache[p] = marker
 	bounds := e.c.GetUpperBounds(p)
 	erased := make([]TypeId, len(bounds))
@@ -248,7 +248,7 @@ func (e *upperBoundEraser) eraseToUpperBound(p TypeParamId) TypeId {
 }
 
 func (e *upperBoundEraser) isRecursionMarker(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KError {
 		return false
 	}
@@ -258,7 +258,7 @@ func (e *upperBoundEraser) isRecursionMarker(t TypeId) bool {
 
 func (e *upperBoundEraser) eraseAsUpperBound(t TypeId) TypeId {
 	c := e.c
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KClass, KError:
 		return e.eraseArgumentsDeeply(t)

@@ -204,7 +204,7 @@ func considerType(ctx *Context, t sema.TypeId, missing *[]sema.TypeId) {
 	forEachClassLikeType(t, func(c sema.TypeId) {
 		switch c.Kind() {
 		case sema.KError:
-			if d := c.Data().Lower; d != 0 {
+			if d := c.Value().Lower; d != 0 {
 				considerType(ctx, d, missing)
 			} else {
 				hasError = true
@@ -233,10 +233,10 @@ func considerType(ctx *Context, t sema.TypeId, missing *[]sema.TypeId) {
 func forEachClassLikeType(t sema.TypeId, action func(sema.TypeId)) {
 	switch t.Kind() {
 	case sema.KFlexible:
-		forEachClassLikeType(t.Data().Lower, action)
-		forEachClassLikeType(t.Data().Upper, action)
+		forEachClassLikeType(t.Value().Lower, action)
+		forEachClassLikeType(t.Value().Upper, action)
 	case sema.KDefinitelyNotNull:
-		forEachClassLikeType(t.Data().Lower, action)
+		forEachClassLikeType(t.Value().Lower, action)
 	case sema.KIntersection:
 		for _, x := range t.Data().Types() {
 			forEachClassLikeType(x, action)
@@ -250,10 +250,10 @@ func forEachClassLikeType(t sema.TypeId, action func(sema.TypeId)) {
 func forEachType(t sema.TypeId, action func(sema.TypeId)) {
 	switch t.Kind() {
 	case sema.KFlexible:
-		forEachType(t.Data().Lower, action)
-		forEachType(t.Data().Upper, action)
+		forEachType(t.Value().Lower, action)
+		forEachType(t.Value().Upper, action)
 	case sema.KDefinitelyNotNull:
-		forEachType(t.Data().Lower, action)
+		forEachType(t.Value().Lower, action)
 	case sema.KIntersection:
 		for _, x := range t.Data().Types() {
 			forEachType(x, action)
@@ -460,7 +460,7 @@ func missingSuperTypes(ctx *Context, class sema.ClassSymbol) []sema.TypeId {
 		for _, t := range ctx.R.Supertypes(k) {
 			lower := t
 			if t.Kind() == sema.KFlexible {
-				lower = t.Data().Lower
+				lower = t.Value().Lower
 			}
 			if lower.Kind() != sema.KClass {
 				continue
@@ -503,7 +503,7 @@ func checkMissingSupertypes(ctx *Context, class sema.ClassSymbol, source sema.So
 func classOfType(ctx *Context, t sema.TypeId) sema.ClassSymbol {
 	switch t.Kind() {
 	case sema.KFlexible, sema.KDefinitelyNotNull:
-		t = t.Data().Lower
+		t = t.Value().Lower
 	}
 	if t.Kind() != sema.KClass {
 		return 0
@@ -631,7 +631,7 @@ func collectUpperBounds(p sema.TypeParamId) []sema.TypeId {
 		bounds, _ := x.Data().Bounds.Get()
 		for _, b := range bounds {
 			if b.Kind() == sema.KTypeParameter {
-				if q := b.Data().Param; !slices.Contains(visited, q) {
+				if q := b.Value().Param; !slices.Contains(visited, q) {
 					visited = append(visited, q)
 					stack = append(stack, q)
 				}

@@ -76,7 +76,7 @@ func captureFromTypeParameterUpperBoundIfNeeded(h Host, argumentType, expectedTy
 	}
 	x := h.Session().Ctx
 	var bounds []sema.TypeId
-	collectUpperBounds(h, simplified.Data().Param, &bounds, nil)
+	collectUpperBounds(h, simplified.Value().Param, &bounds, nil)
 	var chosen sema.TypeId
 	n := 0
 	for _, b := range bounds {
@@ -114,7 +114,7 @@ func collectUpperBounds(h Host, p sema.TypeParamId, out *[]sema.TypeId, visited 
 	visited = append(visited, p)
 	for _, b := range h.Session().Ctx.GetUpperBounds(p) {
 		if l := b.LowerBoundIfFlexible(); l.Kind() == sema.KTypeParameter {
-			visited = collectUpperBounds(h, l.Data().Param, out, visited)
+			visited = collectUpperBounds(h, l.Value().Param, out, visited)
 		} else {
 			*out = append(*out, b)
 		}

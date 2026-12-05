@@ -222,7 +222,7 @@ func recombineEnhanced(c ts.Context, t, w sema.TypeId) sema.TypeId {
 	if t.Kind() != sema.KFlexible {
 		return w
 	}
-	upper := t.Data().Upper
+	upper := t.Value().Upper
 	if !w.IsMarkedNullable() {
 		upper = c.WithNullability(upper, false)
 	}
@@ -250,7 +250,7 @@ func isExplicitTypeArgumentMadeFlexibleSynthetically(t sema.TypeId) bool {
 // enhancements of Java members are applied by recombineEnhanced).
 var explicitTypeArgumentSubstitutor = ts.NewFuncSubstitutor(func(self ts.Substitutor, c ts.Context, t sema.TypeId) (sema.TypeId, bool) {
 	if t.Kind() == sema.KFlexible {
-		d := t.Data()
+		d := t.Value()
 		if ts.IsTrivialFlexible(t) && explicitTypeArgumentReplacement(d.Lower) == 0 && explicitTypeArgumentReplacement(d.Upper) == 0 {
 			return 0, false
 		}

@@ -157,10 +157,10 @@ func (c *JavaOverrideChecker) isEqualTypes(candidate, base sema.TypeId, sub *Sub
 		return firjava.JvmDescriptorRepresentation(c.env, candidate) == firjava.JvmDescriptorRepresentation(c.env, base)
 	}
 	if candidate.Kind() == sema.KFlexible {
-		return c.isEqualTypes(candidate.Data().Lower, base, sub)
+		return c.isEqualTypes(candidate.Value().Lower, base, sub)
 	}
 	if base.Kind() == sema.KFlexible {
-		return c.isEqualTypes(candidate, base.Data().Lower, sub)
+		return c.isEqualTypes(candidate, base.Value().Lower, sub)
 	}
 	ctx := c.ctx()
 	if candidate.Kind() == sema.KClass && base.Kind() == sema.KClass {
@@ -425,7 +425,7 @@ func (c *JavaOverrideChecker) ChooseIntersectionVisibility(overrides []sema.Call
 }
 
 func isTypeParameterDependent(t sema.TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KFlexible:
 		return isTypeParameterDependent(d.Lower)
@@ -478,7 +478,7 @@ func addParam(out []sema.TypeParamId, p sema.TypeParamId) []sema.TypeParamId {
 }
 
 func extractFromType(t sema.TypeId, out []sema.TypeParamId) []sema.TypeParamId {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KFlexible:
 		return extractFromType(d.Lower, out)
@@ -531,7 +531,7 @@ func findFirstBoundForErasure(env Env, p sema.TypeParamId, visited map[sema.Type
 	}
 	first := bounds[0]
 	if l := ts.UnwrapLowerBound(first); l.Kind() == sema.KTypeParameter && !already {
-		return findFirstBoundForErasure(env, l.Data().Param, visited)
+		return findFirstBoundForErasure(env, l.Value().Param, visited)
 	}
 	return first
 }

@@ -33,7 +33,7 @@ func isPrimitiveOrNullablePrimitive(t sema.TypeId) bool {
 }
 
 func isFlexiblePrimitive(t sema.TypeId) bool {
-	return t.Kind() == sema.KFlexible && isPrimitiveOrNullablePrimitive(t.Data().Lower) && isPrimitiveOrNullablePrimitive(t.Data().Upper)
+	return t.Kind() == sema.KFlexible && isPrimitiveOrNullablePrimitive(t.Value().Lower) && isPrimitiveOrNullablePrimitive(t.Value().Upper)
 }
 
 func isValueClassType(ctx *Context, t sema.TypeId) bool {
@@ -171,7 +171,7 @@ func identitySensitiveCallWithValueTypeObjectChecker(ctx *Context, e *ExprNode, 
 	}
 	switch {
 	case t.Kind() == sema.KFlexible:
-		t = t.Data().Upper
+		t = t.Value().Upper
 	case explicit:
 		t = ctx.Types().WithNullability(t, true)
 	}

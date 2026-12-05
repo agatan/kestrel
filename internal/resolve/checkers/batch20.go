@@ -276,7 +276,7 @@ func classLiteralChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		return
 	}
 	if !canBeLhsAsType && !supports(ctx, FeatureForbidClassLiteralWithPotentiallyNullableReifiedLhs) &&
-		expanded.Kind() == sema.KTypeParameter && expanded.Data().Param.Data().IsReified && !expanded.IsMarkedNullable() && ctx.Types().CanBeNull(expanded, false) {
+		expanded.Kind() == sema.KTypeParameter && expanded.Value().Param.Data().IsReified && !expanded.IsMarkedNullable() && ctx.Types().CanBeNull(expanded, false) {
 		r.Report(argument.Expr.Source, "EXPRESSION_OF_NULLABLE_TYPE_IN_CLASS_LITERAL_LHS_WARNING", renderType(ty))
 	}
 	if typeParameter != 0 && !typeParameter.Data().IsReified {
@@ -309,7 +309,7 @@ func isNullableTypeParameter(ctx *Context, t sema.TypeId, isExpression bool) boo
 	if t.Kind() != sema.KTypeParameter {
 		return false
 	}
-	return ctx.Types().CanBeNull(t, false) && (!t.Data().Param.Data().IsReified || (isExpression && supports(ctx, FeatureForbidClassLiteralWithPotentiallyNullableReifiedLhs)))
+	return ctx.Types().CanBeNull(t, false) && (!t.Value().Param.Data().IsReified || (isExpression && supports(ctx, FeatureForbidClassLiteralWithPotentiallyNullableReifiedLhs)))
 }
 
 // reportClassLiteralTypeArguments is reportTypeArguments.
@@ -395,7 +395,7 @@ func allTypeArgumentCount(node ExprNode, q *hir.ResolvedQualifier) int {
 
 // isAllowedGenericArray is isAllowedGenericArrayTypeInClassLiteral.
 func isAllowedGenericArray(t sema.TypeId) bool {
-	if t.Kind() != sema.KClass || t.Data().Class != arrayClassId {
+	if t.Kind() != sema.KClass || t.Value().Class != arrayClassId {
 		return false
 	}
 	for _, a := range t.TypeArguments() {
@@ -416,7 +416,7 @@ func isAllowedTypeArgument(t sema.TypeId) bool {
 	case sema.KError:
 		return true
 	case sema.KTypeParameter:
-		return t.Data().Param.Data().IsReified
+		return t.Value().Param.Data().IsReified
 	}
 	return isAllowedGenericArray(t)
 }

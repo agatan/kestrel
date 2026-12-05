@@ -826,7 +826,7 @@ func (s *FileSemantic) superclasses(ty sema.TypeId, out map[sema.ClassId]bool) {
 			continue
 		}
 		seen[t] = true
-		d := t.Data()
+		d := t.Value()
 		switch d.Kind {
 		case sema.KClass:
 			if x, ok := env.ExpandTypeAlias(t); ok && x != t {

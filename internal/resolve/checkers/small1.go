@@ -134,7 +134,7 @@ func definitelyNotNullableChecker(ctx *Context, t *TypeRefNode, r *Reporter) {
 	if t.Ty != 0 {
 		switch t.Ty.Kind() {
 		case sema.KDefinitelyNotNull:
-			o := t.Ty.Data().Lower
+			o := t.Ty.Value().Lower
 			valid = o.Kind() == sema.KTypeParameter && !o.IsMarkedNullable() && ctx.Types().CanBeNull(o, false)
 		case sema.KError:
 			e := t.Ty.Data().Error()

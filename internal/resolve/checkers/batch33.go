@@ -366,7 +366,7 @@ func valueClassRecursionType(ctx *Context, t sema.TypeId, visited *[]sema.TypeId
 		if l.Kind() != sema.KTypeParameter {
 			return 0, false
 		}
-		bounds, ok := l.Data().Param.Data().Bounds.Get()
+		bounds, ok := l.Value().Param.Data().Bounds.Get()
 		if !ok || len(bounds) != 1 {
 			return 0, false
 		}

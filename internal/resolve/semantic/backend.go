@@ -192,7 +192,7 @@ done:
 	}
 	for i := len(path) - 1; i >= 0; i-- {
 		expanded := s.types().FullyExpandedType(ty.LowerBoundIfFlexible())
-		d := expanded.Data()
+		d := expanded.Value()
 		if d.Kind != sema.KClass {
 			return 0, false
 		}
@@ -757,12 +757,12 @@ func (s *FileSemantic) WithNullability(ty api.TypeHandle, nullable bool) api.Typ
 func (s *FileSemantic) TypeClass(ty api.TypeHandle) (api.SymbolHandle, bool) {
 	t := s.types().FullyExpandedType(sema.TypeId(ty).LowerBoundIfFlexible())
 	if t.Kind() == sema.KDefinitelyNotNull {
-		t = t.Data().Lower
+		t = t.Value().Lower
 	}
 	if t.Kind() != sema.KClass {
 		return api.SymbolHandle{}, false
 	}
-	c, ok := s.classSymbol(t.Data().Class)
+	c, ok := s.classSymbol(t.Value().Class)
 	if !ok {
 		return api.SymbolHandle{}, false
 	}

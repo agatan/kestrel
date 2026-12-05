@@ -166,7 +166,7 @@ func WrapProjection(old Projection, t TypeId) Projection { return ReplaceProject
 
 // SubstituteCaptured is ConeCapturedType.substitute(f) (SubstitutionUtilities.kt).
 func SubstituteCaptured(t TypeId, f func(TypeId) (TypeId, bool)) (TypeId, bool) {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KCaptured {
 		panic("SubstituteCaptured on " + RenderType(t))
 	}
@@ -199,7 +199,7 @@ func SubstituteCaptured(t TypeId, f func(TypeId) (TypeId, bool)) (TypeId, bool) 
 			sup[i] = x
 			// A supertype that refers back to this captured type (`CAP <: F<CAP>`) would
 			// substitute this type again without end: it is kept as written.
-			if Contains(x, func(y TypeId) bool { return y.Kind() == KCaptured && y.Data().Constructor == self }) {
+			if Contains(x, func(y TypeId) bool { return y.Kind() == KCaptured && y.Value().Constructor == self }) {
 				continue
 			}
 			if n, ok := f(x); ok {
@@ -483,7 +483,7 @@ func RemoveTypeVariableTypesToErrors(c Context, t TypeId, returnTypeVariableName
 		case KDefinitelyNotNull:
 			// Tv & Any with Tv replaced by an uninferred type parameter stays definitely not null.
 			sub := SubstituteOrSelf(self, c, d.Lower)
-			if sd := sub.Data(); sd.Kind == KError && sd.Error().Tag == ErrUninferred {
+			if sd := sub.Value(); sd.Kind == KError && sd.Error().Tag == ErrUninferred {
 				return DefinitelyNotNullType(sub), true
 			}
 		}

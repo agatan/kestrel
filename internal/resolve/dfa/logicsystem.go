@@ -14,7 +14,7 @@ func isAcceptableForSmartcast(h Host, t sema.TypeId) bool {
 		return false
 	}
 	x := h.Ctx()
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KClass:
 		e := x.FullyExpandedType(t)

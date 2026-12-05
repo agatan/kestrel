@@ -112,10 +112,10 @@ func typeHashCode(t sema.TypeId) sema.TypeId {
 	if t.Kind() != sema.KFlexible {
 		return t
 	}
-	d := t.Data()
+	d := t.Value()
 	lower := d.Lower
 	if lower.Kind() == sema.KDefinitelyNotNull {
-		lower = lower.Data().Lower
+		lower = lower.Value().Lower
 	}
 	return sema.FlexibleType(lower, d.Upper)
 }

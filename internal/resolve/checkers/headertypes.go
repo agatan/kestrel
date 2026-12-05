@@ -84,7 +84,7 @@ func nestedTypes(a Arena, id sema.TypeRefId, ty sema.TypeId) []nestedType {
 	case *hir.IntersectionTypeRef:
 		var left sema.TypeId
 		if ty != 0 && ty.Kind() == sema.KDefinitelyNotNull {
-			left = ty.Data().Lower
+			left = ty.Value().Lower
 		}
 		out = append(out, nestedType{k.Left, left}, nestedType{k.Right, 0})
 	case *hir.UnionTypeRef:

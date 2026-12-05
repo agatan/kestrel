@@ -63,12 +63,12 @@ func NewDataFlowAnalyzer() *DataFlowAnalyzer {
 func (a *DataFlowAnalyzer) UseFlows(s *FlowSlab) { a.flows = s }
 
 func isBoolean(t sema.TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	return d.Kind == sema.KClass && !d.Nullable && d.Class == sema.StandardClassIDs().Boolean
 }
 
 func isBooleanOrNullableBoolean(t sema.TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	return d.Kind == sema.KClass && d.Class == sema.StandardClassIDs().Boolean
 }
 

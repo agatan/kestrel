@@ -200,7 +200,7 @@ func findCorrespondingCapturedArgumentsForType(c Context, by []capturedArguments
 }
 
 func (c Context) replaceArgumentsWithCapturedArgumentsByIntersectionComponents(by []capturedArguments, t TypeId) (TypeId, bool) {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KIntersection {
 		args, ok := findCorrespondingCapturedArgumentsForType(c, by, t)
 		if !ok {
@@ -238,7 +238,7 @@ func (c Context) replaceArgumentsWithCapturedArgumentsByIntersectionComponents(b
 
 // captureCapturedType is ConeCapturedType.captureCapturedType().
 func (c Context) captureCapturedType(t TypeId) (TypeId, bool) {
-	d := t.Data()
+	d := t.Value()
 	cd := d.Constructor.Data()
 	proj, okProj := cd.Projection, false
 	if cd.Projection.Kind != ProjStar {
@@ -288,7 +288,7 @@ type captureKey struct {
 // captureArgumentsForIntersectionType is captureArgumentsForIntersectionType().
 func (c Context) captureArgumentsForIntersectionType(t TypeId) ([]capturedArguments, bool) {
 	typesToCapture := func(x TypeId) []TypeId {
-		if d := x.Data(); d.Kind == KIntersection {
+		if d := x.Value(); d.Kind == KIntersection {
 			return d.Types()
 		}
 		return []TypeId{x}
@@ -317,7 +317,7 @@ func (c Context) captureArgumentsForIntersectionType(t TypeId) ([]capturedArgume
 				filtered = append(filtered, x)
 			}
 		}
-	} else if d := t.Data(); d.Kind == KIntersection {
+	} else if d := t.Value(); d.Kind == KIntersection {
 		filtered = append(filtered, d.Types()...)
 		if d.Upper != 0 {
 			filtered = append(filtered, d.Upper)

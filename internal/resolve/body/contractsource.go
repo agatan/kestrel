@@ -696,7 +696,7 @@ func (x *coneEffectExtractor) visit(e sema.ExprId) element {
 		t = b.FullyExpandedType(t)
 		if t.Kind() == sema.KTypeParameter {
 			// KtErroneousIsInstancePredicate: its diagnostic, whatever the argument is.
-			param := t.Data().Param
+			param := t.Value().Param
 			name := param.Data().Name
 			owned := false
 			for _, p := range x.owner.Data().TypeParameters {

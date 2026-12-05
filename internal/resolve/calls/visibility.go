@@ -367,7 +367,7 @@ func findClassRepresentation(h Host, t, dispatchReceiverParameterType sema.TypeI
 		}
 		return 0, false
 	}
-	d := t.Data()
+	d := t.Value()
 	switch t.Kind() {
 	case sema.KClass:
 		e := c.FullyExpandedType(t)

@@ -69,7 +69,7 @@ func (e *MapEnv) ClassSupertypes(class ClassId) ([]TypeId, bool) {
 }
 
 func (e *MapEnv) ExpandTypeAlias(t TypeId) (TypeId, bool) {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KClass {
 		return 0, false
 	}

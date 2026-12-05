@@ -84,7 +84,7 @@ func IsTrivialFlexible(t TypeId) bool {
 var trivialFlexible TypeBoolMemo
 
 func isTrivialFlexible(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	lower, upper := d.Lower, d.Upper
 	lk := lower.Kind()
 	return !IsRaw(t) && !lower.IsMarkedNullable() && lk != KIntersection && lk != KDefinitelyNotNull &&
@@ -152,14 +152,14 @@ func HasFlexibleMarkedNullability(t TypeId) bool {
 
 // ClassIdOfType is ConeKotlinType.classId (0 when not a class type).
 func ClassIdOfType(t TypeId) ClassId {
-	if d := t.LowerBoundIfFlexible().Data(); d.Kind == KClass {
+	if d := t.LowerBoundIfFlexible().Value(); d.Kind == KClass {
 		return d.Class
 	}
 	return 0
 }
 
 func UnwrapLowerBound(t TypeId) TypeId {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KDefinitelyNotNull, KFlexible, KDynamic:
 		return UnwrapLowerBound(d.Lower)
@@ -191,17 +191,17 @@ func IsUnit(t TypeId) bool            { return isBuiltinType(t, StandardClassIDs
 
 // IsPrimitive: a primitive class type not marked nullable.
 func IsPrimitive(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	return d.Kind == KClass && StandardClassIDs().IsPrimitiveType(d.Class) && !d.Nullable
 }
 
 func IsUnsignedTypeOrNullableUnsignedType(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	return d.Kind == KClass && StandardClassIDs().IsUnsignedType(d.Class)
 }
 
 func IsPrimitiveNumberOrUnsignedNumberType(t TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	ids := StandardClassIDs()
 	return d.Kind == KClass && (ids.IsPrimitiveNumberType(d.Class) || ids.IsPrimitiveUnsignedNumberType(d.Class))
 }
@@ -217,7 +217,7 @@ func NewIntersection(types []TypeId, upperBoundForApproximation TypeId) TypeId {
 
 // IntersectionWithUpperBound is ConeIntersectionType.withUpperBound.
 func IntersectionWithUpperBound(t TypeId, upper TypeId) TypeId {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KIntersection {
 		panic("IntersectionWithUpperBound on " + RenderType(t))
 	}
@@ -226,7 +226,7 @@ func IntersectionWithUpperBound(t TypeId, upper TypeId) TypeId {
 
 // IntersectionMapTypes is ConeIntersectionType.mapTypes.
 func IntersectionMapTypes(t TypeId, f func(TypeId) TypeId) TypeId {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != KIntersection {
 		panic("IntersectionMapTypes on " + RenderType(t))
 	}
@@ -328,7 +328,7 @@ func WithArguments(t TypeId, arguments []Projection) TypeId {
 	if projectionsEqual(t.TypeArguments(), arguments) {
 		return t
 	}
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KClass:
 		n := d.Spec()
@@ -392,7 +392,7 @@ func ConeEquals(a, b TypeId) bool {
 	if a == b {
 		return true
 	}
-	da, db := a.Data(), b.Data()
+	da, db := a.Value(), b.Value()
 	equalAttributes := func() bool {
 		x, y := da.Attrs(), db.Attrs()
 		return x.Flags&AttrEnhancedNullability == y.Flags&AttrEnhancedNullability && x.ParameterName == y.ParameterName &&
@@ -502,7 +502,7 @@ func ConvertToNonRawVersion(t TypeId) TypeId {
 		return t
 	}
 	a := RemoveFlags(ptr(Attributes(t)), AttrRaw)
-	if d := t.Data(); d.Kind == KFlexible {
+	if d := t.Value(); d.Kind == KFlexible {
 		return NewFlexible(WithAttributes(d.Lower, a), d.Upper)
 	}
 	return WithAttributes(t, a)

@@ -218,7 +218,7 @@ func collectFromExpansion(ctx *Context, c ts.Context, ty sema.TypeId, previous a
 			return sema.Source{}, false
 		}
 		for _, s := range sources {
-			if s.param == t.Data().Param {
+			if s.param == t.Value().Param {
 				return s.source, true
 			}
 		}

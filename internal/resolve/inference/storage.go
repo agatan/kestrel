@@ -238,7 +238,7 @@ func newConstraintIsUseless(old, new *Constraint) bool {
 }
 
 func isLowerAndFlexibleTypeWithDefNotNullLowerBound(c *Constraint) bool {
-	return c.Kind == Lower && c.Type.Kind() == sema.KFlexible && c.Type.Data().Lower.Kind() == sema.KDefinitelyNotNull
+	return c.Kind == Lower && c.Type.Kind() == sema.KFlexible && c.Type.Value().Lower.Kind() == sema.KDefinitelyNotNull
 }
 
 func isStrongerThanLowerAndFlexibleTypeWithDefNotNullLowerBound(this, other *Constraint) bool {
@@ -248,11 +248,11 @@ func isStrongerThanLowerAndFlexibleTypeWithDefNotNullLowerBound(this, other *Con
 	if this.Type.Kind() != sema.KFlexible || other.Type.Kind() != sema.KFlexible {
 		return false
 	}
-	t, o := this.Type.Data(), other.Type.Data()
+	t, o := this.Type.Value(), other.Type.Value()
 	if o.Lower.Kind() != sema.KDefinitelyNotNull {
 		return false
 	}
-	return t.Lower == o.Lower.Data().Lower && t.Upper == o.Upper
+	return t.Lower == o.Lower.Value().Lower && t.Upper == o.Upper
 }
 
 func simplifyConstraints(list []*Constraint) []*Constraint {

@@ -456,7 +456,7 @@ func typePreservingFlexibilityWrtTypeVariable(h Host, t sema.TypeId, p sema.Type
 	}
 	var flexible sema.TypeId
 	if t.Kind() == sema.KFlexible {
-		d := t.Data()
+		d := t.Value()
 		flexible = sema.FlexibleType(x.WithNullability(d.Lower, false), x.WithNullability(d.Upper, true))
 	} else {
 		flexible = x.ToTrivialFlexibleType(x.WithNullability(t, false))
@@ -483,7 +483,7 @@ func mayExplicitArgumentBeFlexible(h Host, p sema.TypeParamId, visited []sema.Ty
 		case sema.KFlexible:
 			return true
 		case sema.KTypeParameter:
-			if mayExplicitArgumentBeFlexible(h, b.Data().Param, visited) {
+			if mayExplicitArgumentBeFlexible(h, b.Value().Param, visited) {
 				return true
 			}
 		}

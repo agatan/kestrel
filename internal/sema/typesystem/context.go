@@ -258,7 +258,7 @@ func (c Context) TypeConstructorRigid(t TypeId) TypeConstructor {
 		v, forSubtyping, _ := t.Stub()
 		return TypeConstructor{Kind: TCStub, Var: v, ForSubtyping: forSubtyping}
 	}
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case KClass:
 		return ClassConstructor(d.Class)
@@ -307,11 +307,11 @@ func (c Context) IsIntegerLiteralTypeConstructor(tc TypeConstructor) bool {
 }
 
 func (c Context) IsIntegerLiteralConstantTypeConstructor(tc TypeConstructor) bool {
-	return tc.Kind == TCIntegerLiteral && !tc.Type.Data().Lit.IsOperatorResult
+	return tc.Kind == TCIntegerLiteral && !tc.Type.Value().Lit.IsOperatorResult
 }
 
 func (c Context) IsIntegerConstantOperatorTypeConstructor(tc TypeConstructor) bool {
-	return tc.Kind == TCIntegerLiteral && tc.Type.Data().Lit.IsOperatorResult
+	return tc.Kind == TCIntegerLiteral && tc.Type.Value().Lit.IsOperatorResult
 }
 
 func (c Context) IsLocalType(tc TypeConstructor) bool {
@@ -334,7 +334,7 @@ func (c Context) TypeVariableTypeParameter(v TypeVarId) TypeParamId {
 func (c Context) IsIntegerLiteralType(t TypeId) bool { return t.Kind() == KIntegerLiteral }
 
 func (c Context) PossibleIntegerTypes(t TypeId) []TypeId {
-	if d := t.Data(); d.Kind == KIntegerLiteral {
+	if d := t.Value(); d.Kind == KIntegerLiteral {
 		return PossibleIntegerLiteralTypes(d.Lit.Possible)
 	}
 	return nil
@@ -807,7 +807,7 @@ func (c Context) CreateTypeWithUpperBoundForIntersectionResult(first, second Typ
 }
 
 func (c Context) GetUpperBoundForApproximationOfIntersectionType(t TypeId) TypeId {
-	if d := t.Data(); d.Kind == KIntersection {
+	if d := t.Value(); d.Kind == KIntersection {
 		return d.Upper
 	}
 	return 0
@@ -963,7 +963,7 @@ func (c Context) SubstitutionSupertypePolicy(t TypeId) SupertypesPolicy {
 		return SupertypesPolicy{Kind: PolicyLowerIfFlexible}
 	}
 	var sub *ConeSubstitutorByMap
-	if d := t.Data(); d.Kind == KClass {
+	if d := t.Value(); d.Kind == KClass {
 		params := c.Env.ClassTypeParameters(d.Class)
 		n := min(len(params), len(d.Args()))
 		pairs := make([]ParamSubstitution, n)
@@ -990,7 +990,7 @@ func (c Context) CreateSubstitutorForSuperTypes(base TypeId) (*ConeSubstitutorBy
 	if !IsLookupTagBased(base) {
 		return nil, false
 	}
-	d := base.Data()
+	d := base.Value()
 	if d.Kind != KClass {
 		return nil, true
 	}
@@ -1020,7 +1020,7 @@ func (c Context) FunctionTypeKind(t TypeId) (FunctionTypeKind, bool) {
 	if !IsClassLike(l) {
 		return 0, false
 	}
-	if d := c.FullyExpandedType(l).Data(); d.Kind == KClass {
+	if d := c.FullyExpandedType(l).Value(); d.Kind == KClass {
 		return FunctionTypeKindOf(d.Class)
 	}
 	return 0, false

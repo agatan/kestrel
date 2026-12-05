@@ -96,7 +96,7 @@ func propertyTypeParametersChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	collect = func(t sema.TypeId) {
 		t = t.LowerBoundIfFlexible()
 		if t.Kind() == sema.KDefinitelyNotNull {
-			t = t.Data().Lower
+			t = t.Value().Lower
 		}
 		if slices.Contains(used, t) {
 			return
@@ -108,7 +108,7 @@ func propertyTypeParametersChecker(ctx *Context, d *DeclNode, r *Reporter) {
 			}
 		}
 		if t.Kind() == sema.KTypeParameter {
-			name := t.Data().Param.Data().Name
+			name := t.Value().Param.Data().Name
 			for _, own := range params {
 				if own.p.Data().Name != name {
 					continue
@@ -129,7 +129,7 @@ func propertyTypeParametersChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	var usedNames []sema.Name
 	for _, t := range used {
 		if t.Kind() == sema.KTypeParameter {
-			usedNames = append(usedNames, t.Data().Param.Data().Name)
+			usedNames = append(usedNames, t.Value().Param.Data().Name)
 		}
 	}
 	for _, x := range params {
@@ -153,7 +153,7 @@ func isDeclaredMethodOfAny(ctx *Context, f sema.CallableSymbol, name string) boo
 			return false
 		}
 		t := fullyExpanded(ctx, sig.ValueParameters[0].Type)
-		return t.Kind() == sema.KClass && t.Data().Nullable && t.Data().Class == sema.StandardClassIDs().Any
+		return t.Kind() == sema.KClass && t.Value().Nullable && t.Value().Class == sema.StandardClassIDs().Any
 	}
 	return false
 }
@@ -322,7 +322,7 @@ func missingConstructorKeywordChecker(ctx *Context, d *DeclNode, r *Reporter) {
 }
 
 func containsTypeParameterType(t sema.TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KTypeParameter:
 		return true
@@ -381,7 +381,7 @@ func delegateUsesExtensionPropertyTypeParameterChecker(ctx *Context, d *DeclNode
 	unwrap := func(t sema.TypeId) sema.TypeId {
 		t = t.LowerBoundIfFlexible()
 		if t.Kind() == sema.KDefinitelyNotNull {
-			return t.Data().Lower
+			return t.Value().Lower
 		}
 		return t
 	}
@@ -419,10 +419,10 @@ func delegateUsesExtensionPropertyTypeParameterChecker(ctx *Context, d *DeclNode
 			var asParam sema.TypeParamId
 			switch l.Kind() {
 			case sema.KTypeParameter:
-				asParam = l.Data().Param
+				asParam = l.Value().Param
 			case sema.KDefinitelyNotNull:
-				if o := l.Data().Lower; o.Kind() == sema.KTypeParameter {
-					asParam = o.Data().Param
+				if o := l.Value().Lower; o.Kind() == sema.KTypeParameter {
+					asParam = o.Value().Param
 				}
 			}
 			if asParam != 0 && slices.Contains(params, asParam) && propertyWithTypeParameterType() {

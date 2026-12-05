@@ -148,7 +148,7 @@ func (v *exprEvaluator) hasAllowedCompileTimeType(e ExprNode) bool {
 	t := v.expanded(e.Expr.Ty)
 	switch t.Kind() {
 	case sema.KClass:
-		return !t.Data().Nullable && isConstType(t.Data().Class)
+		return !t.Value().Nullable && isConstType(t.Value().Class)
 	case sema.KIntegerLiteral, sema.KError:
 		return true
 	}

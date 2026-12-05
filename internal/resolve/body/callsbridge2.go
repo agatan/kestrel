@@ -333,7 +333,7 @@ func (b *Transformer) ResolveAndCompleteAnnotationCall(id sema.ExprId, ty sema.T
 		// type keeps its error on the type.
 		missingClass := false
 		if !ty.IsError() && ty.Kind() == sema.KClass {
-			_, ok := b.R.ClassLike(b.Session, ty.Data().Class)
+			_, ok := b.R.ClassLike(b.Session, ty.Value().Class)
 			missingClass = !ok
 		}
 		if missingClass {

@@ -103,14 +103,14 @@ func computeSupertypesMap(c Context, subtypeClass ClassId) supertypesMap {
 	defaultType := ClassType(subtypeClass, args, false)
 	state := c.NewTypeCheckerState(false, true)
 	unresolved := state.AnySupertype(defaultType, func(it TypeId) bool {
-		d := it.Data()
+		d := it.Value()
 		if d.Kind != KClass {
 			return true
 		}
 		_, ok := c.Env.ClassInfo(d.Class)
 		return !ok
 	}, func(supertype TypeId) SupertypesPolicy {
-		d := supertype.Data()
+		d := supertype.Value()
 		if d.Kind != KClass {
 			panic("class-like supertype expected, got " + RenderType(supertype))
 		}

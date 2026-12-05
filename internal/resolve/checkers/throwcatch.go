@@ -94,10 +94,10 @@ func catchParameterChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		param := sema.TypeParamId(0)
 		switch ty.Kind() {
 		case sema.KTypeParameter:
-			param = ty.Data().Param
+			param = ty.Value().Param
 		case sema.KDefinitelyNotNull:
-			if o := ty.Data().Lower; o.Kind() == sema.KTypeParameter {
-				param = o.Data().Param
+			if o := ty.Value().Lower; o.Kind() == sema.KTypeParameter {
+				param = o.Value().Param
 			}
 		}
 		if param != 0 && !param.Data().IsReified {

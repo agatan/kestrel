@@ -35,6 +35,13 @@ const _ = uint32(maxChunks*chunkSize - (TypeIdIndexMask + 1))
 // Tag is the tag of the id.
 func (t TypeId) Tag() uint32 { return uint32(t) >> TypeIdTagShift }
 
+// IsDirect reports whether the type is encoded in the id (a type variable or stub type): it
+// has no slot in the type table, and Data panics on it.
+func (t TypeId) IsDirect() bool {
+	tag := t.Tag()
+	return tag == TypeIdTagTypeVariable || tag == TypeIdTagStub
+}
+
 // IsGlobal reports whether the id is an index of the global type table.
 func (t TypeId) IsGlobal() bool { return uint32(t)>>TypeIdTagShift == TypeIdTagGlobal }
 

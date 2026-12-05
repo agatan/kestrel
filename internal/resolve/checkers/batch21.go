@@ -366,7 +366,7 @@ func (b *deepSubstitutionBuilder) substituteArgument(argument sema.Projection) s
 		return argument
 	}
 	if l := ty.LowerBoundIfFlexible(); l.Kind() == sema.KTypeParameter {
-		if replacement, ok := b.lookup(l.Data().Param); ok {
+		if replacement, ok := b.lookup(l.Value().Param); ok {
 			switch {
 			case replacement.Kind == sema.ProjStar:
 				return sema.StarProjection
@@ -389,7 +389,7 @@ func (b *deepSubstitutionBuilder) substituteType(ty sema.TypeId) sema.TypeId {
 		return ty
 	}
 	c := b.ctx.Types()
-	d := ty.Data()
+	d := ty.Value()
 	switch d.Kind {
 	case sema.KTypeParameter:
 		replacement, ok := b.lookup(d.Param)

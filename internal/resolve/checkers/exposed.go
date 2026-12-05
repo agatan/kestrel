@@ -331,7 +331,7 @@ func (c *exposedChecker) findExposureIn(ty sema.TypeId, base effectiveVisibility
 		return nil, false
 	}
 	*visited = append(*visited, ty)
-	switch d := ty.Data(); {
+	switch d := ty.Value(); {
 	case d.Kind == sema.KClass:
 	case d.Kind == sema.KFlexible && d.Lower.Kind() == sema.KClass:
 		ty = d.Lower

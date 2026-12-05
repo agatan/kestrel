@@ -204,7 +204,7 @@ func withComparisonState(ctx *Context, specific, general *flatSig, then func(les
 	}
 	isLessSpecific := func(s, g sema.TypeId) bool {
 		depends := len(general.typeParameters) > 0 && c.Contains(g, func(t sema.TypeId) bool {
-			return t.Kind() == sema.KTypeParameter && slices.Contains(general.typeParameters, t.Data().Param)
+			return t.Kind() == sema.KTypeParameter && slices.Contains(general.typeParameters, t.Value().Param)
 		})
 		if !depends {
 			return !ts.IsSubtypeOf(c.NewTypeCheckerState(true, false), s, g)

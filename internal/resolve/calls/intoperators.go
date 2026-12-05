@@ -63,7 +63,7 @@ func integerConstantOperatorScope(ss *memberscope.ScopeSession, t sema.TypeId) m
 	if t.Kind() != sema.KIntegerLiteral {
 		return nil
 	}
-	lit := t.Data().Lit
+	lit := t.Value().Lit
 	if !lit.IsOperatorResult {
 		panic("calls: ILT should not be in receiver position")
 	}

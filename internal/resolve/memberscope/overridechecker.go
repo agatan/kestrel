@@ -486,7 +486,7 @@ func IsEquals(env Env, s sema.CallableSymbol) bool {
 		return false
 	}
 	t := typeContext(env).FullyExpandedType(sig.ValueParameters[0].Type)
-	return t.Kind() == sema.KClass && t.Data().Nullable && t.ClassId() == sema.StandardClassIDs().Any
+	return t.Kind() == sema.KClass && t.Value().Nullable && t.ClassId() == sema.StandardClassIDs().Any
 }
 
 // IsHashCode is isHashCode().

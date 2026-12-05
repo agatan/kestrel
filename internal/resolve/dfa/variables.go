@@ -231,7 +231,7 @@ func propertyStabilityOf(d VariableDeclInfo) propertyStability {
 // isFinalType is ConeKotlinType.isFinal(session).
 func isFinalType(t sema.TypeId, h Host) bool {
 	x := h.Ctx()
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KFlexible, sema.KDynamic, sema.KDefinitelyNotNull:
 		return isFinalType(d.Lower, h)

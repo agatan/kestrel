@@ -581,7 +581,7 @@ func isLessSpecific(h Host, cs *inference.System, typeParameters []sema.TypePara
 		return true
 	}
 	depends := len(typeParameters) != 0 && ts.Contains(general, func(t sema.TypeId) bool {
-		return t.Kind() == sema.KTypeParameter && slices.Contains(typeParameters, t.Data().Param)
+		return t.Kind() == sema.KTypeParameter && slices.Contains(typeParameters, t.Value().Param)
 	})
 	if !depends {
 		// AbstractTypeChecker.isSubtypeOf(cs.context, specificType, generalType): error types and

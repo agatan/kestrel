@@ -342,7 +342,7 @@ func upperBoundsChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	for _, b := range bounds {
 		t := fullyExpanded(ctx, b)
 		if t.Kind() == sema.KFlexible {
-			t = t.Data().Lower
+			t = t.Value().Lower
 		}
 		if c := t.ClassId(); c != 0 && isArrayClassId(c) {
 			r.Report(d.Decl.Source, "UPPER_BOUND_CANNOT_BE_ARRAY")

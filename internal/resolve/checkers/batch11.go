@@ -262,7 +262,7 @@ func checkReifiedArgument(ctx *Context, argument sema.TypeId, parameter sema.Typ
 	}
 	switch argument.Kind() {
 	case sema.KTypeParameter:
-		p := argument.Data().Param
+		p := argument.Value().Param
 		if !p.Data().IsReified {
 			factory := "TYPE_PARAMETER_AS_REIFIED"
 			switch {
@@ -275,7 +275,7 @@ func checkReifiedArgument(ctx *Context, argument sema.TypeId, parameter sema.Typ
 		}
 		return
 	case sema.KDefinitelyNotNull:
-		checkReifiedArgument(ctx, argument.Data().Lower, parameter, source, isExplicit, isArray, true, r)
+		checkReifiedArgument(ctx, argument.Value().Lower, parameter, source, isExplicit, isArray, true, r)
 		if isExplicit {
 			r.Report(source, "DEFINITELY_NON_NULLABLE_AS_REIFIED")
 		}
@@ -301,7 +301,7 @@ func checkReifiedArgument(ctx *Context, argument sema.TypeId, parameter sema.Typ
 			r.ReportDeprecation(source, "TYPE_INTERSECTION_AS_REIFIED", ctx.Language(), name, strings.Join(rendered, ", "))
 		}
 	case sema.KFlexible:
-		checkReifiedArgument(ctx, argument.Data().Lower, parameter, source, isExplicit, isArray, true, r)
+		checkReifiedArgument(ctx, argument.Value().Lower, parameter, source, isExplicit, isArray, true, r)
 	}
 }
 

@@ -212,7 +212,7 @@ func (ss *ScopeSession) SamInfoForPossibleSamType(t sema.TypeId) (SamConversionI
 		f, ok := ss.functionTypeForPossibleSamType(ctx.FullyExpandedType(t))
 		return SamConversionInfo{f, t}, ok
 	case sema.KFlexible:
-		d := t.Data()
+		d := t.Value()
 		lower, ok := ss.SamInfoForPossibleSamType(d.Lower)
 		if !ok {
 			return SamConversionInfo{}, false
@@ -226,7 +226,7 @@ func (ss *ScopeSession) SamInfoForPossibleSamType(t sema.TypeId) (SamConversionI
 		}
 		return SamConversionInfo{ts.NewFlexible(lower.FunctionalType.LowerBoundIfFlexible(), upper.FunctionalType.UpperBoundIfFlexible()), t}, true
 	case sema.KCaptured:
-		if l := t.Data().Constructor.Data().LowerType; l != 0 {
+		if l := t.Value().Constructor.Data().LowerType; l != 0 {
 			return ss.SamInfoForPossibleSamType(l)
 		}
 	}
@@ -266,7 +266,7 @@ func (ss *ScopeSession) substitutorWithUpperBounds(params []sema.TypeParamId, t 
 			case len(bounds) == 0:
 				ty = ts.Standard().NullableAny
 			case ts.Contains(bounds[0], func(x sema.TypeId) bool {
-				return x.Kind() == sema.KTypeParameter && slices.Contains(params, x.Data().Param)
+				return x.Kind() == sema.KTypeParameter && slices.Contains(params, x.Value().Param)
 			}):
 				ty = sema.ErrorType(sema.ErrorKind{Tag: sema.ErrCannotInferTypeParameterType, Param: p,
 					Text: "Parameter " + p.Name().String() + " has a cycle in its upper bounds"})

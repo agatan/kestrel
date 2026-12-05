@@ -275,7 +275,7 @@ func checkUpperBoundType(ctx *Context, a Arena, typeRef sema.TypeRefId, notExpan
 	if len(args) == 0 {
 		return
 	}
-	symbol, ok := ctx.classLike(ty.Data().Class)
+	symbol, ok := ctx.classLike(ty.Value().Class)
 	if !ok || symbol.Data().Like.Tag == sema.LikeTypeAlias {
 		return
 	}
@@ -295,7 +295,7 @@ func checkUpperBoundType(ctx *Context, a Arena, typeRef sema.TypeRefId, notExpan
 // fe10LikeSubstitutor is FE10LikeConeSubstitutor(typeParameters, typeArguments).
 func fe10LikeSubstitutor(params []sema.TypeParamId, args []sema.Projection) substituteFunc {
 	projectionOf := func(t sema.TypeId) (sema.Projection, bool) {
-		d := t.Data()
+		d := t.Value()
 		if d.Kind != sema.KTypeParameter {
 			return sema.Projection{}, false
 		}

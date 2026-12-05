@@ -589,7 +589,7 @@ func implicitTypeArguments(e *ExprNode) []implicitTypeArgument {
 func platformClassMappedToKotlinImplicitTypeArgumentChecker(_ *Context, e *ExprNode, r *Reporter) {
 	for _, a := range implicitTypeArguments(e) {
 		if l := a.ty.LowerBoundIfFlexible(); l.Kind() == sema.KClass {
-			reportPlatformClassMapped(l.Data().Class, a.source, r)
+			reportPlatformClassMapped(l.Value().Class, a.source, r)
 		}
 	}
 }

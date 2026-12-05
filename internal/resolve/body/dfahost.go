@@ -906,7 +906,7 @@ func (b *Transformer) declaredEqualsIsSafeForSmartCast(class sema.ClassSymbol) b
 		sig := calls.SignatureOfCallable(f)
 		isEquals := sig.Receiver == 0 && len(sig.ValueParameters) == 1
 		if isEquals {
-			pd := sig.ValueParameters[0].Type.Data()
+			pd := sig.ValueParameters[0].Type.Value()
 			isEquals = pd.Kind == sema.KClass && pd.Nullable && pd.Class == ids.Any
 		}
 		declaresEquals = declaresEquals || (isEquals && f.Data().DispatchClass == id)

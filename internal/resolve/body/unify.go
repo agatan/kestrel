@@ -88,7 +88,7 @@ func DoUnify(c ts.Context, original, withParams sema.Projection, targets []sema.
 		return true
 	}
 	if withParamsType != 0 && withParamsType.Kind() == sema.KTypeParameter {
-		param := withParamsType.Data().Param
+		param := withParamsType.Value().Param
 		if slices.Contains(targets, param) {
 			if existing, ok := result[param]; ok && existing != original {
 				return false

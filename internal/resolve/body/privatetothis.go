@@ -76,7 +76,7 @@ func oppositeVariance(v sema.Variance) sema.Variance {
 
 // contradictsWith is ConeKotlinType.contradictsWith(requiredVariance).
 func contradictsWith(r *resolver.Resolver, session sema.SessionId, t sema.TypeId, required sema.Variance) bool {
-	d := t.Data()
+	d := t.Value()
 	switch d.Kind {
 	case sema.KTypeParameter:
 		return !allowsPosition(d.Param.Variance(), required)

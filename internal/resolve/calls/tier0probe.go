@@ -67,7 +67,7 @@ func Tier0Classify(h Host, c *Candidate, mode Mode, numCandidates int) Tier0Reas
 	if rt == 0 {
 		return Tier0Receiver
 	}
-	if d := rt.Data(); d.Kind != sema.KClass || d.Nullable || len(d.Args()) != 0 {
+	if d := rt.Value(); d.Kind != sema.KClass || d.Nullable || len(d.Args()) != 0 {
 		return Tier0Receiver
 	}
 	// (4) Exactly one candidate, a member of the receiver, not an implicit invoke.

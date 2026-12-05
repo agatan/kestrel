@@ -368,7 +368,7 @@ func anyTypeAliasChecker(ctx *Context, d *DeclNode, r *Reporter) {
 
 // isDynamicType is ConeDynamicType: the flexible type Nothing..Any? written dynamic.
 func isDynamicType(t sema.TypeId) bool {
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != sema.KFlexible {
 		return false
 	}
@@ -383,7 +383,7 @@ func capturedOuterTypeParameters(ctx *Context, alias sema.ClassSymbol, t sema.Ty
 			capturedOuterTypeParameters(ctx, alias, fullyExpanded(ctx, x), out)
 		}
 	}
-	d := t.Data()
+	d := t.Value()
 	if d.Kind != sema.KTypeParameter {
 		return
 	}

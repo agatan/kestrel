@@ -510,7 +510,7 @@ func checkRepeatableContainer(ctx *Context, annotation, container sema.ClassSymb
 			for _, p := range sig.ValueParameters {
 				if p.Name.String() == "value" {
 					t := fullyExpanded(ctx, p.Type)
-					if t.Kind() == sema.KClass && t.Data().Class == sema.StandardClassIDs().Array {
+					if t.Kind() == sema.KClass && t.Value().Class == sema.StandardClassIDs().Array {
 						if args := t.TypeArguments(); len(args) > 0 {
 							element, _ = args[0].TypeOrNone()
 						}
