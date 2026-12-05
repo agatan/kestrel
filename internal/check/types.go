@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/project"
 	"github.com/agatan/ktrs/internal/resolve/body"
 	"github.com/agatan/ktrs/internal/resolve/checkers"
@@ -192,6 +193,9 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 		}
 	})
 	t2 := time.Now()
+	if err := perfcount.HeapSnapshot("body-end"); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+	}
 	pl.done()
 	for _, ds := range importDiags {
 		header = append(header, ds...)

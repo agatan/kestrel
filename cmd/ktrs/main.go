@@ -101,7 +101,8 @@ func run() int {
 		}()
 	}
 	// KTRS_MEMPROFILE=<file> writes the heap profile at the end of the run (alloc_space shows
-	// what the run allocated, inuse_space what it retains). KTRS_MEMPROFILE_RATE=<bytes> sets
+	// what the run allocated, inuse_space what it retains), or at KTRS_MEMPROFILE_AT=body-end
+	// (the end of the body phase, where the live heap peaks). KTRS_MEMPROFILE_RATE=<bytes> sets
 	// the sampling rate (default 64 KiB; a few hundred bytes for exact per-site object counts).
 	if path := os.Getenv("KTRS_MEMPROFILE"); path != "" {
 		runtime.MemProfileRate = 64 << 10
@@ -114,6 +115,9 @@ func run() int {
 			runtime.MemProfileRate = rate
 		}
 		defer func() {
+			if !perfcount.HeapProfileAtExit() {
+				return // written at KTRS_MEMPROFILE_AT's point (perfcount.HeapSnapshot)
+			}
 			// The profile is as of the last completed GC: without one here, everything
 			// allocated after it (with the batch GC policy, often the whole body phase) is
 			// missing.
