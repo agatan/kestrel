@@ -197,11 +197,12 @@ type SourceClassInfo struct {
 
 // ResolveSession is one FIR source session (a Kotlin compilation).
 type ResolveSession struct {
-	// fixedHierarchies memoizes libraryHierarchyFixed by JVM internal name.
-	fixedHierarchies sync.Map
-	Id               sema.SessionId
-	Name             string
-	Sources          *SourceProvider
+	// fixedHierarchies and libraryClassFiles memoize libraryHierarchyFixed and
+	// libraryClassFileOf by JVM internal name.
+	fixedHierarchies, libraryClassFiles sync.Map
+	Id                                  sema.SessionId
+	Name                                string
+	Sources                             *SourceProvider
 	// Dependencies are the source sessions on the classpath, in classpath order.
 	Dependencies []sema.SessionId
 	// Friends are the sessions whose internal declarations are visible.
@@ -514,48 +515,69 @@ func (r *Resolver) sourceClassLikeExists(session sema.SessionId, id sema.ClassId
 // classFileSupertypes reads the direct supertypes of a library class file
 // (library.JvmLibraryProvider).
 type classFileSupertypes interface {
-	ClassFileSupertypes(internalName string) (supers []string, found bool, err error)
+	ClassFileSupertypes(internalName string) (supers []string, kotlin, found bool, err error)
+}
+
+// libraryClassFile is what libraryHierarchyFixed needs of one class file: its direct
+// supertypes, or plain false when it cannot vouch for the class (no class file, an unreadable
+// one, Kotlin metadata, or a class of the project's sources by that name).
+type libraryClassFile struct {
+	supers []string
+	plain  bool
 }
 
 // libraryHierarchyFixed: the class of the JVM internal name has a class file on the session's
 // library classpath, and so has each of its supertypes, transitively, none of them a class of
-// the project's sources (read from the class files only, without building the classes). Then
-// the class's members, statuses and renderings are the library's and do not change during the
-// analysis. A missing or unreadable class file, a cycle or a very deep hierarchy answers false
-// (the import check stays in the header phases, where the error surfaces as before).
-func (r *Resolver) libraryHierarchyFixed(session sema.SessionId, internalName string, depth int) bool {
+// the project's sources nor a Kotlin class (whose supertypes are those of its metadata, which
+// the header does not give: it stays on the safe side), all read from the class files without
+// building the classes. Then the class's members, statuses and renderings are the library's
+// and do not change during the analysis. The answer depends on the class graph only (a walk
+// over all of it, memoized per root, cycles included), never on the order of the queries.
+// A missing or unreadable class file answers false: the import check stays in the header
+// phases, where the error surfaces as before.
+func (r *Resolver) libraryHierarchyFixed(session sema.SessionId, internalName string) bool {
 	s := r.Session(session)
 	if v, ok := s.fixedHierarchies.Load(internalName); ok {
 		return v.(bool)
 	}
-	fixed := r.computeLibraryHierarchyFixed(session, internalName, depth)
-	s.fixedHierarchies.Store(internalName, fixed)
-	return fixed
+	fixed := true
+	seen := map[string]bool{internalName: true}
+	for queue := []string{internalName}; len(queue) > 0 && fixed; {
+		name := queue[0]
+		queue = queue[1:]
+		f := r.libraryClassFileOf(session, name)
+		if !f.plain {
+			fixed = false
+			break
+		}
+		for _, super := range f.supers {
+			if !seen[super] {
+				seen[super] = true
+				queue = append(queue, super)
+			}
+		}
+	}
+	v, _ := s.fixedHierarchies.LoadOrStore(internalName, fixed)
+	return v.(bool)
 }
 
-func (r *Resolver) computeLibraryHierarchyFixed(session sema.SessionId, internalName string, depth int) bool {
-	if depth > 64 {
-		return false
+// libraryClassFileOf reads one class file for libraryHierarchyFixed (memoized per session).
+func (r *Resolver) libraryClassFileOf(session sema.SessionId, internalName string) libraryClassFile {
+	s := r.Session(session)
+	if v, ok := s.libraryClassFiles.Load(internalName); ok {
+		return v.(libraryClassFile)
 	}
+	f := libraryClassFile{}
+	source := false
 	for _, id := range classIdsOfInternalName(internalName) {
-		if r.sourceClassLikeExists(session, id) {
-			return false
-		}
+		source = source || r.sourceClassLikeExists(session, id)
 	}
-	reader, ok := r.Session(session).Providers.Library.(classFileSupertypes)
-	if !ok {
-		return false
+	if reader, ok := s.Providers.Library.(classFileSupertypes); ok && !source {
+		supers, kotlin, found, err := reader.ClassFileSupertypes(internalName)
+		f = libraryClassFile{supers: supers, plain: err == nil && found && !kotlin}
 	}
-	supers, found, err := reader.ClassFileSupertypes(internalName)
-	if err != nil || !found {
-		return false
-	}
-	for _, super := range supers {
-		if !r.libraryHierarchyFixed(session, super, depth+1) {
-			return false
-		}
-	}
-	return true
+	v, _ := s.libraryClassFiles.LoadOrStore(internalName, f)
+	return v.(libraryClassFile)
 }
 
 // classIdsOfInternalName are the class ids a JVM internal name can stand for: with '$' as the

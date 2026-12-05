@@ -259,7 +259,7 @@ func importReadsHeaderState(r *Resolver, session sema.SessionId, imp *hir.Import
 // library's (Wave 3 B4).
 func (r *Resolver) libraryMemberImportFixed(session sema.SessionId, parent sema.ClassId) bool {
 	for c, ok := parent, true; ok; c, ok = c.Outer() {
-		if r.sourceClassLikeExists(session, c) || !r.libraryHierarchyFixed(session, library.InternalName(c), 0) {
+		if r.sourceClassLikeExists(session, c) || !r.libraryHierarchyFixed(session, library.InternalName(c)) {
 			return false
 		}
 	}

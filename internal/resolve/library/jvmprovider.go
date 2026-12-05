@@ -101,17 +101,18 @@ func readFile(root *classpath.Root, path string) ([]byte, bool, error) {
 
 // ClassFileSupertypes are the JVM internal names of the superclass and interfaces in the class
 // file of internalName, the first on the classpath, read without building the class (found
-// false: no class file).
-func (p *JvmLibraryProvider) ClassFileSupertypes(internalName string) (supers []string, found bool, err error) {
+// false: no class file), and whether the class carries Kotlin metadata (then its Kotlin
+// supertypes come from the metadata, not from these).
+func (p *JvmLibraryProvider) ClassFileSupertypes(internalName string) (supers []string, kotlin, found bool, err error) {
 	buf := readBuffers.Get().(*zip.Buffer)
 	defer readBuffers.Put(buf)
 	res, err := p.classpath.FindClass(internalName, buf)
 	if err != nil || res == nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	class, err := classfile.Parse(res.Bytes)
 	if err != nil {
-		return nil, true, err
+		return nil, false, true, err
 	}
 	if class.SuperClass.Set {
 		supers = append(supers, strings.Clone(class.SuperClass.V))
@@ -119,7 +120,14 @@ func (p *JvmLibraryProvider) ClassFileSupertypes(internalName string) (supers []
 	for _, i := range class.Interfaces {
 		supers = append(supers, strings.Clone(i))
 	}
-	return supers, true, nil
+	if a := class.Annotations; a != nil {
+		for _, x := range append(slices.Clip(a.Visible), a.Invisible...) {
+			if x.TypeDescriptor == "Lkotlin/Metadata;" {
+				kotlin = true
+			}
+		}
+	}
+	return supers, kotlin, true, nil
 }
 
 var readBuffers = sync.Pool{New: func() any { return new(zip.Buffer) }}
