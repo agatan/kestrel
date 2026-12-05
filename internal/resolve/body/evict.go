@@ -85,7 +85,7 @@ func (p *Phase) TryEvict(file sema.FileId) bool {
 	fb.res = resRetiring
 	fb.resMu.Unlock()
 	h := p.R.HirFile(file)
-	for _, id := range releasableBodies(h) {
+	for _, id := range h.ReleasableBodies() {
 		i := id.Idx()
 		fb.bodies[i].Store(releasedBody)
 		h.Bodies[i] = hir.Body{Released: true}
@@ -94,32 +94,6 @@ func (p *Phase) TryEvict(file sema.FileId) bool {
 	fb.res = resEvicted
 	fb.resMu.Unlock()
 	return true
-}
-
-// releasableBodies are the function, constructor and anonymous initializer bodies of a file
-// (not those of functions with a legacy contract): the arenas
-// nothing reads once the file is done.
-func releasableBodies(h *hir.File) []sema.BodyId {
-	var out []sema.BodyId
-	for i := range h.Arena.Decls {
-		var code *hir.Code
-		switch k := h.Arena.Decls[i].Kind.(type) {
-		case *hir.FunctionDecl:
-			if k.Contract == nil {
-				code = k.Body
-			}
-		case *hir.ConstructorDecl:
-			if k.Contract == nil {
-				code = k.Body
-			}
-		case *hir.AnonymousInitializerDecl:
-			code = k.Body
-		}
-		if code != nil && code.Body != 0 {
-			out = append(out, code.Body)
-		}
-	}
-	return out
 }
 
 // checkResident panics for a released body (r: a published one, or nil).

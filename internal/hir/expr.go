@@ -891,6 +891,32 @@ type File struct {
 	Bodies       []Body
 }
 
+// ReleasableBodies are the function, constructor and anonymous initializer bodies of the file
+// (not those of functions with a legacy contract): the arenas nothing reads once the file is
+// done (body.Phase.TryEvict releases them).
+func (f *File) ReleasableBodies() []sema.BodyId {
+	var out []sema.BodyId
+	for i := range f.Arena.Decls {
+		var code *Code
+		switch k := f.Arena.Decls[i].Kind.(type) {
+		case *FunctionDecl:
+			if k.Contract == nil {
+				code = k.Body
+			}
+		case *ConstructorDecl:
+			if k.Contract == nil {
+				code = k.Body
+			}
+		case *AnonymousInitializerDecl:
+			code = k.Body
+		}
+		if code != nil && code.Body != 0 {
+			out = append(out, code.Body)
+		}
+	}
+	return out
+}
+
 func (f *File) Body(id BodyId) *Body {
 	b := &f.Bodies[id.Idx()]
 	if b.Released {

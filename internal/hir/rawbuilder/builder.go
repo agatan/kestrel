@@ -29,7 +29,27 @@ func BuildFile(t *syntax.Tree, fileId sema.FileId) *hir.File {
 func BuildFileWith(t *syntax.Tree, fileId sema.FileId, settings LanguageSettings) *hir.File {
 	b := newBuilder(t, settings)
 	defer b.release()
-	return b.visitKtFile(fileId)
+	f := b.visitKtFile(fileId)
+	separateKeptArenas(f)
+	return f
+}
+
+// separateKeptArenas moves the arenas that stay for the whole analysis (the file's declarations
+// and every body the release keeps: property initializers, accessors, defaults, annotation
+// arguments, ...) out of the builder's slabs into their own allocations (Wave 3 A2). The slabs
+// are shared by all the arenas of the file (payloads 256 at a time, expressions 4,096), so one
+// kept arena would otherwise hold the chunks of the released function bodies around it.
+func separateKeptArenas(f *hir.File) {
+	releasable := map[sema.BodyId]bool{}
+	for _, id := range f.ReleasableBodies() {
+		releasable[id] = true
+	}
+	f.Arena = f.Arena.Clone()
+	for i := range f.Bodies {
+		if !releasable[sema.BodyIdOf(i)] {
+			f.Bodies[i] = f.Bodies[i].Clone()
+		}
+	}
 }
 
 // LanguageSettings are the LanguageFeatures consulted by the raw builder.

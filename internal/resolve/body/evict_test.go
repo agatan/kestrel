@@ -22,7 +22,7 @@ func TestBodyLeases(t *testing.T) {
 	resolver.RunHeaderPhasesSequential(pr.Resolver)
 	p := CreatePhase(pr.Resolver)
 	file := pr.Resolver.Session(0).File(0).Id
-	bodies := releasableBodies(pr.Resolver.HirFile(file))
+	bodies := pr.Resolver.HirFile(file).ReleasableBodies()
 	if len(bodies) != 1 {
 		t.Fatalf("releasable bodies = %v", bodies)
 	}
