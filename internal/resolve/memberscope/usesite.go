@@ -5,6 +5,9 @@ package memberscope
 // abstract scope and lives in javascopes.go.
 
 import (
+	"slices"
+	"sync"
+
 	"github.com/agatan/ktrs/internal/sema"
 )
 
@@ -43,6 +46,162 @@ type ClassUseSiteMemberScope struct {
 	properties              smallMap[sema.Name, *membersEntry]
 	functionsFromSupertypes smallMap[sema.Name, results]
 	propsFromSupertypes     smallMap[sema.Name, *propertiesFromSupertypes]
+	// declaredMask has the bit of every name of the declared scope (bit name % 64); a clear bit
+	// proves the class declares no member of that name. All bits are set when the declared scope
+	// is wrapped (synthesized or delegated members are not in its names).
+	declaredMask uint64
+	// delegatedLists are, per name and kind answered by delegation to the single supertype
+	// scope, the members passed through (the supertype scope's, constructors left out,
+	// properties before fields): one slice where FIR fills functionsFromSupertypes /
+	// propertiesFromSupertypes with a result per member. Their presence is what
+	// processDirectOverridden reads (FIR's caches are filled by processing too).
+	delegatedLists smallMap[delegatedKey, delegatedList]
+}
+
+type delegatedKey struct {
+	name sema.Name
+	kind OverriddenKind
+}
+
+// delegatedList: members, of which the first properties are the properties (the rest fields)
+// for the property kind.
+type delegatedList struct {
+	members    []sema.CallableSymbol
+	properties int
+}
+
+func nameBit(name sema.Name) uint64 { return 1 << (uint32(name) % 64) }
+
+// plainDeclared is the declared scope when it is the class's own declared member scope, whose
+// callable names are exactly the names it has members of (nil: a wrapping scope, with
+// synthesized or delegated members its names may not list).
+func plainDeclared(declared NamesAwareScope) *ClassDeclaredMemberScope {
+	d, _ := declared.(*ClassDeclaredMemberScope)
+	return d
+}
+
+func declaredNameMask(declared NamesAwareScope) uint64 {
+	d := plainDeclared(declared)
+	if d == nil {
+		return ^uint64(0)
+	}
+	var mask uint64
+	for n := range d.CallableNames() {
+		mask |= nameBit(n)
+	}
+	return mask
+}
+
+// delegates reports whether the members of name and kind are exactly those of the single
+// supertype scope: one supertype scope and no declared member of that kind and name. Then the
+// class's results for the name are the supertype scope's members (constructors left out) in its
+// order, as FirTypeIntersectionScopeContext builds them for one scope without an intersection.
+func (s *ClassUseSiteMemberScope) delegates(name sema.Name, kind OverriddenKind) bool {
+	if len(s.superTypeScopes) != 1 {
+		return false
+	}
+	if s.declaredMask&nameBit(name) == 0 {
+		return true
+	}
+	if d := plainDeclared(s.declaredMemberScope); d != nil {
+		_, declared := d.CallableNames()[name]
+		return !declared
+	}
+	v := getVisitor()
+	defer putVisitor(v)
+	if kind == OverriddenFunction {
+		s.declaredMemberScope.ProcessFunctionsByName(name, v.hitFn)
+	} else {
+		s.declaredMemberScope.ProcessPropertiesByName(name, v.hitFn)
+	}
+	return !v.found
+}
+
+// delegatedList is the list of members of a delegated name and kind, collected once.
+func (s *ClassUseSiteMemberScope) delegatedList(name sema.Name, kind OverriddenKind) delegatedList {
+	return s.delegatedLists.getOrInsertWith(delegatedKey{name, kind}, func() delegatedList {
+		v := getVisitor()
+		defer putVisitor(v)
+		var out delegatedList
+		v.list = &out.members
+		if kind == OverriddenFunction {
+			s.superTypeScopes[0].ProcessFunctionsByName(name, v.functionFn)
+			out.properties = len(out.members)
+			return out
+		}
+		s.superTypeScopes[0].ProcessPropertiesByName(name, v.propertyFn)
+		out.properties = len(out.members)
+		out.members = append(out.members, v.fields...)
+		return out
+	})
+}
+
+// visitor holds the state of a delegated lookup, with its callbacks bound once (a closure per
+// lookup would allocate).
+type visitor struct {
+	list   *[]sema.CallableSymbol
+	fields []sema.CallableSymbol
+	found  bool
+
+	functionFn, propertyFn, hitFn func(sema.CallableSymbol)
+}
+
+var visitors = sync.Pool{New: func() any {
+	v := &visitor{}
+	v.functionFn, v.propertyFn, v.hitFn = v.function, v.property, v.hit
+	return v
+}}
+
+func getVisitor() *visitor { return visitors.Get().(*visitor) }
+
+func putVisitor(v *visitor) {
+	clear(v.fields)
+	v.list, v.fields, v.found = nil, v.fields[:0], false
+	visitors.Put(v)
+}
+
+func (v *visitor) function(m sema.CallableSymbol) {
+	if m.Kind() != sema.CallableConstructor {
+		*v.list = append(*v.list, m)
+	}
+}
+
+func (v *visitor) property(m sema.CallableSymbol) {
+	switch m.Kind() {
+	case sema.CallableProperty, sema.CallableSyntheticProperty:
+		*v.list = append(*v.list, m)
+	case sema.CallableField:
+		v.fields = append(v.fields, m)
+	}
+}
+
+func (v *visitor) hit(sema.CallableSymbol) { v.found = true }
+
+// delegatedFunctions passes the functions of name of the single supertype scope to p.
+func (s *ClassUseSiteMemberScope) delegatedFunctions(name sema.Name, p func(sema.CallableSymbol)) {
+	for _, m := range s.delegatedList(name, OverriddenFunction).members {
+		p(m)
+	}
+}
+
+// delegatedProperties passes the properties of name of the single supertype scope to p, then
+// its fields (collectProperties: only properties take part in intersections; fields come
+// after them).
+func (s *ClassUseSiteMemberScope) delegatedProperties(name sema.Name, p func(sema.CallableSymbol)) {
+	for _, m := range s.delegatedList(name, OverriddenProperty).members {
+		p(m)
+	}
+}
+
+// delegatedDirectOverridden is processDirectOverridden for a name answered by delegation:
+// the result for symbol is the member itself in the supertype scope (one hop), when the
+// supertype scope has it among the members of that kind (properties, not fields), and nothing
+// otherwise.
+func (s *ClassUseSiteMemberScope) delegatedDirectOverridden(list delegatedList, symbol sema.CallableSymbol, p func(sema.CallableSymbol, TypeScope) ProcessorAction) ProcessorAction {
+	if slices.Contains(list.members[:list.properties], symbol) && p(symbol, s.superTypeScopes[0]).stop() {
+		return Stop
+	}
+	return None
 }
 
 func unionNames(first NameSet, rest []TypeScope, get func(NamesAwareScope) NameSet) NameSet {
@@ -66,6 +225,7 @@ func NewClassUseSiteMemberScope(ss *ScopeSession, class sema.ClassSymbol, superT
 		supertypeScopeContext: NewTypeIntersectionScopeContext(ss, ss.IntersectionOverrideChecker, superTypeScopes, DefaultType(class), true),
 		callableNames:         unionNames(declared.CallableNames(), superTypeScopes, NamesAwareScope.CallableNames),
 		classifierNames:       unionNames(declared.ClassifierNames(), superTypeScopes, NamesAwareScope.ClassifierNames),
+		declaredMask:          declaredNameMask(declared),
 	}
 }
 
@@ -261,6 +421,11 @@ func (s *ClassUseSiteMemberScope) processDirectOverridden(symbol sema.CallableSy
 		}
 	}
 	if !found {
+		if !ok {
+			if list, delegated := s.delegatedLists.get(delegatedKey{name, kind}); delegated {
+				return s.delegatedDirectOverridden(list, symbol, p)
+			}
+		}
 		var from results
 		var have bool
 		if kind == OverriddenFunction {
@@ -296,6 +461,10 @@ func (s *ClassUseSiteMemberScope) ProcessFunctionsByName(name sema.Name, p func(
 	if _, ok := s.callableNames[name]; !ok {
 		return
 	}
+	if s.delegates(name, OverriddenFunction) {
+		s.delegatedFunctions(name, p)
+		return
+	}
 	for _, m := range s.entry(name, OverriddenFunction).members {
 		p(m)
 	}
@@ -303,6 +472,10 @@ func (s *ClassUseSiteMemberScope) ProcessFunctionsByName(name sema.Name, p func(
 
 func (s *ClassUseSiteMemberScope) ProcessPropertiesByName(name sema.Name, p func(sema.CallableSymbol)) {
 	if _, ok := s.callableNames[name]; !ok {
+		return
+	}
+	if s.delegates(name, OverriddenProperty) {
+		s.delegatedProperties(name, p)
 		return
 	}
 	for _, m := range s.entry(name, OverriddenProperty).members {
@@ -337,6 +510,11 @@ func (s *ClassUseSiteMemberScope) ProcessCallablesByNameOnce(name sema.Name, p f
 	}
 	// collectFunctions / collectProperties without declared members: every supertype result
 	// is non-overridden (collectNonOverriddenDeclarations, case 1).
+	if len(s.superTypeScopes) == 1 {
+		s.delegatedFunctions(name, p)
+		s.delegatedProperties(name, p)
+		return
+	}
 	for _, r := range s.functionsFromSupertypesByName(name) {
 		p(r.ChosenSymbol())
 	}
