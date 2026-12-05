@@ -28,15 +28,22 @@ const (
 // published (under a shard lock or through an atomic counter's owner).
 type store[V any] struct {
 	chunks [maxChunks]atomic.Pointer[[chunkSize]V]
+	// grow serializes the allocation of a missing chunk: without it, every goroutine reaching
+	// a new chunk at once allocated one (up to several hundred KiB each) and all but the
+	// winner of the publication threw theirs away. It is a leaf lock (held for one allocation).
+	grow sync.Mutex
 }
 
 func (s *store[V]) slot(id uint32) *V {
-	c := s.chunks[id>>chunkBits].Load()
+	p := &s.chunks[id>>chunkBits]
+	c := p.Load()
 	if c == nil {
-		c = new([chunkSize]V)
-		if !s.chunks[id>>chunkBits].CompareAndSwap(nil, c) {
-			c = s.chunks[id>>chunkBits].Load()
+		s.grow.Lock()
+		if c = p.Load(); c == nil {
+			c = new([chunkSize]V)
+			p.Store(c)
 		}
+		s.grow.Unlock()
 	}
 	return &c[id&(chunkSize-1)]
 }

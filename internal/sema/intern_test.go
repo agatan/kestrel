@@ -119,3 +119,29 @@ func TestBytesInternerCollidingKeysAcrossChunks(t *testing.T) {
 		}
 	}
 }
+
+// Goroutines reaching a missing chunk at once share one allocation: each slot of the chunk is
+// written once and every goroutine sees the others' writes (no chunk is replaced or dropped).
+func TestStoreSlotConcurrentChunkCreation(t *testing.T) {
+	var s store[uint32]
+	const goroutines = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for g := range goroutines {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			<-start
+			for id := uint32(g); id < 3*chunkSize; id += goroutines {
+				*s.slot(id) = id + 1
+			}
+		}(g)
+	}
+	close(start)
+	wg.Wait()
+	for id := uint32(0); id < 3*chunkSize; id++ {
+		if got := *s.get(id); got != id+1 {
+			t.Fatalf("slot %d = %d, want %d (a chunk was replaced)", id, got, id+1)
+		}
+	}
+}
