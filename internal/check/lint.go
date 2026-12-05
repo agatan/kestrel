@@ -689,6 +689,9 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 		allIssues = append(allIssues, issues...)
 		results = append(results, groupResults)
 	}
+	for _, w := range lint.TakeRegexMatchFailures() {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
 	reasons := make([]string, 0, len(skipped))
 	for r := range skipped {
 		reasons = append(reasons, r)

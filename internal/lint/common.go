@@ -7,8 +7,10 @@ package lint
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
+	"time"
 
 	. "github.com/agatan/ktrs/internal/syntax"
 	"github.com/dlclark/regexp2/v2"
@@ -16,13 +18,17 @@ import (
 
 // JavaRegex is a kotlin.text.Regex. Patterns RE2 accepts are compiled with RE2 (the syntax
 // shared by Java and RE2 behaves the same, in linear time); the others (lookaround,
-// backreferences, possessive quantifiers, atomic groups) with the backtracking engine regexp2,
-// as Java's matcher does. A pattern neither accepts is an *InvalidRegexError: the engine skips
-// the rule with a warning instead of failing the run.
+// backreferences, possessive quantifiers, atomic groups) with the backtracking engine regexp2 in
+// its RE2 mode: `\w`, `\d` and `\s` are ASCII classes as in Java's default (not .NET's Unicode
+// ones), and `$` is the end of the input as on the RE2 path. A pattern neither accepts is an
+// *InvalidRegexError: the engine skips the rule with a warning instead of failing the run. A
+// backtracking match that exceeds btMatchTimeout or btMaxStack counts as no match and is
+// reported by TakeRegexMatchFailures.
 type JavaRegex struct {
 	find, full *regexp.Regexp
 	// findBT, fullBT are the backtracking fallback (nil when RE2 compiled the pattern).
 	findBT, fullBT *regexp2.Regexp
+	pattern        string
 }
 
 // InvalidRegexError is a pattern that neither RE2 nor the backtracking engine compiles.
@@ -53,24 +59,57 @@ func compileJavaRegex(pattern string) (*JavaRegex, error) {
 	if find, err := regexp.Compile(pattern); err == nil {
 		return &JavaRegex{find: find, full: regexp.MustCompile(full)}, nil
 	}
-	// Java's matcher has no backtracking limit: neither has the fallback, so a match never fails.
-	findBT, err := regexp2.Compile(pattern, regexp2.OptionMaxBacktrackingStackSize(-1))
-	if err != nil {
-		return nil, &InvalidRegexError{Pattern: pattern, Err: err}
+	compile := func(p string) (*regexp2.Regexp, error) {
+		re, err := regexp2.Compile(p, regexp2.RE2, regexp2.OptionMaxBacktrackingStackSize(btMaxStack))
+		if err != nil {
+			return nil, &InvalidRegexError{Pattern: pattern, Err: err}
+		}
+		re.MatchTimeout = btMatchTimeout
+		return re, nil
 	}
-	fullBT, err := regexp2.Compile(full, regexp2.OptionMaxBacktrackingStackSize(-1))
+	findBT, err := compile(pattern)
 	if err != nil {
-		return nil, &InvalidRegexError{Pattern: pattern, Err: err}
+		return nil, err
 	}
-	return &JavaRegex{findBT: findBT, fullBT: fullBT}, nil
+	fullBT, err := compile(full)
+	if err != nil {
+		return nil, err
+	}
+	return &JavaRegex{findBT: findBT, fullBT: fullBT, pattern: pattern}, nil
 }
 
-// btMatch is a match of the backtracking engine. Without a backtracking limit or a timeout it
-// cannot fail: an error is a broken invariant.
-func btMatch(re *regexp2.Regexp, s string) *regexp2.Match {
+// The bounds of one backtracking match: catastrophic backtracking on a large file must not hang
+// the run or exhaust memory.
+const (
+	btMatchTimeout = 2 * time.Second
+	btMaxStack     = 1 << 22
+)
+
+// regexMatchFailures are the patterns (pattern -> error text) of backtracking matches that
+// exceeded the bounds since the last TakeRegexMatchFailures.
+var regexMatchFailures sync.Map
+
+// TakeRegexMatchFailures returns, sorted, and forgets the patterns whose backtracking matches
+// were aborted (timeout, backtracking limit) and counted as no match, with the reason: the
+// commands print them as warnings, since findings may be missing.
+func TakeRegexMatchFailures() []string {
+	var out []string
+	regexMatchFailures.Range(func(k, v any) bool {
+		out = append(out, fmt.Sprintf("regex %q: a match was aborted (%v) and counted as no match; findings of its rule may be missing", k, v))
+		regexMatchFailures.Delete(k)
+		return true
+	})
+	slices.Sort(out)
+	return out
+}
+
+// btMatch is a match of the backtracking engine; an aborted match is no match, recorded for
+// TakeRegexMatchFailures.
+func (r *JavaRegex) btMatch(re *regexp2.Regexp, s string) *regexp2.Match {
 	m, err := re.FindStringMatch(s)
 	if err != nil {
-		panic(fmt.Sprintf("lint: regex %q: %v", re.String(), err))
+		regexMatchFailures.LoadOrStore(r.pattern, err.Error())
+		return nil
 	}
 	return m
 }
@@ -78,7 +117,7 @@ func btMatch(re *regexp2.Regexp, s string) *regexp2.Match {
 // Matches is Regex.matches: the entire input matches.
 func (r *JavaRegex) Matches(s string) bool {
 	if r.fullBT != nil {
-		return btMatch(r.fullBT, s) != nil
+		return r.btMatch(r.fullBT, s) != nil
 	}
 	return r.full.MatchString(s)
 }
@@ -86,7 +125,7 @@ func (r *JavaRegex) Matches(s string) bool {
 // ContainsMatchIn is Regex.containsMatchIn.
 func (r *JavaRegex) ContainsMatchIn(s string) bool {
 	if r.findBT != nil {
-		return btMatch(r.findBT, s) != nil
+		return r.btMatch(r.findBT, s) != nil
 	}
 	return r.find.MatchString(s)
 }
@@ -94,7 +133,7 @@ func (r *JavaRegex) ContainsMatchIn(s string) bool {
 // Find is Regex.find(input)?.range as byte offsets.
 func (r *JavaRegex) Find(s string) (int, int, bool) {
 	if r.findBT != nil {
-		m := btMatch(r.findBT, s)
+		m := r.btMatch(r.findBT, s)
 		if m == nil {
 			return 0, 0, false
 		}

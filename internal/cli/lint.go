@@ -170,6 +170,9 @@ func lintCommand(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
 	}
+	for _, w := range lint.TakeRegexMatchFailures() {
+		fmt.Fprintf(env.Stderr, "warning: %s\n", w)
+	}
 	if autoCorrect {
 		if err := writeFixes(sources, issues); err != nil {
 			fmt.Fprintf(env.Stderr, "error: %v\n", err)

@@ -119,3 +119,54 @@ func TestForbiddenCommentJavaRegexes(t *testing.T) {
 		}
 	}
 }
+
+// The backtracking engine reads \w, \d and \s as Java's default ASCII classes (also inside
+// character classes), not as .NET's Unicode ones; lookaround and possessive syntax still work
+// with inline flags.
+func TestJavaRegexFallbackUsesJavaASCIIClasses(t *testing.T) {
+	for _, c := range []struct {
+		pattern, input string
+		matches        bool
+	}{
+		{`\w+(?=!)`, "é!", false},
+		{`\w+(?=!)`, "e!", true},
+		{`[\w]++(?=!)`, "é!", false},
+		{`\d(?=x)`, "٣x", false}, // ARABIC-INDIC DIGIT THREE
+		{`\d(?=x)`, "3x", true},
+		{`a\s(?=b)`, "a b", false},
+		{`a\s(?=b)`, "a b", true},
+		{`(?i)foo(?=BAR)`, "FOObar", true},
+		{`(?u)foo(?=bar)`, "foobar", true},
+	} {
+		r, err := NewJavaRegex(c.pattern)
+		if err != nil {
+			t.Fatalf("%s: %v", c.pattern, err)
+		}
+		if r.findBT == nil {
+			t.Fatalf("%s: not on the backtracking path", c.pattern)
+		}
+		if got := r.ContainsMatchIn(c.input); got != c.matches {
+			t.Errorf("%s on %q: %v", c.pattern, c.input, got)
+		}
+	}
+}
+
+// A catastrophic backtracking match is aborted at the bounds, counts as no match and is
+// reported instead of hanging or panicking.
+func TestJavaRegexAbortedMatchIsNoMatchAndReported(t *testing.T) {
+	TakeRegexMatchFailures()
+	r, err := NewJavaRegex(`(a+)+(?=b)c`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ContainsMatchIn(strings.Repeat("a", 5000) + "!") {
+		t.Error("matched")
+	}
+	got := TakeRegexMatchFailures()
+	if len(got) != 1 || !strings.Contains(got[0], "(a+)+(?=b)c") {
+		t.Errorf("failures: %v", got)
+	}
+	if again := TakeRegexMatchFailures(); len(again) != 0 {
+		t.Errorf("not drained: %v", again)
+	}
+}
