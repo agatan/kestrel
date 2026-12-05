@@ -6,6 +6,21 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## CI readiness on large Gradle + detekt 2 projects (2026-12-06)
+
+Five generic blockers found while running ktrs next to Gradle detekt in CI, fixed:
+- Rule-setting regexes with Java-only syntax (lookaround, possessive quantifiers, ...) exited 2:
+  they now fall back from RE2 to regexp2; a pattern neither compiles skips its rule with a
+  warning.
+- detekt 2.0.0-alpha.7 (detected from the task's detekt-cli, or `--detekt-version`) gets its own
+  defaults and rule sets (`standard-library`, `NoUnusedImports` off, `UnusedParameter` typed,
+  `maxDestructuringEntries` 5, ...); alpha.6 and older models are unchanged (ARCHITECTURE.md).
+- `ktrs lint --baseline` reads a detekt baseline (the reader moved to internal/lint).
+- `ktrs check --detekt-task` / `detektTasks` in ktrs.yml select the detekt tasks to lint (by name
+  or path), so the lint can match CI's plain `detekt` instead of every typed task.
+- The model records verified source roots; ktrs lists them at load time, so added, removed or
+  renamed files no longer need a new Gradle export. YAML multi-line plain scalars are accepted.
+
 ## Diagnostic messages: kotlinc 2.4.21 texts (2026-11-10)
 
 Branch `wip/messages`. `ktrs check` printed `FACTORY: args`; it now prints the kotlinc message

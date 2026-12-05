@@ -1,6 +1,6 @@
 # ktrs status (single snapshot)
 
-Last updated: 2026-12-02 (cutover: the Rust implementation is removed, the Go implementation is the only one, at the repository root; the replaced rows and the Go rewrite log are in HISTORY.md, "2026-12-02: cutover").
+Last updated: 2026-12-06 (CI readiness: Java regexes, detekt 2.0.0-alpha.7 defaults, `ktrs lint --baseline`, `--detekt-task`, source roots in the model; HISTORY.md, "2026-12-06"). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).
@@ -169,7 +169,8 @@ reference project; which public projects join the corpus.
 - **Lint parity is partial.** detekt plugin jars (JVM) do not run (the active rules are warned
   about; port them as custom rules); 1.x configs are emulated for 1.23.8 where its logic is
   deterministic; K1-specific false positives of detekt 1.23 on Kotlin 2.2+ code are not
-  reproduced; creating detekt baselines is not supported.
+  reproduced; creating detekt baselines is not supported; detekt 2.0.0-alpha.7's new rules
+  (all inactive by default) are not ported and are warned about when active.
 - **Binary-only dependencies in a few shapes.** Binary dependency edge cases (a dependency's JVM
   target per module, `-Xmodule-path` passed explicitly, automatic modules, `-Xjdk-release`) are
   not modeled.
