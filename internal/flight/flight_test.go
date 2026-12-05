@@ -101,3 +101,27 @@ func TestWaitSelfIsACycle(t *testing.T) {
 		t.Fatal("waited for itself")
 	}
 }
+
+// An edge whose event already happened is no wait: a goroutine that waited for a finished
+// computation does not make a wait on itself look cyclic before it wakes, and every edge is
+// gone once the waits end.
+func TestEndedEdgesAreNotCycles(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	graph.mu.Lock()
+	if graph.waitsFor == nil {
+		graph.waitsFor = map[uint64]edge{}
+	}
+	// Goroutine 2 waited for goroutine 1's event, which happened; 2 has not woken yet.
+	graph.waitsFor[2] = edge{1, done}
+	graph.mu.Unlock()
+	// Goroutine 1 now waits for 2: not a cycle.
+	other := make(chan struct{})
+	close(other)
+	if !Wait(1, 2, other) {
+		t.Fatal("a wait behind an ended edge was refused as a cycle")
+	}
+	if n := waiting(); n != 0 {
+		t.Fatalf("%d edges left after the waits ended", n)
+	}
+}

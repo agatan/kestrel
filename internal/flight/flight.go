@@ -16,15 +16,34 @@ import (
 	"github.com/agatan/ktrs/internal/goroutine"
 )
 
-// graph is the waits-for relation of the goroutines blocked in Wait.
+// graph is the waits-for relation of the goroutines blocked in Wait: each waiting goroutine's
+// edge to the goroutine it waits for, with the event that ends the wait.
 var graph struct {
 	mu       sync.Mutex
-	waitsFor map[uint64]uint64
+	waitsFor map[uint64]edge
+}
+
+type edge struct {
+	owner uint64
+	done  <-chan struct{}
+}
+
+// ended reports whether the event of a wait happened: the waiter is about to wake and remove
+// its edge, and no longer waits for anybody.
+func (e edge) ended() bool {
+	select {
+	case <-e.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // Wait blocks the calling goroutine g until done is closed, unless that would close a cycle
 // of waiting goroutines (owner, the goroutine that will close done, waits for g directly or
-// through others): then it returns false at once. owner == g is a cycle.
+// through others): then it returns false at once. owner == g is a cycle. Edges whose event
+// already happened (their waiter has not yet woken to remove them) are no waits: the walk
+// drops them, so that a finished computation never makes a later wait look cyclic.
 func Wait(g, owner uint64, done <-chan struct{}) bool {
 	graph.mu.Lock()
 	for o, seen := owner, 0; ; seen++ {
@@ -32,22 +51,36 @@ func Wait(g, owner uint64, done <-chan struct{}) bool {
 			graph.mu.Unlock()
 			return false
 		}
-		next, waits := graph.waitsFor[o]
+		e, waits := graph.waitsFor[o]
+		if waits && e.ended() {
+			delete(graph.waitsFor, o)
+			waits = false
+		}
 		if !waits || seen > len(graph.waitsFor) {
 			break
 		}
-		o = next
+		o = e.owner
 	}
 	if graph.waitsFor == nil {
-		graph.waitsFor = map[uint64]uint64{}
+		graph.waitsFor = map[uint64]edge{}
 	}
-	graph.waitsFor[g] = owner
+	graph.waitsFor[g] = edge{owner, done}
 	graph.mu.Unlock()
 	<-done
 	graph.mu.Lock()
-	delete(graph.waitsFor, g)
+	// A walk may have dropped the edge already (it had ended).
+	if e, ok := graph.waitsFor[g]; ok && e.done == done {
+		delete(graph.waitsFor, g)
+	}
 	graph.mu.Unlock()
 	return true
+}
+
+// waiting is the number of edges in the graph (tests).
+func waiting() int {
+	graph.mu.Lock()
+	defer graph.mu.Unlock()
+	return len(graph.waitsFor)
 }
 
 // Group deduplicates the computations of values by key. The zero value is ready.
