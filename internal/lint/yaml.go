@@ -108,15 +108,16 @@ func ParseYAML(text string) (*YAML, error) {
 		}
 		content := stripComment(raw)
 		trimmed := strings.TrimRight(content, " \t")
+		comment := trimmed != strings.TrimRight(raw, " \t")
 		if strings.TrimSpace(trimmed) == "" {
-			p.lines = append(p.lines, yamlLine{number: n + 1, blank: true, raw: raw})
+			p.lines = append(p.lines, yamlLine{number: n + 1, blank: true, comment: comment, raw: raw})
 			continue
 		}
 		if strings.Contains(trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, " \t"))], "\t") {
 			return nil, fmt.Errorf("invalid YAML: line %d: tab in indentation", n+1)
 		}
 		indent := len(trimmed) - len(strings.TrimLeft(trimmed, " "))
-		p.lines = append(p.lines, yamlLine{number: n + 1, indent: indent, content: trimmed[indent:], raw: raw})
+		p.lines = append(p.lines, yamlLine{number: n + 1, indent: indent, content: trimmed[indent:], comment: comment, raw: raw})
 	}
 	p.skipBlank()
 	if p.pos >= len(p.lines) {
@@ -138,6 +139,8 @@ type yamlLine struct {
 	indent  int
 	content string
 	blank   bool
+	// comment: the line had a `#` comment (stripped from content).
+	comment bool
 	raw     string
 }
 
@@ -345,8 +348,9 @@ func (p *yamlParser) value(rest string, indent int) (*YAML, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A plain scalar continues on the deeper lines that follow (multi-line plain scalar).
-		if c := rest[0]; v.Kind != YNull && c != '"' && c != '\'' && c != '[' && c != '{' && c != '&' && c != '*' && c != '!' {
+		// A plain scalar (null-led ones included) continues on the deeper lines that follow
+		// (multi-line plain scalar), unless a comment ended it on its first line.
+		if c := rest[0]; !p.lines[p.pos-1].comment && c != '"' && c != '\'' && c != '[' && c != '{' && c != '&' && c != '*' && c != '!' {
 			if folded, ok := p.plainContinuation(rest, indent); ok {
 				return &YAML{Kind: YString, Str: folded}, nil
 			}
@@ -370,8 +374,9 @@ func (p *yamlParser) value(rest string, indent int) (*YAML, error) {
 
 // plainContinuation folds the lines deeper than indent that continue the plain scalar first
 // (YAML 1.2, 7.3.3): a line break between two lines is a space, n empty lines are n line breaks.
-// ok is false when no line continues it, or a deeper line is a mapping entry (`k: v` there is
-// invalid YAML: the caller reports it as unexpected content).
+// A comment ends the scalar: a comment-only line stops the folding, a line with a trailing
+// comment is its last line. ok is false when no line continues it, or a deeper line is a mapping
+// entry (`k: v` there is invalid YAML: the caller reports it as unexpected content).
 func (p *yamlParser) plainContinuation(first string, indent int) (string, bool) {
 	var b strings.Builder
 	b.WriteString(first)
@@ -379,6 +384,9 @@ func (p *yamlParser) plainContinuation(first string, indent int) (string, bool) 
 	for j := p.pos; j < len(p.lines); j++ {
 		l := p.lines[j]
 		if l.blank {
+			if l.comment {
+				break
+			}
 			blanks++
 			continue
 		}
@@ -395,6 +403,9 @@ func (p *yamlParser) plainContinuation(first string, indent int) (string, bool) 
 		}
 		b.WriteString(l.content)
 		blanks, end = 0, j+1
+		if l.comment {
+			break
+		}
 	}
 	if end == p.pos {
 		return "", false

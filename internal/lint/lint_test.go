@@ -514,3 +514,39 @@ func TestYAMLMultilinePlainScalars(t *testing.T) {
 		t.Error("accepted a mapping entry continuing a plain scalar")
 	}
 }
+
+// A null-led plain scalar continues like any other (`~ more` is a string); a comment ends a
+// plain scalar: after a comment on its first line or a comment-only line, a deeper line is not
+// part of it (invalid YAML), and a trailing comment on a continuation line ends it there.
+func TestYAMLMultilinePlainScalarsNullsAndComments(t *testing.T) {
+	doc, err := ParseYAML("a: ~\n  more\nb: null\n  text\nc: one\n  two # note\nd: x\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"a": "~ more", "b": "null text", "c": "one two", "d": "x"} {
+		if got := doc.Get(k); got == nil || got.Kind != YString || got.Str != want {
+			t.Errorf("%s: %+v, want %q", k, got, want)
+		}
+	}
+	if got := doc.Get("a"); got.Kind == YNull {
+		t.Error("a is null")
+	}
+	for _, bad := range []string{
+		"a: one # note\n  two\n",
+		"a: one\n  # note\n  two\n",
+		"a: one\n  two # note\n  three\n",
+		"- one # note\n  two\n",
+	} {
+		if v, err := ParseYAML(bad); err == nil {
+			t.Errorf("%q accepted: %+v", bad, v)
+		}
+	}
+	// A comment-only line between keys still ends nothing but the scalar.
+	doc, err = ParseYAML("a: one\n  two\n  # note\nb: x\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Get("a").Str != "one two" || doc.Get("b").Str != "x" {
+		t.Errorf("%+v %+v", doc.Get("a"), doc.Get("b"))
+	}
+}
