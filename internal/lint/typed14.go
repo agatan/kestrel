@@ -70,7 +70,7 @@ func init() {
 	register("UnusedPrivateFunction", func(meta *RuleMeta, cfg *Config) (Rule, error) {
 		allowed, err := NewJavaRegex(cfg.String("allowedNames", ""))
 		if err != nil {
-			return nil, invalidConfig(meta, "allowedNames", err.Error())
+			return nil, invalidRegexConfig(meta, "allowedNames", err.Error(), err)
 		}
 		return ruleFunc(func(ctx *FileContext) {
 			s, ok := ctx.Semantic()
@@ -197,7 +197,7 @@ func init() {
 	register("UnusedPrivateProperty", func(meta *RuleMeta, cfg *Config) (Rule, error) {
 		allowed, err := NewJavaRegex(cfg.String("allowedNames", "ignored|expected|serialVersionUID"))
 		if err != nil {
-			return nil, invalidConfig(meta, "allowedNames", err.Error())
+			return nil, invalidRegexConfig(meta, "allowedNames", err.Error(), err)
 		}
 		detekt1 := emulatesDetekt1(cfg)
 		return ruleFunc(func(ctx *FileContext) {

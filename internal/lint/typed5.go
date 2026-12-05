@@ -264,7 +264,7 @@ func init() {
 		pattern := cfg.String("allowedPattern", "^(is|has|are)")
 		allowed, err := NewJavaRegex(pattern)
 		if err != nil {
-			return nil, invalidConfig(meta, "allowedPattern", err.Error())
+			return nil, invalidRegexConfig(meta, "allowedPattern", err.Error(), err)
 		}
 		return ruleFunc(func(ctx *FileContext) {
 			s, ok := ctx.Semantic()

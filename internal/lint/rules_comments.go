@@ -222,7 +222,7 @@ func init() {
 			// licenseTemplate.toRegex(RegexOption.MULTILINE)
 			r, err := NewJavaRegex("(?m)" + template)
 			if err != nil {
-				return nil, invalidConfig(meta, "licenseTemplate", "invalid regex: "+err.Error())
+				return nil, invalidRegexConfig(meta, "licenseTemplate", "invalid regex: "+err.Error(), err)
 			}
 			re = r
 		}

@@ -126,6 +126,9 @@ func lintCommand(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
 	}
+	for _, w := range engine.Warnings {
+		fmt.Fprintf(env.Stderr, "warning: %s\n", w)
+	}
 	files := lint.CollectFiles(paths, func(w string) { fmt.Fprintf(env.Stderr, "warning: %s\n", w) })
 	sources, err := readAll(files)
 	if err != nil {

@@ -1277,8 +1277,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   read), parallel. C5: the active rules and settings that are not ported yet (with detekt's
   default config, 146 rules; `ignoreAnnotated`/`ignoreFunction` of ported rules) are linted
   without, then listed with exit 2; `--detekt-version 1.x` and custom rules (`--rules`,
-  `ktrs-rules.yml`) exit 2 before linting. Rule settings that are regexes are compiled by RE2:
-  Java-only syntax (lookaround, backreferences) is a configuration error.
+  `ktrs-rules.yml`) exit 2 before linting. Rule settings that are regexes are compiled by RE2;
+  Java-only syntax (lookaround, backreferences, possessive quantifiers) falls back to the
+  backtracking engine regexp2, and a pattern neither compiles skips the rule with a warning.
 - **Oracle.** `TestLintMatchesRust`: `ktrs lint` of both CLIs over the corpus (third_party/kotlin
   and the everyday corpus) with the unported rule sets off: stdout and exit code identical for the
   default settings (18,001 text lines), with rule settings, severities, aliases and path filters,
@@ -1338,8 +1339,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   (`.*(?=\.)` before `\.` is `.*`, elsewhere it never matches), the camel case split of
   `DoubleNegativeLambda`, and `MaxLineLength`'s markdown URL pattern (decided from the final
   `)`: the url is the leading non-space run, the quoted or parenthesized title runs to the end).
-  User-configured patterns still compile with RE2 (a Java-only construct is a configuration
-  error).
+  User-configured patterns compile with RE2 when they can, else with regexp2 (lookaround,
+  backreferences, possessive quantifiers, atomic groups); a pattern neither compiles skips its
+  rule with a warning (2026-12-05).
 - **Speed** (detekt pilot, 1,168 files, the 76 detekt rules of the default config, ktlint off).
   Per-worker reuse of the tree, the kind index, the line index and the KDoc tokens (allocation
   136 MB to 15 MB per run), a glob matcher without the regexp engine for the usual excludes, and

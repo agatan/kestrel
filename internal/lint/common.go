@@ -11,14 +11,28 @@ import (
 	"sync"
 
 	. "github.com/agatan/ktrs/internal/syntax"
+	"github.com/dlclark/regexp2/v2"
 )
 
-// JavaRegex is a kotlin.text.Regex. The Go port compiles it with RE2: the syntax shared by Java
-// and RE2 behaves the same; Java-only syntax (lookaround, backreferences, possessive
-// quantifiers) is a configuration error instead of a different match.
+// JavaRegex is a kotlin.text.Regex. Patterns RE2 accepts are compiled with RE2 (the syntax
+// shared by Java and RE2 behaves the same, in linear time); the others (lookaround,
+// backreferences, possessive quantifiers, atomic groups) with the backtracking engine regexp2,
+// as Java's matcher does. A pattern neither accepts is an *InvalidRegexError: the engine skips
+// the rule with a warning instead of failing the run.
 type JavaRegex struct {
 	find, full *regexp.Regexp
+	// findBT, fullBT are the backtracking fallback (nil when RE2 compiled the pattern).
+	findBT, fullBT *regexp2.Regexp
 }
+
+// InvalidRegexError is a pattern that neither RE2 nor the backtracking engine compiles.
+type InvalidRegexError struct {
+	Pattern string
+	Err     error
+}
+
+func (e *InvalidRegexError) Error() string { return e.Err.Error() }
+func (e *InvalidRegexError) Unwrap() error { return e.Err }
 
 var compiledRegexes sync.Map // pattern -> *JavaRegex
 
@@ -26,27 +40,67 @@ func NewJavaRegex(pattern string) (*JavaRegex, error) {
 	if r, ok := compiledRegexes.Load(pattern); ok {
 		return r.(*JavaRegex), nil
 	}
-	find, err := regexp.Compile(pattern)
+	r, err := compileJavaRegex(pattern)
 	if err != nil {
 		return nil, err
 	}
-	full, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
-	if err != nil {
-		return nil, err
-	}
-	r := &JavaRegex{find: find, full: full}
 	compiledRegexes.Store(pattern, r)
 	return r, nil
 }
 
+func compileJavaRegex(pattern string) (*JavaRegex, error) {
+	full := `\A(?:` + pattern + `)\z`
+	if find, err := regexp.Compile(pattern); err == nil {
+		return &JavaRegex{find: find, full: regexp.MustCompile(full)}, nil
+	}
+	// Java's matcher has no backtracking limit: neither has the fallback, so a match never fails.
+	findBT, err := regexp2.Compile(pattern, regexp2.OptionMaxBacktrackingStackSize(-1))
+	if err != nil {
+		return nil, &InvalidRegexError{Pattern: pattern, Err: err}
+	}
+	fullBT, err := regexp2.Compile(full, regexp2.OptionMaxBacktrackingStackSize(-1))
+	if err != nil {
+		return nil, &InvalidRegexError{Pattern: pattern, Err: err}
+	}
+	return &JavaRegex{findBT: findBT, fullBT: fullBT}, nil
+}
+
+// btMatch is a match of the backtracking engine. Without a backtracking limit or a timeout it
+// cannot fail: an error is a broken invariant.
+func btMatch(re *regexp2.Regexp, s string) *regexp2.Match {
+	m, err := re.FindStringMatch(s)
+	if err != nil {
+		panic(fmt.Sprintf("lint: regex %q: %v", re.String(), err))
+	}
+	return m
+}
+
 // Matches is Regex.matches: the entire input matches.
-func (r *JavaRegex) Matches(s string) bool { return r.full.MatchString(s) }
+func (r *JavaRegex) Matches(s string) bool {
+	if r.fullBT != nil {
+		return btMatch(r.fullBT, s) != nil
+	}
+	return r.full.MatchString(s)
+}
 
 // ContainsMatchIn is Regex.containsMatchIn.
-func (r *JavaRegex) ContainsMatchIn(s string) bool { return r.find.MatchString(s) }
+func (r *JavaRegex) ContainsMatchIn(s string) bool {
+	if r.findBT != nil {
+		return btMatch(r.findBT, s) != nil
+	}
+	return r.find.MatchString(s)
+}
 
 // Find is Regex.find(input)?.range as byte offsets.
 func (r *JavaRegex) Find(s string) (int, int, bool) {
+	if r.findBT != nil {
+		m := btMatch(r.findBT, s)
+		if m == nil {
+			return 0, 0, false
+		}
+		start, n := m.ByteRange()
+		return start, start + n, true
+	}
 	loc := r.find.FindStringIndex(s)
 	if loc == nil {
 		return 0, 0, false
@@ -54,14 +108,33 @@ func (r *JavaRegex) Find(s string) (int, int, bool) {
 	return loc[0], loc[1], true
 }
 
-func (r *JavaRegex) String() string { return r.find.String() }
+func (r *JavaRegex) String() string {
+	if r.findBT != nil {
+		return r.findBT.String()
+	}
+	return r.find.String()
+}
+
+// invalidRegexConfig is invalidConfig for a pattern NewJavaRegex rejected: the error keeps the
+// *InvalidRegexError, so the engine skips the rule with a warning (Engine.Warnings).
+func invalidRegexConfig(meta *RuleMeta, key, msg string, err error) error {
+	return &ruleConfigError{msg: invalidConfig(meta, key, msg).Error(), err: err}
+}
+
+type ruleConfigError struct {
+	msg string
+	err error
+}
+
+func (e *ruleConfigError) Error() string { return e.msg }
+func (e *ruleConfigError) Unwrap() error { return e.err }
 
 // configRegex is config(default) { it.toRegex() }.
 func configRegex(meta *RuleMeta, cfg *Config, key, def string) (*JavaRegex, error) {
 	pattern := cfg.String(key, def)
 	r, err := NewJavaRegex(pattern)
 	if err != nil {
-		return nil, invalidConfig(meta, key, fmt.Sprintf("invalid regex %q: %v", pattern, err))
+		return nil, invalidRegexConfig(meta, key, fmt.Sprintf("invalid regex %q: %v", pattern, err), err)
 	}
 	return r, nil
 }

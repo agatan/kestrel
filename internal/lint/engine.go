@@ -3,6 +3,7 @@ package lint
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -152,6 +153,9 @@ type Engine struct {
 	// Unsupported lists the active rules of the Rust port that the Go port does not implement:
 	// their findings are missing from the results.
 	Unsupported []string
+	// Warnings are rules skipped by configuration problems that do not fail the run: a regex
+	// setting that neither RE2 nor the backtracking engine compiles (InvalidRegexError).
+	Warnings []string
 	// typeResolution is detekt's --analysis-mode full: rules requiring types are instantiated.
 	typeResolution bool
 }
@@ -237,6 +241,10 @@ func (e *Engine) configure(meta *RuleMeta, config, defaults *Config, create func
 		return nil
 	}
 	rule, err := create(cfg)
+	if invalid := (*InvalidRegexError)(nil); errors.As(err, &invalid) {
+		e.Warnings = append(e.Warnings, fmt.Sprintf("%v; the rule %s>%s is skipped", err, meta.RuleSet, meta.ID))
+		return nil
+	}
 	if err != nil {
 		return err
 	}

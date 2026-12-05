@@ -300,9 +300,11 @@ func TestEmptyCodeSpec(t *testing.T) {
 	if got := lintCode(t, "EmptyCatchBlock", "    allowedExceptionNameRegex: foo\n", regexCode); len(got) != 0 {
 		t.Errorf("allowedExceptionNameRegex: %+v", got)
 	}
+	// A regex no engine compiles skips the rule with a warning (JavaRegex).
 	cfg, _ := ParseConfig("empty-blocks:\n  EmptyCatchBlock:\n    allowedExceptionNameRegex: '*foo'\n")
-	if _, err := NewEngine(Providers(), cfg, ""); err == nil || !strings.Contains(err.Error(), "allowedExceptionNameRegex") {
-		t.Errorf("invalid regex: %v", err)
+	e, err := NewEngine(Providers(), cfg, "")
+	if err != nil || len(e.Warnings) != 1 || !strings.Contains(e.Warnings[0], "allowedExceptionNameRegex") {
+		t.Errorf("invalid regex: %v %v", err, e.Warnings)
 	}
 }
 

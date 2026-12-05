@@ -153,7 +153,7 @@ func textOffset(t *Tree, id NodeID) uint32 {
 func pathGlobRegex(meta *RuleMeta, key, glob string) (*JavaRegex, error) {
 	r, err := NewJavaRegex(pathGlobToRegex(glob))
 	if err != nil {
-		return nil, invalidConfig(meta, key, fmt.Sprintf("invalid pattern %q: %v", glob, err))
+		return nil, invalidRegexConfig(meta, key, fmt.Sprintf("invalid pattern %q: %v", glob, err), err)
 	}
 	return r, nil
 }
@@ -196,7 +196,7 @@ func fullyQualifiedNameGlobRegex(meta *RuleMeta, key, glob string) (*JavaRegex, 
 	}
 	r, err := NewJavaRegex(b.String())
 	if err != nil {
-		return nil, invalidConfig(meta, key, fmt.Sprintf("invalid pattern %q: %v", glob, err))
+		return nil, invalidRegexConfig(meta, key, fmt.Sprintf("invalid pattern %q: %v", glob, err), err)
 	}
 	return r, nil
 }

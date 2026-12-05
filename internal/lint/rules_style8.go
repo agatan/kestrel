@@ -28,7 +28,7 @@ func init() {
 			// toRegex(setOf(DOT_MATCHES_ALL, MULTILINE))
 			r, err := NewJavaRegex("(?sm)" + v.Value)
 			if err != nil {
-				return nil, invalidConfig(meta, "comments", "invalid regex "+v.Value+": "+err.Error())
+				return nil, invalidRegexConfig(meta, "comments", "invalid regex "+v.Value+": "+err.Error(), err)
 			}
 			msg := strings.ReplaceAll("This comment contains '%s' that has been defined as forbidden.", "%s", v.Value)
 			if v.HasReason {
@@ -40,7 +40,7 @@ func init() {
 		if a := cfg.String("allowedPatterns", ""); a != "" {
 			r, err := NewJavaRegex(a)
 			if err != nil {
-				return nil, invalidConfig(meta, "allowedPatterns", "invalid regex: "+err.Error())
+				return nil, invalidRegexConfig(meta, "allowedPatterns", "invalid regex: "+err.Error(), err)
 			}
 			allowed = r
 		}

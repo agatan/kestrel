@@ -217,6 +217,7 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		}
 	}
 	unimplemented := map[string][]string{}
+	var engineWarnings []string
 	unportedDetekt1 := map[string]bool{}
 	type keyed struct {
 		key     groupKey
@@ -376,6 +377,11 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 				unimplemented[p.jar] = append(unimplemented[p.jar], unimplementedActiveRules(p, config, implemented)...)
 			}
 		}
+		for _, w := range g.engine.Warnings {
+			if !slices.Contains(engineWarnings, w) {
+				engineWarnings = append(engineWarnings, w)
+			}
+		}
 		g.engine.Autocorrect = k.autoCorrect
 		// Baseline ids need the issues' signatures (part of the cached results).
 		g.engine.Signatures = slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
@@ -401,6 +407,9 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		key.str(k.base).u64(boolU64(k.buildUpon)).u64(boolU64(k.autoCorrect)).u64(boolU64(k.full)).u64(boolU64(g.typed)).u64(uint64(k.dialect)).u64(boolU64(g.engine.Signatures))
 		g.key = key.finish()
 		out = append(out, g)
+	}
+	for _, w := range engineWarnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	warnPlugins(unimplemented, stderr)
 	if len(unportedDetekt1) > 0 {

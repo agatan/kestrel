@@ -217,7 +217,7 @@ func init() {
 		for _, p := range cfg.StringList("forbiddenName", nil) {
 			r, err := NewJavaRegex(pathGlobToRegex(p))
 			if err != nil {
-				return nil, invalidConfig(meta, "forbiddenName", fmt.Sprintf("invalid pattern %q: %v", p, err))
+				return nil, invalidRegexConfig(meta, "forbiddenName", fmt.Sprintf("invalid pattern %q: %v", p, err), err)
 			}
 			forbidden = append(forbidden, r)
 		}

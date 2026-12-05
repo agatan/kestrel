@@ -452,7 +452,7 @@ func init() {
 	register("UnusedVariable", func(meta *RuleMeta, cfg *Config) (Rule, error) {
 		allowed, err := NewJavaRegex(cfg.String("allowedNames", "ignored|_"))
 		if err != nil {
-			return nil, invalidConfig(meta, "allowedNames", err.Error())
+			return nil, invalidRegexConfig(meta, "allowedNames", err.Error(), err)
 		}
 		return ruleFunc(func(ctx *FileContext) {
 			s, ok := ctx.Semantic()
