@@ -10,6 +10,7 @@ import (
 	"fmt"
 	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -62,6 +63,8 @@ const (
 	dialectDetekt1
 	// dialectDetekt1Formatting: detekt 1.x with detekt-formatting on the plugin classpath.
 	dialectDetekt1Formatting
+	// dialectDetekt2Alpha7: detekt 2.0.0-alpha.7 or later (its defaults and rule sets).
+	dialectDetekt2Alpha7
 )
 
 func detekt1Dialect(t *project.DetektTask) (dialect, error) {
@@ -71,6 +74,9 @@ func detekt1Dialect(t *project.DetektTask) (dialect, error) {
 	}
 	if v.Failed {
 		return 0, fmt.Errorf("%s:%s: the detekt classpath could not be resolved by Gradle: %s", t.Project, t.Task, v.Error)
+	}
+	if lint.IsDetekt2Alpha7OrLater(v.Value) {
+		return dialectDetekt2Alpha7, nil
 	}
 	if !lint.IsDetekt1(v.Value) {
 		return dialectDetekt2, nil
@@ -219,6 +225,7 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 	unimplemented := map[string][]string{}
 	var engineWarnings []string
 	unportedDetekt1 := map[string]bool{}
+	unportedAlpha7 := map[string]bool{}
 	type keyed struct {
 		key     groupKey
 		configs []string
@@ -326,7 +333,17 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 			}
 		}
 		g := &lintGroup{taskFiles: kg.files, files: files, autoCorrect: k.autoCorrect, full: k.full, baselines: baselines}
-		if k.dialect != dialectDetekt2 {
+		switch k.dialect {
+		case dialectDetekt2:
+			config = lint.EffectiveConfig(user, k.buildUpon, groupProviders)
+		case dialectDetekt2Alpha7:
+			r := lint.Detekt2Alpha7RulesOf(providers)
+			groupProviders = r.Providers
+			config = lint.Detekt2Alpha7EffectiveConfig(user, k.buildUpon, groupProviders)
+			for _, u := range lint.UnportedActiveRules(config, r.Unported) {
+				unportedAlpha7[u] = true
+			}
+		default:
 			formatting := k.dialect == dialectDetekt1Formatting
 			r := lint.Detekt1RulesOf(providers, formatting)
 			groupProviders = r.Providers
@@ -342,8 +359,6 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 				}
 				g.perTask = append(g.perTask, set)
 			}
-		} else {
-			config = lint.EffectiveConfig(user, k.buildUpon, groupProviders)
 		}
 		var err error
 		if k.full {
@@ -412,6 +427,10 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	warnPlugins(unimplemented, stderr)
+	if len(unportedAlpha7) > 0 {
+		list := slices.Sorted(maps.Keys(unportedAlpha7))
+		fmt.Fprintf(stderr, "warning: detekt 2.0.0-alpha.7+: %d active rules have no ktrs implementation and are not checked: %s (deactivate them in ktrs.yml)\n", len(list), strings.Join(list, ", "))
+	}
 	if len(unportedDetekt1) > 0 {
 		list := slices.Sorted(func(yield func(string) bool) {
 			for u := range unportedDetekt1 {

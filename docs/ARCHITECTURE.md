@@ -86,6 +86,16 @@ absent in older models, which keep the detekt 2 reading).
 - detekt 2 (`internal/lint/default_config.yml`): the 2.0.0-alpha.6 default config below the user config with
   `buildUponDefaultConfig`, the ktlint wrapper as rule set `ktlint`; the build fails on findings of
   severity `error`.
+- detekt 2.0.0-alpha.7 and later 2.x (`detekt2alpha7.go`): the alpha.7 default configs
+  (`detekt2_alpha7_default_config.yml`, `detekt2_alpha7_ktlint_wrapper_config.yml`) over the same
+  ported rules. alpha.7 moved rules of style, performance and potential-bugs into the new rule set
+  `standard-library` (they run, are configured and reported there), switched rules on
+  (`UnusedImport`, `ErrorUsageWithThrowable`, ...) and `ktlint:NoUnusedImports` off, raised
+  `maxDestructuringEntries` to 5, made `UnusedParameter` a type-resolution rule (the plain
+  `detekt` task skips it), renamed `ContextReceiverListWrapping` to `ContextParameterListWrapping`,
+  dropped `ConditionWrapping`, and dropped the per-rule `autoCorrect` setting (ktlint rules always
+  correct under auto-correction). Its shaded ktlint is unchanged. Its new rules are not ported:
+  when active, `ktrs check` and `ktrs lint` warn and do not check them.
 - detekt 1.x (`detekt1.go`): the default config of 1.23.8 (`detekt1_default_config.yml`), plus the
   `formatting` rule set of `detekt1_formatting_config.yml` when `detekt-formatting` is on the
   task's plugin classpath (without it no formatting rule runs, as in detekt 1.x). The ported rules
@@ -110,7 +120,8 @@ absent in older models, which keep the detekt 2 reading).
   (libraries and stdlib of Kotlin 2.2+, metadata > 2.1), does not apply compiler plugins
   (all-open) or treats JSpecify annotations as warnings.
 
-`ktrs lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting).
+`ktrs lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting);
+`--detekt-version 2.0.0-alpha.7` selects the alpha.7 defaults (the default is alpha.6).
 
 What a user of detekt 1.x sees: on a project compiled with Kotlin 2.2 or newer, detekt 1.23.8 cannot
 resolve the stdlib or any library, so its type-resolution rules (`detektMain`/`detektTest`) skip

@@ -30,7 +30,9 @@ empty-blocks,exceptions,naming,performance,potential-bugs,style}, internal/lint/
 of detekt-psi-utils, and internal/lint/default_config.yml is a copy of
 detekt-core/src/main/resources/default-detekt-config.yml; internal/lint/detekt1_default_config.yml
 and detekt1_formatting_config.yml are unmodified copies of the default configurations of
-detekt 1.23.8 (detekt-core and detekt-formatting); the ports have been modified
+detekt 1.23.8 (detekt-core and detekt-formatting); internal/lint/detekt2_alpha7_default_config.yml
+and detekt2_alpha7_ktlint_wrapper_config.yml are unmodified copies of the default configurations
+of detekt 2.0.0-alpha.7 (detekt-core and detekt-rules-ktlint-wrapper); the ports have been modified
 (translated to Rust, then to Go).
 
 This product includes software derived from ktlint (https://github.com/pinterest/ktlint),

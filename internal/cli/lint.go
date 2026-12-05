@@ -81,6 +81,13 @@ func lintCommand(env Env, args []string) int {
 		if u := lint.UnportedActiveRules(config, r.Unported); len(u) > 0 {
 			fmt.Fprintf(env.Stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s\n", len(u), strings.Join(u, ", "))
 		}
+	} else if detektVersion != nil && lint.IsDetekt2Alpha7OrLater(*detektVersion) {
+		r := lint.Detekt2Alpha7RulesOf(providers)
+		providers = r.Providers
+		config = lint.Detekt2Alpha7EffectiveConfig(user, buildUpon, providers)
+		if u := lint.UnportedActiveRules(config, r.Unported); len(u) > 0 {
+			fmt.Fprintf(env.Stderr, "warning: detekt %s: %d active rules have no ktrs implementation and are not checked: %s\n", *detektVersion, len(u), strings.Join(u, ", "))
+		}
 	} else {
 		config = lint.EffectiveConfig(user, buildUpon, providers)
 	}
