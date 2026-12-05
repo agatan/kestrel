@@ -96,7 +96,9 @@ single-supertype names through as one slice per name (Exposed CPU -2%, member sc
 -39%); the inheritance summary of the not-implemented check measured no gain and was not
 adopted. P3 lints each file's type-resolution groups in the body pipeline (wall and CPU
 unchanged, allocation -2%; it orders the cross-file reads for P4) and keeps results of files
-that changed during a run out of the cache. Next is P4 (releasing bodies).
+that changed during a run out of the cache. P4 part 1 releases a file's function bodies once its checkers and typed lint
+ran (live heap -12 to -22%, peak RSS unchanged until P7's memory limit); replacing
+`Body.Clone` by overlays (PR-4b) is measured at 2% of the allocation and waits for a decision.
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),

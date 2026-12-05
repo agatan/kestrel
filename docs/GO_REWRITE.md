@@ -3167,6 +3167,58 @@ after its worker is done but through AwaitFile, which P4 needs to release them. 
 identical to P2 (oracle on the three projects: cold text, checkstyle and JSON, cached runs,
 `--fix` on copies, GOMAXPROCS 1, 2, 4 and 12; `verify.sh`'s edit sequence on pilot).
 
+## Zero-base plan, P4 part 1: releasing function bodies (PR-4a); `Body.Clone` measured
+
+**Review fixes of P3 first.** `oracle.sh` checks the copy's links before it removes the cache
+or rewrites the model (6c8f357d). A pipelined lint result is taken only when the final analysis
+chooses the file it was linted with (a failure of the same path in another session, known only
+at the end, makes `runLint` lint it without a semantic model), and releasing a semantic model
+releases the models of the other files it inspected (46d37f2b).
+
+**PR-4a (824de322).** In the pipelined check, once a file's checkers and typed lint ran, its
+function, constructor and anonymous initializer bodies, raw and resolved, are released. The
+bodies other files read later stay (the pin list): property initializers and delegates (the
+constant evaluator and the initializer kinds of `evaluator.go`, also of non-const
+properties), accessors (the backing field check of `batch14.go`), parameter defaults,
+annotation arguments, enum entries, field initializers, and the bodies of functions with a
+legacy contract (read by `contractsource.go`). `dfa/assignments.go:266` reads the file being
+resolved, never a released one. Residency is a state machine under the file's lock
+(resident, retiring, released) with leases (`AcquireBody`); a released body read again panics
+(`hir.File.Body`, `Phase.Resolved`, `FileResults`), so an unknown reader ends the run with an
+internal error (exit 2) instead of a wrong result. No release with `--fix` (its typed lint runs
+after the phase) or when an active rule reads other files' bodies
+(`SuspendFunWithCoroutineScopeReceiver`, through InspectDeclaration). `KTRS_DISABLE_BODY_EVICT=1`
+keeps every body: outputs equal on the three projects at 1 and 12 threads. A test runs the
+cross-file readers (constant evaluation and annotation arguments, initializer kinds, defaults,
+contracts, an implicit-type cycle) after the file defining them was released, and fails (a
+panic) when a body they read is not pinned (checked by unpinning the property initializers).
+The checker suite does not go through the pipelined check, so it does not exercise the release.
+
+Cold `ktrs check`, P3 (6d641032) against PR-4a (824de322), interleaved, medians (wall, CPU, RSS:
+10 rounds; allocation: 3 rounds; live heap and the flat share of `internal/hir` and
+`resolve/body` in it: `inuse_space` after the final GC, MiB as pprof prints them):
+
+| | pilot P3 / PR-4a | Exposed P3 / PR-4a | komga P3 / PR-4a |
+|---|---|---|---|
+| wall | 0.40 / 0.40 s | 0.59 / 0.60 s | 0.39 / 0.39 s |
+| CPU | 3.87 / 3.79 s | 6.21 / 6.24 s | 3.50 / 3.49 s |
+| allocated | 2,007 / 2,008 MB | 3,188 / 3,216 MB | 2,212 / 2,213 MB |
+| live heap | 436 / **364 MiB (-16%)** | 655 / **513 MiB (-22%)** | 423 / **371 MiB (-12%)** |
+| body live (flat) | 110 / **48 MiB** | 207 / **67 MiB (-68%)** | 88 / **28 MiB** |
+| max RSS | 1,710 / 1,644 MB | 2,027 / 2,061 MB | 1,482 / 1,435 MB |
+
+Peak RSS does not move: under the batch GC policy it follows the allocation since the last GC
+(part P0), not the live heap; P7's memory limit is what turns the smaller live heap into a
+smaller RSS.
+
+**`Body.Clone` after PR-4a (PR-4b not done).** With the function bodies released per file, the
+clones of `WithPrivateBody` are 70 MB of Exposed's 3.1 GB allocation (2.25%), 2.1% of the
+objects and 5.9 MiB (1.1%) of the live heap: the ceiling of replacing them with overlays, under
+the 3% of cold time below which STATUS.md does not pursue micro-optimizations. An overlay has
+to route every write of the transformer to a node payload (358 `Kind` accesses, no
+read/write split today) through copy-on-write, or a write lands on raw HIR that concurrent
+resolutions and the pinned readers share. It waits for a decision.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
