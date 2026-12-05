@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/resolver"
 	"github.com/agatan/ktrs/internal/sema"
 )
@@ -168,6 +169,8 @@ type pipelineState struct {
 	mu           sync.Mutex
 	// failures are the files whose resolution panicked.
 	failures []FileFailure
+	// crit records the critical path (KTRS_PERF_COUNTERS; nil otherwise).
+	crit *critPath
 }
 
 // RunPipelined is RunFor (parallel) where one worker runs IMPLICIT_TYPES and BODY_RESOLVE of a
@@ -202,11 +205,29 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 	}
 	var next atomic.Int64
 	var wg sync.WaitGroup
+	var crit *critPath
+	if perfcount.On {
+		crit = &critPath{start: perfcount.Now()}
+		pl.crit = crit
+	}
 	for range min(runtime.GOMAXPROCS(0), max(len(files), 1)) {
 		wg.Go(func() {
+			var log *[]critWork
+			if crit != nil {
+				log = crit.worker()
+			}
+			runAfter := func(f sema.FileId) {
+				if log == nil {
+					after(f)
+					return
+				}
+				start := perfcount.Now()
+				after(f)
+				*log = append(*log, critWork{file: f, start: start, end: perfcount.Now()})
+			}
 			for {
 				if f, ok := pl.popAhead(); ok {
-					after(f)
+					runAfter(f)
 					continue
 				}
 				i := next.Add(1) - 1
@@ -215,9 +236,15 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 					// finish, then the checkers waiting in ready run. A file resolved ahead by
 					// this worker's last after is queued before popAhead runs again: the loop
 					// only ends with none left.
-					<-pl.implicitDone
+					if crit != nil {
+						start := perfcount.Now()
+						<-pl.implicitDone
+						crit.implicitWait.Add(perfcount.Now() - start)
+					} else {
+						<-pl.implicitDone
+					}
 					if f, ok := pl.popAhead(); ok {
-						after(f)
+						runAfter(f)
 						continue
 					}
 					return
@@ -227,11 +254,21 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 				if !fb.stage.CompareAndSwap(stagePending, stageRunning) {
 					continue // resolved ahead; after runs where it was resolved
 				}
+				if log == nil {
+					p.resolvePipelined(pl, files[i])
+					continue
+				}
+				start := perfcount.Now()
 				p.resolvePipelined(pl, files[i])
+				*log = append(*log, critWork{file: id, resolve: true, start: start, end: perfcount.Now()})
 			}
 		})
 	}
 	wg.Wait()
+	if crit != nil {
+		crit.end = perfcount.Now()
+		lastCritPath.Store(crit)
+	}
 	dropFreeArenas()
 	p.pipeline.Store(nil)
 	t.Failures = pl.failures
@@ -251,6 +288,9 @@ func (p *Phase) resolvePipelined(pl *pipelineState, f fileRef) {
 	}
 	if x == nil && fb.body {
 		x = resolveFileGuarded(p, f, false)
+		if pl.crit != nil && x == nil {
+			countStraightLine(p.R.Session(f.session).File(f.idx))
+		}
 	}
 	pl.mu.Lock()
 	if x != nil {
@@ -323,6 +363,13 @@ func (p *Phase) AwaitFile(file sema.FileId) {
 			p.resolvePipelined(pl, fileRef{session: session, idx: idx})
 			return
 		}
+	}
+	if c := pl.crit; c != nil {
+		start := perfcount.Now()
+		<-fb.done
+		c.awaits.Add(1)
+		c.awaitNanos.Add(perfcount.Now() - start)
+		return
 	}
 	<-fb.done
 }

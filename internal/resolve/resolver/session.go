@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/resolve/providers"
 	"github.com/agatan/ktrs/internal/sema"
@@ -967,6 +968,20 @@ func (e SessionEnv) ClassSupertypes(class sema.ClassId) ([]sema.TypeId, bool) {
 func (e SessionEnv) ExpandTypeAlias(t sema.TypeId) (sema.TypeId, bool) {
 	if t.Kind() != sema.KClass {
 		return 0, false
+	}
+	if _, sampled := aliasLookupTime.Start(); sampled {
+		// The lookup a "not an alias" bit could skip: a memoized one (the first lookup of a
+		// class builds it, which the bit would not save).
+		_, ok := e.R.TypeAlias(e.S, t.ClassId())
+		start := perfcount.Now()
+		e.R.TypeAlias(e.S, t.ClassId())
+		end := perfcount.Now()
+		if ok {
+			aliasHits.Add(64)
+		} else {
+			aliasLookupTime.StopAt(start, end)
+		}
+		aliasLookups.Add(64)
 	}
 	if _, ok := e.R.TypeAlias(e.S, t.ClassId()); !ok {
 		return 0, false

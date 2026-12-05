@@ -262,7 +262,7 @@ func (f *Facade) buildAndPublish(id sema.ClassId) sema.ClassSymbol {
 	if perfcount.On {
 		classRace.Build(start, false)
 		if built != 0 {
-			recordClassBuilt(built)
+			recordClassBuilt(built, perfcount.Now()-start)
 		}
 	}
 	return built

@@ -1059,6 +1059,9 @@ func allPlainArguments(info *CallInfo) bool {
 // the parameter's class (type arguments do not matter then). Anything else is left to
 // CheckArguments.
 func certainArgumentMismatch(h Host, c *Candidate) bool {
+	if start, ok := mismatchTime.Start(); ok {
+		defer mismatchTime.Stop(start)
+	}
 	if c.ExpectedContextParameterCountForInvoke > 0 || c.CallInfo.Name == sema.KnownInvoke {
 		return false
 	}

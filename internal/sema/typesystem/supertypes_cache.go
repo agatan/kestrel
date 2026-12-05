@@ -7,12 +7,26 @@ package typesystem
 // inserted value wins, so the captured types of an entry are stable.
 
 import (
+	"fmt"
+	"io"
 	"sync"
 
+	"github.com/agatan/ktrs/internal/perfcount"
 	. "github.com/agatan/ktrs/internal/sema"
 )
 
 type supertypesMap map[ClassId][]TypeId
+
+// correspondingTime: GetCorrespondingSupertypes (KTRS_PERF_COUNTERS; the
+// Wave 2 W3 gate, times inclusive of the supertype maps computed on the way).
+var correspondingTime perfcount.Sampled
+
+func init() {
+	perfcount.RegisterReport(51, "wave 2 gates: corresponding supertypes (sampled 1/64; times inclusive)", func(w io.Writer, cpuNanos int64) {
+		fmt.Fprintf(w, "  GetCorrespondingSupertypes ~%d, %.1f ms (%.1f%% of CPU)\n", correspondingTime.Calls(),
+			float64(correspondingTime.Nanos())/1e6, perfcount.Pct(correspondingTime.Nanos(), cpuNanos))
+	})
+}
 
 // CorrespondingSupertypesCache is FirCorrespondingSupertypesCache.
 type CorrespondingSupertypesCache struct {
@@ -44,6 +58,9 @@ func (s *CorrespondingSupertypesCache) getValue(c Context, class ClassId) supert
 // GetCorrespondingSupertypes is getCorrespondingSupertypes(type, supertypeConstructor); false
 // for null.
 func GetCorrespondingSupertypes(c Context, t TypeId, superConstructor TypeConstructor) ([]TypeId, bool) {
+	if start, ok := correspondingTime.Start(); ok {
+		defer correspondingTime.Stop(start)
+	}
 	d := t.Data()
 	if d.Kind != KClass || superConstructor.Kind != TCClass {
 		return nil, false

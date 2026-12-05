@@ -9,6 +9,7 @@ package calls
 
 import (
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/inference"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/sema"
@@ -233,6 +234,18 @@ func isHiddenForThisCallSite(h Host, c *Candidate, s sema.CallableSymbol, sink *
 		return false
 	}
 	hidden, deprecated := false, false
+	if perfcount.On {
+		start, sampled := hiddenWalkTime.Start()
+		defer func() {
+			hiddenWalks.Add(1)
+			if hidden || deprecated {
+				hiddenWalksFound.Add(1)
+			}
+			if sampled {
+				hiddenWalkTime.Stop(start)
+			}
+		}()
+	}
 	memberscope.ProcessAllOverridden(c.OriginScope.Type, memberscope.OverriddenFunction, s, func(o sema.CallableSymbol) memberscope.ProcessorAction {
 		switch memberscope.HiddenStatusOfCall(o, superCall, true) {
 		case memberscope.CallVisible:

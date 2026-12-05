@@ -12,6 +12,7 @@ package perfcount
 import (
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
@@ -181,3 +182,46 @@ func CurrentPhase() string {
 	}
 	return ""
 }
+
+// Sampled is a call count and time measured on a random 1/64 of the calls and scaled up: for
+// functions called millions of times, where timing every call would distort what it measures.
+type Sampled struct{ calls, nanos atomic.Int64 }
+
+const sampleRate = 64
+
+// Start begins a call: ok when this call is sampled (then pass start to Stop).
+func (s *Sampled) Start() (start int64, ok bool) { return SampleStart() }
+
+// SampleStart is Start for a Sampled chosen after the call.
+func SampleStart() (start int64, ok bool) {
+	if !On || rand.Uint32()%sampleRate != 0 {
+		return 0, false
+	}
+	return Now(), true
+}
+
+// Stop ends a sampled call started at start (the clock reads' own time taken off).
+func (s *Sampled) Stop(start int64) { s.StopAt(start, Now()) }
+
+// StopAt is Stop with the end read before (work done after it is not counted).
+func (s *Sampled) StopAt(start, end int64) {
+	s.calls.Add(sampleRate)
+	s.nanos.Add(sampleRate * max(end-start-clockOverhead(), 0))
+}
+
+var clockOverheadOnce = sync.OnceValue(func() int64 {
+	// The median of back-to-back clock reads.
+	d := make([]int64, 1001)
+	for i := range d {
+		a := now()
+		d[i] = now() - a
+	}
+	slices.Sort(d)
+	return d[len(d)/2]
+})
+
+func clockOverhead() int64 { return clockOverheadOnce() }
+
+// Calls and Nanos are the estimated totals.
+func (s *Sampled) Calls() int64 { return s.calls.Load() }
+func (s *Sampled) Nanos() int64 { return s.nanos.Load() }

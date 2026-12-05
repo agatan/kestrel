@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/body"
 	"github.com/agatan/ktrs/internal/resolve/calls"
 	"github.com/agatan/ktrs/internal/resolve/resolver"
@@ -186,8 +187,22 @@ func SyntaxErrors(file sema.FileId, tree *syntax.Tree) []resolver.Diagnostic {
 	return out
 }
 
+// run1 runs one checker call as the loops below do (numbered when calls is set).
+func (c *collector) run1(call func()) {
+	if c.calls == nil {
+		call()
+	} else if c.calls.begin() {
+		call()
+		c.calls.end(c.reporter)
+	}
+}
+
 func (c *collector) runDecl(list []DeclarationChecker, d *DeclNode) {
 	for _, f := range list {
+		if perfcount.On {
+			timed(f, func() { c.run1(func() { f(c.ctx, d, c.reporter) }) })
+			continue
+		}
 		if c.calls == nil {
 			f(c.ctx, d, c.reporter)
 		} else if c.calls.begin() {
@@ -199,6 +214,10 @@ func (c *collector) runDecl(list []DeclarationChecker, d *DeclNode) {
 
 func (c *collector) runExpr(list []ExpressionChecker, e *ExprNode) {
 	for _, f := range list {
+		if perfcount.On {
+			timed(f, func() { c.run1(func() { f(c.ctx, e, c.reporter) }) })
+			continue
+		}
 		if c.calls == nil {
 			f(c.ctx, e, c.reporter)
 		} else if c.calls.begin() {
@@ -210,6 +229,10 @@ func (c *collector) runExpr(list []ExpressionChecker, e *ExprNode) {
 
 func (c *collector) runTypeRef(t *TypeRefNode) {
 	for _, f := range c.checkers.Types.TypeRef {
+		if perfcount.On {
+			timed(f, func() { c.run1(func() { f(c.ctx, t, c.reporter) }) })
+			continue
+		}
 		if c.calls == nil {
 			f(c.ctx, t, c.reporter)
 		} else if c.calls.begin() {

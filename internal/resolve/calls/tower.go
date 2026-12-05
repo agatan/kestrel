@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/inference"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/resolve/resolver"
@@ -417,6 +418,13 @@ func (r *towerResolver) runTasks() {
 		}
 		resumed := q.task.started
 		q.task.started = true
+		if q.task.interceptInvokeReceiver {
+			if start, ok := invokeTime.Start(); ok {
+				r.resume(q.task, resumed)
+				invokeTime.Stop(start)
+				continue
+			}
+		}
 		r.resume(q.task, resumed)
 	}
 }
@@ -1036,9 +1044,23 @@ func RunResolver(h Host, info *CallInfo, collector *CandidateCollector, factory 
 	if factory == nil {
 		factory = NewCandidateFactory(h, info)
 	}
+	start, sampled := towerTime.Start()
 	r := takeResolver(h, collector)
 	r.enqueueResolutionTasks(info, factory)
 	r.runTasks()
+	if sampled {
+		towerTime.Stop(start)
+	}
+	if perfcount.On {
+		for _, t := range r.tasks {
+			if t.interceptInvokeReceiver {
+				invokeTasks.Add(1)
+				if c := t.collector; len(c.candidates) == 0 && !c.MetInapplicableCandidate {
+					invokeEmpty.Add(1)
+				}
+			}
+		}
+	}
 	r.release()
 	putResolver(r)
 	return collector

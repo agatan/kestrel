@@ -572,6 +572,9 @@ func shouldSkipCandidateWithInconsistentExtensionReceiver(t *towerContext, scope
 	if e.Kind() != sema.KClass {
 		return false
 	}
+	if start, ok := skipCheckTime.Start(); ok {
+		defer skipCheckTime.Stop(start)
+	}
 	return !t.h.Session().Ctx.IsSubtypeOfTypes(e, starProjected, false)
 }
 

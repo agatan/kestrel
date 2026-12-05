@@ -50,7 +50,36 @@ func typeCensus(w io.Writer) {
 			other++
 		}
 	}
+	// The tags W1b would give (Wave 2 W0-a): rigid class and type parameter types with every
+	// other field of the interning key at its default.
+	var tags [8]int64
+	for id := uint32(firstIndex); id < n; id++ {
+		d := typeTable.Get(id)
+		if d.attrsID != 0 || d.ErrNullable != BoolUnknown || d.ForSubtyping {
+			continue
+		}
+		switch d.Kind {
+		case KClass:
+			tag := 3
+			if d.Nullable {
+				tag++
+			}
+			if d.list.n != 0 {
+				tag += 2
+			}
+			tags[tag]++
+		case KTypeParameter:
+			if !d.Nullable {
+				tags[7]++
+			}
+		}
+	}
 	total := direct + transitive + captured + other
+	defer func() {
+		fmt.Fprintf(w, "  W1b tags: 0x3 class %d (%.1f%%), 0x4 class? %d (%.1f%%), 0x5 class<..> %d (%.1f%%), 0x6 class<..>? %d (%.1f%%), 0x7 type parameter %d (%.1f%%)\n",
+			tags[3], perfcount.Pct(tags[3], total), tags[4], perfcount.Pct(tags[4], total), tags[5], perfcount.Pct(tags[5], total),
+			tags[6], perfcount.Pct(tags[6], total), tags[7], perfcount.Pct(tags[7], total))
+	}()
 	size := int64(unsafe.Sizeof(TypeData{}))
 	fmt.Fprintf(w, "  types %d (%.1f MiB of TypeData at %d B)\n", total, float64(total*size)/(1<<20), size)
 	for _, r := range []struct {
