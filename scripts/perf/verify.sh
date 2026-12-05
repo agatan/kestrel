@@ -15,7 +15,14 @@ fail=0
 
 target=$(python3 -I "$here/edit.py" "$w" path) || exit 1
 cp -p "$target" "$o/edit-target.orig" || exit 1
-trap 'cp -p "$o/edit-target.orig" "$target"' EXIT
+# Put the file back on any exit; a failed restore fails the gate (exit 3), never hides.
+restore() {
+  if ! cp -p "$o/edit-target.orig" "$target" || ! cmp -s "$o/edit-target.orig" "$target"; then
+    echo "RESTORE failed: $target (the original is $o/edit-target.orig)" >&2
+    exit 3
+  fi
+}
+trap restore EXIT
 trap 'exit 130' INT TERM HUP
 
 run() { # label binary step [args]

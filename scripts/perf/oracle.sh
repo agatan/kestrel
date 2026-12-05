@@ -2,7 +2,8 @@
 # Optimization oracle over several workloads (the equivalence gate of every performance phase;
 # the kotlinc gate is the checker conformance suite). For each workload:
 #   - cold, in text, checkstyle and JSON: baseline and candidate stdout and exit codes
-#     byte-identical, then a cached (unchanged) run of each equal to its cold run;
+#     byte-identical, then a cached (unchanged) run of each with the same output and exit
+#     code that analyzes no session again;
 #   - --fix on two copies of the workload (APFS clones where possible, the model rewritten to
 #     the copy's paths): the same stdout, exit code and rewritten sources;
 #   - verify.sh where its edit target exists (cached runs, edits, reverts);
@@ -37,7 +38,10 @@ for w in "$@"; do
         echo $? > "$f.rc"
         completed "$f.err" "$f.rc" "$n $step $side $fmt"
       done
+      # The cached run: the same output and exit code, and no session analyzed again.
       cmp -s "$d/cold-$side-$fmt.out" "$d/warm-$side-$fmt.out" || { echo "DIFF cached $side $fmt"; fail=1; }
+      cmp -s "$d/cold-$side-$fmt.rc" "$d/warm-$side-$fmt.rc" || { echo "DIFF cached exit $side $fmt"; fail=1; }
+      grep -q '^cache: 0/[0-9]* sessions analyzed' "$d/warm-$side-$fmt.err" || { echo "MISS cached $side $fmt: $(grep '^cache: ' "$d/warm-$side-$fmt.err")"; fail=1; }
     done
     if cmp -s "$d/cold-base-$fmt.out" "$d/cold-cand-$fmt.out" && cmp -s "$d/cold-base-$fmt.rc" "$d/cold-cand-$fmt.rc"; then
       echo "cold $fmt identical ($(wc -l < "$d/cold-cand-$fmt.out" | tr -d ' ') lines, exit $(cat "$d/cold-cand-$fmt.rc"))"
@@ -45,29 +49,47 @@ for w in "$@"; do
       echo "cold $fmt DIFF"; fail=1
     fi
   done
-  # --fix rewrites sources: run it on copies.
+  # --fix rewrites sources: run it on copies, outside the workload (real paths compared).
+  wr=$(cd "$w" && pwd -P) || { echo "FIX skipped: no workload $w"; fail=1; continue; }
+  dr=$(cd "$d" && pwd -P) || { echo "FIX skipped: no output directory $d"; fail=1; continue; }
+  case "$dr/" in "$wr"/*)
+    echo "FIX skipped: the output directory $dr is inside the workload $wr"; fail=1; continue ;;
+  esac
   for side in base cand; do
     if [ $side = base ]; then bin=$base; else bin=$cand; fi
-    rm -rf "$d/fix-$side"
-    cp -cR "$w" "$d/fix-$side" 2> /dev/null || cp -R "$w" "$d/fix-$side" || { echo "COPY failed"; fail=1; continue; }
-    rm -rf "$d/fix-$side/build/ktrs/go-cache"
-    # The model names files by absolute path: point it at the copy, and never run --fix while
-    # it still names the original (that would rewrite the workload itself).
-    m="$d/fix-$side/build/ktrs/model.json"
-    sed "s#$w#$d/fix-$side#g" "$m" > "$m.tmp" && mv "$m.tmp" "$m"
-    if grep -q "\"$w[/\"]" "$m"; then echo "FIX skipped: the model still names $w"; fail=1; continue; fi
-    "$bin" check "$d/fix-$side" --fix > "$d/fix-$side.out" 2> "$d/fix-$side.err"
+    c="$dr/fix-$side"
+    rm -rf "$c"
+    cp -cR "$w" "$c" 2> /dev/null || cp -R "$w" "$c" || { echo "COPY failed"; fail=1; continue; }
+    rm -rf "$c/build/ktrs/go-cache"
+    # The model names files by absolute path: point it at the copy (both spellings of the
+    # workload's path), and never run --fix while it still names the original (that would
+    # rewrite the workload itself) or when the rewrite failed.
+    if ! python3 -I - "$c/build/ktrs/model.json" "$w" "$wr" "$c" <<'PY'
+import sys
+model, logical, real, copy = sys.argv[1:]
+text = open(model).read()
+for p in sorted({logical.rstrip('/'), real.rstrip('/')}, key=len, reverse=True):
+    text = text.replace('"' + p + '"', '"' + copy + '"').replace('"' + p + '/', '"' + copy + '/')
+    if ('"' + p + '"') in text or ('"' + p + '/') in text:
+        sys.exit('the model still names ' + p)
+open(model, 'w').write(text)
+PY
+    then
+      echo "FIX skipped ($side): the model could not be pointed at the copy"; fail=1; continue
+    fi
+    "$bin" check "$c" --fix > "$d/fix-$side.out" 2> "$d/fix-$side.err"
     echo $? > "$d/fix-$side.rc"
     completed "$d/fix-$side.err" "$d/fix-$side.rc" "$n fix $side"
-    sed "s#$d/fix-$side#WORKLOAD#g" "$d/fix-$side.out" > "$d/fix-$side.norm"
+    python3 -I -c 'import sys; sys.stdout.write(open(sys.argv[1]).read().replace(sys.argv[2], "WORKLOAD"))' \
+      "$d/fix-$side.out" "$c" > "$d/fix-$side.norm" || { echo "NORMALIZE failed"; fail=1; }
   done
   if cmp -s "$d/fix-base.norm" "$d/fix-cand.norm" && cmp -s "$d/fix-base.rc" "$d/fix-cand.rc" &&
-    diff -rq -x build -x .git -x .gradle "$d/fix-base" "$d/fix-cand" > "$d/fix.diff"; then
+    diff -rq -x build -x .git -x .gradle "$dr/fix-base" "$dr/fix-cand" > "$d/fix.diff"; then
     echo "fix identical"
   else
     echo "fix DIFF (see $d/fix.diff)"; fail=1
   fi
-  rm -rf "$d/fix-base" "$d/fix-cand"
+  rm -rf "$dr/fix-base" "$dr/fix-cand"
   if python3 -I "$here/edit.py" "$w" path > /dev/null 2>&1; then
     sh "$here/verify.sh" "$w" "$d/verify" "$base" "$cand" > "$d/verify.log" 2>&1 || fail=1
     tail -1 "$d/verify.log"
