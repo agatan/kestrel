@@ -32,7 +32,7 @@ func TestParseGCPolicy(t *testing.T) {
 	if p, err := parseGCPolicy("k=0", defaultGCPolicy); err != nil || p.k != 0 || p.gogc != defaultGCPolicy.gogc {
 		t.Fatalf("k=0: %+v, %v", p, err)
 	}
-	for _, bad := range []string{"gogc=0", "k=1", "k=-2", "k=NaN", "min=x", "min=-1", "size=3", "k"} {
+	for _, bad := range []string{"gogc=0", "gogc=2147483648", "gogc=9223372036854775807", "k=1", "k=-2", "k=NaN", "min=x", "min=-1", "size=3", "k"} {
 		if _, err := parseGCPolicy(bad, defaultGCPolicy); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -49,5 +49,18 @@ func TestWatchGC(t *testing.T) {
 	}
 	if n.Load() < 2 {
 		t.Fatalf("watcher ran %d times", n.Load())
+	}
+}
+
+// A small container keeps the default GOGC under a limit; implausible sizes change nothing.
+func TestMemoryPolicy(t *testing.T) {
+	for _, c := range []struct {
+		total uint64
+		want  memoryPolicyKind
+	}{{0, keepDefaults}, {8 << 20, keepDefaults}, {64 << 20, smallMemory}, {256 << 20, smallMemory},
+		{512<<20 - 1, smallMemory}, {512 << 20, batchPolicy}, {32 << 30, batchPolicy}, {1<<46 + 1, keepDefaults}} {
+		if got := memoryPolicy(c.total); got != c.want {
+			t.Errorf("memoryPolicy(%d) = %d, want %d", c.total, got, c.want)
+		}
 	}
 }

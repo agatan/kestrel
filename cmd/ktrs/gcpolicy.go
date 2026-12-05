@@ -53,7 +53,10 @@ func (p gcPolicy) gcLimit(live uint64) int64 {
 }
 
 // applyBatchGCPolicy applies the policy unless GOGC or GOMEMLIMIT is set. Without a known,
-// plausible memory size nothing changes (a cgroup limit of 0 or a few MiB included).
+// plausible memory size nothing changes (a cgroup limit of 0 or a few MiB included). A known
+// size below minPolicyMemory (a small container) keeps the default GOGC, which grows the heap
+// least, with half the size as the memory limit, so that the heap is collected before the
+// kernel's limit is reached.
 // KTRS_GCPOLICY=gogc=<n>,k=<factor>,min=<MiB> overrides the parameters (for measurements;
 // k=0: a fixed limit of maxCap).
 func applyBatchGCPolicy() error {
@@ -61,7 +64,14 @@ func applyBatchGCPolicy() error {
 		return nil
 	}
 	total, ok := physicalMemory()
-	if !ok || !plausibleMemory(total) {
+	if !ok {
+		return nil
+	}
+	switch memoryPolicy(total) {
+	case keepDefaults:
+		return nil
+	case smallMemory:
+		debug.SetMemoryLimit(int64(total / 2))
 		return nil
 	}
 	p := defaultGCPolicy
@@ -88,11 +98,13 @@ func parseGCPolicy(s string, p gcPolicy) (gcPolicy, error) {
 		}
 		switch k {
 		case "gogc":
-			n, err := strconv.Atoi(v)
+			// The runtime keeps the percentage in an int32: a larger value would wrap negative
+			// (a negative GOGC turns the collector off).
+			n, err := strconv.ParseInt(v, 10, 32)
 			if err != nil || n <= 0 {
-				return p, fmt.Errorf("gogc %q: want a positive integer", v)
+				return p, fmt.Errorf("gogc %q: want a positive integer below 2^31", v)
 			}
-			p.gogc = n
+			p.gogc = int(n)
 		case "k":
 			x, err := strconv.ParseFloat(v, 64)
 			if err != nil || x < 0 || (x > 0 && x < 1.1) || math.IsInf(x, 0) || math.IsNaN(x) {
@@ -182,7 +194,27 @@ func armGCSentinel() {
 // defaults).
 func plausibleMemory(total uint64) bool { return total >= minPolicyMemory && total <= maxPolicyMemory }
 
+type memoryPolicyKind int
+
 const (
-	minPolicyMemory = 512 << 20 // below, the default GC configuration is kept
+	keepDefaults memoryPolicyKind = iota // implausible size: no change
+	smallMemory                          // default GOGC, limit of half the size
+	batchPolicy                          // the batch policy
+)
+
+// memoryPolicy is what applyBatchGCPolicy does with a known memory size.
+func memoryPolicy(total uint64) memoryPolicyKind {
+	switch {
+	case total < minKnownMemory || total > maxPolicyMemory:
+		return keepDefaults
+	case total < minPolicyMemory:
+		return smallMemory
+	}
+	return batchPolicy
+}
+
+const (
+	minKnownMemory  = 64 << 20  // below, the size is taken for a misread: no change at all
+	minPolicyMemory = 512 << 20 // below, the default GOGC is kept, with a limit of half the size
 	maxPolicyMemory = 1 << 46   // 64 TiB
 )
