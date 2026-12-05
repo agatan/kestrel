@@ -20,6 +20,9 @@ type Options struct {
 	Fix    bool
 	// TypesOnly: the type check only (kotlinc's diagnostics); the lint is not run.
 	TypesOnly bool
+	// DetektTasks selects the detekt tasks to lint by name or path (--detekt-task; empty: the
+	// `detektTasks` of ktrs.yml, else the default, lintTasks).
+	DetektTasks []string
 	// Version is the ktrs version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
@@ -103,6 +106,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 	// Pass/fail follows the project's detekt autoCorrect like Gradle; files are only written
 	// with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.
 	var groups []*lintGroup
+	nTasks := 0
 	groupsOK := true
 	switch {
 	case o.TypesOnly:
@@ -112,7 +116,13 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pktrs.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
 		groupsOK = false
 	default:
-		groups, groupsOK = prepareLint(model.Detekt, model.RootDir, o.Fix, stderr)
+		selection, err := detektTaskSelection(model.RootDir, o.DetektTasks)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			groupsOK = false
+			break
+		}
+		groups, nTasks, groupsOK = prepareLint(model.Detekt, selection, model.RootDir, o.Fix, stderr)
 	}
 	warn := func(msg string) { fmt.Fprintf(stderr, "warning: %s\n", msg) }
 	st := loadStore(dir, warn)
@@ -276,7 +286,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 			// from the cache; without it every file is linted afresh.
 			pl = nil
 		}
-		lintResult, results = runLint(groups, cached, res, modelPath, typedFiles, out, o.Fix, len(lintTasks(model.Detekt)), pl, contentKeys, stderr)
+		lintResult, results = runLint(groups, cached, res, modelPath, typedFiles, out, o.Fix, nTasks, pl, contentKeys, stderr)
 		if results != nil && fp != nil && !o.Fix && useCache && !changedDuringRun {
 			entries := map[Key]*fileLint{}
 			for gi, keys := range lintKeys {

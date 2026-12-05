@@ -76,3 +76,17 @@ func TestLintBaseline(t *testing.T) {
 		t.Errorf("malformed baseline: exit %d\n%s", exit, stderr)
 	}
 }
+
+func TestCheckDetektTaskFlag(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := Run(Env{Args: []string{"check", "--types-only", "--detekt-task", "detekt"}, Stdout: &out, Stderr: &errOut}); code != 2 || !strings.Contains(errOut.String(), "--detekt-task") {
+		t.Errorf("--detekt-task with --types-only: %d\n%s", code, errOut.String())
+	}
+	errOut.Reset()
+	if code := Run(Env{Args: []string{"check", "--detekt-task"}, Stdout: &out, Stderr: &errOut}); code != 2 || !strings.Contains(errOut.String(), "usage") {
+		t.Errorf("--detekt-task without a value: %d\n%s", code, errOut.String())
+	}
+	if got := splitList(" detekt, :app:detektMain,,"); len(got) != 2 || got[0] != "detekt" || got[1] != ":app:detektMain" {
+		t.Errorf("splitList: %q", got)
+	}
+}

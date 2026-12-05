@@ -20,6 +20,7 @@ const usageText = `usage:
   ktrs --version
 
   ktrs check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
+             [--detekt-task NAME[,NAME...]]
       Type-check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) a
       Gradle project from its model (build/ktrs/model.json). ` + "`./gradlew ktrsCheck`" + ` (Gradle
       plugin ` + "`dev.ktrs`" + ` on the root project) runs the source generators (KSP, ...), exports
@@ -31,6 +32,10 @@ const usageText = `usage:
       --format json    one JSON document on stdout (diagnostics and lint issues with file, line,
                        column, severity, factory/rule, message); progress stays on stderr
       --checkstyle     lint report in checkstyle XML (same as --format checkstyle)
+      --detekt-task    lint only these detekt tasks of the model, by name (detekt, detektMain)
+                       or path (:app:detektMain), repeatable, to match what CI runs; the plain
+                       detekt task lints without type resolution. Default: detektTasks of
+                       ktrs.yml, else every task with a classpath (or every task if none has one)
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
             [--base dir] [--baseline baseline.xml] [--format text|checkstyle] [--auto-correct]
@@ -98,9 +103,10 @@ func parseFormat(name string) (format, bool) {
 }
 
 type checkOptions struct {
-	format    format
-	fix       bool
-	typesOnly bool
+	format      format
+	fix         bool
+	typesOnly   bool
+	detektTasks []string
 }
 
 func checkCommand(env Env, args []string) int {
@@ -117,6 +123,15 @@ func checkCommand(env Env, args []string) int {
 			opts.typesOnly = true
 		case a == "--checkstyle":
 			opts.format = formatCheckstyle
+		case a == "--detekt-task":
+			if i+1 < len(args) {
+				i++
+				opts.detektTasks = append(opts.detektTasks, splitList(args[i])...)
+			} else {
+				bad = true
+			}
+		case strings.HasPrefix(a, "--detekt-task="):
+			opts.detektTasks = append(opts.detektTasks, splitList(strings.TrimPrefix(a, "--detekt-task="))...)
 		case a == "--format":
 			f, ok := formatType(args, &i)
 			if ok {
@@ -151,6 +166,10 @@ func checkCommand(env Env, args []string) int {
 		fmt.Fprintln(env.Stderr, "error: --fix needs the lint: it cannot be combined with --types-only")
 		return notChecked(2)
 	}
+	if opts.typesOnly && len(opts.detektTasks) > 0 {
+		fmt.Fprintln(env.Stderr, "error: --detekt-task selects what to lint: it cannot be combined with --types-only")
+		return notChecked(2)
+	}
 	if opts.typesOnly && opts.format == formatCheckstyle {
 		fmt.Fprintln(env.Stderr, "error: the checkstyle format reports lint issues only: it cannot be combined with --types-only")
 		return notChecked(2)
@@ -167,7 +186,18 @@ func checkCommand(env Env, args []string) int {
 			"(runs the source generators, writes the model and runs ktrs check)\n", model)
 		return notChecked(2)
 	}
-	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, Version: Version}, env.Stdout, env.Stderr)
+	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, Version: Version}, env.Stdout, env.Stderr)
+}
+
+// splitList splits a comma-separated flag value, dropping empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,

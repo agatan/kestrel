@@ -40,18 +40,65 @@ func lintedTask(t *project.DetektTask) bool {
 	return t.Classpath.Failed || len(t.Classpath.Value) > 0
 }
 
-// lintTasks are the detekt tasks `ktrs check` lints: those with a classpath (detektMain, ...:
-// they cover the plain task's files), or, when Gradle resolved none, all of them (the plain
-// detekt task is then what covers the files: no type resolution).
-func lintTasks(detekt []project.DetektTask) []*project.DetektTask {
+// lintTasks are the detekt tasks `ktrs check` lints. Without a selection: those with a
+// classpath (detektMain, ...: they cover the plain task's files), or, when Gradle resolved none,
+// all of them (the plain detekt task is then what covers the files: no type resolution). With a
+// selection (--detekt-task, `detektTasks` of ktrs.yml): the tasks it names, by task name
+// (`detekt`, `detektMain`) or path (`:app:detektMain`), the way CI runs them; a task without a
+// classpath (the plain `detekt`) is linted without type resolution. A name that matches no task
+// is an error: the lint would silently cover less than asked.
+func lintTasks(detekt []project.DetektTask, selection []string) ([]*project.DetektTask, error) {
 	var out []*project.DetektTask
-	any := slices.ContainsFunc(detekt, func(t project.DetektTask) bool { return hasClasspath(&t) })
+	if len(selection) == 0 {
+		any := slices.ContainsFunc(detekt, func(t project.DetektTask) bool { return hasClasspath(&t) })
+		for i := range detekt {
+			if !any || lintedTask(&detekt[i]) {
+				out = append(out, &detekt[i])
+			}
+		}
+		return out, nil
+	}
+	matched := make([]bool, len(selection))
 	for i := range detekt {
-		if !any || lintedTask(&detekt[i]) {
-			out = append(out, &detekt[i])
+		t := &detekt[i]
+		path := strings.TrimRight(t.Project, ":") + ":" + t.Task
+		selected := false
+		for j, name := range selection {
+			if name == t.Task || name == path {
+				matched[j], selected = true, true
+			}
+		}
+		if selected {
+			out = append(out, t)
 		}
 	}
-	return out
+	for j, name := range selection {
+		if !matched[j] {
+			return nil, fmt.Errorf("detekt task %q (--detekt-task or `detektTasks` of %s) matches no detekt task of the model", name, projectConfigFile)
+		}
+	}
+	return out, nil
+}
+
+// detektTaskSelection is the detekt task selection: the command line's, else the `detektTasks`
+// list of ktrs.yml at the project root (nil: the default).
+func detektTaskSelection(rootDir string, cli []string) ([]string, error) {
+	if len(cli) > 0 {
+		return cli, nil
+	}
+	pc := filepath.Join(rootDir, projectConfigFile)
+	if !isFile(pc) {
+		return nil, nil
+	}
+	text, err := os.ReadFile(pc)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := lint.ParseConfig(string(text))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", pc, err)
+	}
+	return cfg.StringList("detektTasks", nil), nil
 }
 
 // dialect is a task's detekt dialect.
@@ -146,18 +193,30 @@ type groupKey struct {
 // prepareLint groups the detekt tasks with a classpath (detektMain, detektTest, ...: they cover
 // the files of the plain detekt task and the generated sources) and builds their engines. Errors
 // are reported; ok false is the lint's exit code 2 then.
-func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr io.Writer) ([]*lintGroup, bool) {
-	fail := func(format string, args ...any) ([]*lintGroup, bool) {
+func prepareLint(detekt []project.DetektTask, selection []string, rootDir string, fix bool, stderr io.Writer) ([]*lintGroup, int, bool) {
+	fail := func(format string, args ...any) ([]*lintGroup, int, bool) {
 		fmt.Fprintf(stderr, "error: "+format+"\n", args...)
-		return nil, false
+		return nil, 0, false
 	}
-	tasks := lintTasks(detekt)
 	if len(detekt) == 0 {
+		if len(selection) > 0 {
+			return fail("detekt tasks %s are selected, but the model has no detekt tasks", strings.Join(selection, ", "))
+		}
 		// The project does not apply detekt: only its compilations are checked.
 		fmt.Fprintln(stderr, "no detekt tasks in the model: lint skipped")
-		return nil, true
+		return nil, 0, true
 	}
-	if !slices.ContainsFunc(tasks, hasClasspath) {
+	tasks, err := lintTasks(detekt, selection)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if len(selection) > 0 {
+		names := make([]string, len(tasks))
+		for i, t := range tasks {
+			names[i] = strings.TrimRight(t.Project, ":") + ":" + t.Task
+		}
+		fmt.Fprintf(stderr, "linting the selected detekt tasks: %s\n", strings.Join(names, ", "))
+	} else if !slices.ContainsFunc(tasks, hasClasspath) {
 		// The project applies detekt but no task has a classpath (a plain detekt task only, or
 		// Gradle could not resolve the source sets' classpaths): lint every task's inputs.
 		names := make([]string, len(tasks))
@@ -441,7 +500,7 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		})
 		fmt.Fprintf(stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s (deactivate them in ktrs.yml)\n", len(list), strings.Join(list, ", "))
 	}
-	return out, true
+	return out, len(tasks), true
 }
 
 func boolU64(b bool) uint64 {

@@ -21,7 +21,7 @@ diagnostics match kotlinc's; it is not yet a replacement for `compileKotlin` as 
 | Command | What it does |
 |---|---|
 | `./gradlew ktrsCheck` | Gradle task of the `dev.ktrs` plugin: runs the source generators (KSP, ...), exports the project model to `build/ktrs/model.json`, runs `ktrs check` |
-| `ktrs check [project-dir]` | Type check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML |
+| `ktrs check [project-dir]` | Type check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--detekt-task NAME` lints only the named detekt tasks |
 | `ktrs lint <paths...>` | Lint files without a Gradle project (detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules ktrs-rules.yml`, `--baseline baseline.xml` (detekt baseline), `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: the 2.0.0-alpha.6 defaults) |
 
 Exit codes: 0 clean, 1 findings, 2 ktrs could not give a verdict (internal error, missing build
@@ -125,10 +125,12 @@ instructions.
   time. `-Pktrs.skipGenerators` runs none of it. The `ktrs` CLI itself never starts Gradle.
 - **Project settings.** `<project>/ktrs.yml` holds ktrs-only settings in detekt config format
   (rules on/off, parameters; overrides the detekt config) plus `excludes` (globs relative to the
-  root, files not linted). Custom rules: `ktrs-rules.yml` next to `detekt.yml`
+  root, files not linted) and `detektTasks` (the detekt tasks to lint, as `--detekt-task`). Custom rules: `ktrs-rules.yml` next to `detekt.yml`
   ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)).
 - **Lint.** ktrs lints every detekt task with type resolution, so typed rules a project's plain
-  `detekt` task never ran can report existing violations. detekt 1.x configs are read as detekt
+  `detekt` task never ran can report existing violations. To lint what CI runs, select the tasks:
+  `ktrs check --detekt-task detekt` (the plain tasks, without type resolution) or
+  `--detekt-task detektMain,:app:detektTest` (names or paths), or `detektTasks` in `ktrs.yml`. detekt 1.x configs are read as detekt
   1.23.8. Rules shipped in detekt plugin jars (JVM) do not run; `ktrs check` warns about their
   active rules, and they can be ported as custom rules.
 - **Incremental cache** (`build/ktrs/go-cache/`): output and exit code are byte-identical to an
