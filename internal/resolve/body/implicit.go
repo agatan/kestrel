@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/agatan/ktrs/internal/flight"
 	"github.com/agatan/ktrs/internal/goroutine"
 	"github.com/agatan/ktrs/internal/hir"
 	"github.com/agatan/ktrs/internal/resolve/calls"
@@ -25,14 +26,13 @@ import (
 // (ImplicitBodyResolveComputationSession). The status Computing is per goroutine (a set only its
 // goroutine reads and writes, so no lock is held across it); declarations resolved on demand are
 // in flight until published, and a goroutine asking for one that another resolves waits for it
-// rather than resolving it again, unless the wait would close a cycle of waiting goroutines.
+// rather than resolving it again, unless the wait would close a cycle of waiting goroutines
+// (flight.Wait: one waits-for graph with the other deduplicated computations).
 type implicitState struct {
 	// computing: goroutine key -> map[sema.CallableSymbol]struct{} (owned by that goroutine).
 	computing sync.Map
 	mu        sync.Mutex
 	inFlight  map[designated]*inFlight
-	// waitsFor: goroutine -> the goroutine whose resolution it waits for.
-	waitsFor map[uint64]uint64
 }
 
 // designated is a declaration resolved along its designation: the member owning a symbol.
@@ -87,31 +87,13 @@ func (p *Phase) resolveOnce(d designated, resolve func()) {
 	s := &p.implicit
 	s.mu.Lock()
 	if s.inFlight == nil {
-		s.inFlight, s.waitsFor = map[designated]*inFlight{}, map[uint64]uint64{}
+		s.inFlight = map[designated]*inFlight{}
 	}
 	if f, ok := s.inFlight[d]; ok && f.owner != g {
-		cycle := false
-		for o, seen := f.owner, 0; ; seen++ {
-			if o == g {
-				cycle = true
-				break
-			}
-			next, waits := s.waitsFor[o]
-			if !waits || seen > len(s.waitsFor) {
-				break
-			}
-			o = next
-		}
-		if !cycle {
-			s.waitsFor[g] = f.owner
-			s.mu.Unlock()
-			<-f.done
-			s.mu.Lock()
-			delete(s.waitsFor, g)
-			s.mu.Unlock()
+		s.mu.Unlock()
+		if flight.Wait(g, f.owner, f.done) {
 			return
 		}
-		s.mu.Unlock()
 		resolve()
 		return
 	}
