@@ -112,6 +112,9 @@ func (s *CorrespondingSupertypesCache) getValue(c Context, class ClassId) supert
 
 // Superclasses are the class and the classes of all its supertypes (ok false: a supertype is
 // unresolved, not a class type, or a function type), computed once per class.
+//
+// Read-only: the slice is the cache's own, shared by every caller and goroutine; writing to it
+// (or sorting it in place) corrupts later answers. Copy it to modify it.
 func Superclasses(c Context, class ClassId) ([]ClassId, bool) {
 	e := c.Env.CorrespondingSupertypesCache().entry(c, class)
 	if sc := e.classes.Load(); sc != nil {
@@ -137,6 +140,10 @@ func Superclasses(c Context, class ClassId) ([]ClassId, bool) {
 
 // GetCorrespondingSupertypes is getCorrespondingSupertypes(type, supertypeConstructor); false
 // for null.
+//
+// Read-only: for a type without arguments the result is the cache's own slice, shared by every
+// caller and goroutine (capped at its length, so an append copies). Writing to an element, or
+// sorting it in place, corrupts later answers; copy it to modify it.
 func GetCorrespondingSupertypes(c Context, t TypeId, superConstructor TypeConstructor) ([]TypeId, bool) {
 	if start, ok := correspondingTime.Start(); ok {
 		defer correspondingTime.Stop(start)
@@ -154,7 +161,7 @@ func GetCorrespondingSupertypes(c Context, t TypeId, superConstructor TypeConstr
 	}
 	results := m[superConstructor.Class]
 	if len(d.Args()) == 0 {
-		// Shared with the cache: callers only read it (a full slice: an append copies).
+		// Shared with the cache (read-only, see above; a full slice: an append copies).
 		return results[:len(results):len(results)], true
 	}
 	policy := c.SubstitutionSupertypePolicy(captureForSubtyping(c, t))

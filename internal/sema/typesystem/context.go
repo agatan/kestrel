@@ -340,6 +340,8 @@ func (c Context) PossibleIntegerTypes(t TypeId) []TypeId {
 	return nil
 }
 
+// FastCorrespondingSupertypes is GetCorrespondingSupertypes: the result may be the cache's
+// shared slice and is read-only.
 func (c Context) FastCorrespondingSupertypes(t TypeId, tc TypeConstructor) ([]TypeId, bool) {
 	return GetCorrespondingSupertypes(c, t, tc)
 }
