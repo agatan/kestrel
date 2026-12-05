@@ -4,6 +4,8 @@ package checkers
 // FirNotImplementedOverrideChecker).
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -116,6 +118,77 @@ func renderMembersPrefixed(ctx *Context, v []sema.CallableSymbol, unwrap bool) s
 	return b.String()
 }
 
+// overrideFindings are the members notImplementedOverrideChecker reports, by kind.
+type overrideFindings struct {
+	notImplemented, invisible, ambiguous, manyDelegates, incorrectlyDelegated []sema.CallableSymbol
+}
+
+func (a *overrideFindings) equal(b *overrideFindings) bool {
+	return slices.Equal(a.notImplemented, b.notImplemented) && slices.Equal(a.invisible, b.invisible) && slices.Equal(a.ambiguous, b.ambiguous) &&
+		slices.Equal(a.manyDelegates, b.manyDelegates) && slices.Equal(a.incorrectlyDelegated, b.incorrectlyDelegated)
+}
+
+// VerifyOverridePrune (KTRS_VERIFY_OVERRIDE_PRUNE) runs notImplementedOverrideChecker over every
+// name where it pruned them, and panics when that finds something else.
+var VerifyOverridePrune = os.Getenv("KTRS_VERIFY_OVERRIDE_PRUNE") != ""
+
+// overrideCandidateNames are the names notImplementedOverrideChecker can report something for
+// (false: all of them). implementationStatus reports nothing for a member the class declares in
+// source, so a reported member is inherited: abstract (or delegated) in the scope of a direct
+// supertype, or an intersection of the members of several direct supertypes. A class with
+// delegation, or a supertype that is not a class, keeps every name.
+func overrideCandidateNames(ctx *Context, ss *memberscope.ScopeSession, class sema.ClassSymbol, k *hir.ClassDecl) (memberscope.NameSet, bool) {
+	if len(k.DelegateFields) > 0 {
+		return nil, false
+	}
+	supertypes, ok := class.Data().Supertypes.Get()
+	if !ok {
+		return nil, false
+	}
+	out := memberscope.NameSet{}
+	seen := memberscope.NameSet{}
+	for _, t := range supertypes {
+		id := fullyExpanded(ctx, t).ClassId()
+		if id == 0 {
+			return nil, false
+		}
+		super, ok := ctx.R.ClassLike(ctx.Session, id)
+		if !ok {
+			return nil, false
+		}
+		for n := range inheritedAbstractNames(ss, super) {
+			out[n] = struct{}{}
+		}
+		for n := range ss.UnsubstitutedScope(super).CallableNames() {
+			if _, twice := seen[n]; twice {
+				out[n] = struct{}{}
+			}
+			seen[n] = struct{}{}
+		}
+	}
+	return out, true
+}
+
+// inheritedAbstractNames are the names of class's members that are abstract or delegated
+// (memoized in the scope session: the same for every subclass).
+func inheritedAbstractNames(ss *memberscope.ScopeSession, class sema.ClassSymbol) memberscope.NameSet {
+	key := class
+	if v, ok := ss.ClassSummaries.Load(key); ok {
+		return v.(memberscope.NameSet)
+	}
+	scope := ss.UnsubstitutedScope(class)
+	names := memberscope.NameSet{}
+	for n := range scope.CallableNames() {
+		memberscope.ProcessCallablesByNameOnce(scope, n, func(s sema.CallableSymbol) {
+			if ovStatus(s).Modality == sema.Abstract || memberscope.IsDelegated(s) {
+				names[n] = struct{}{}
+			}
+		})
+	}
+	v, _ := ss.ClassSummaries.LoadOrStore(key, names)
+	return v.(memberscope.NameSet)
+}
+
 // notImplementedOverrideChecker is FirNotImplementedOverrideChecker.
 func notImplementedOverrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	k, ok := d.Decl.Kind.(*hir.ClassDecl)
@@ -147,7 +220,6 @@ func notImplementedOverrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	}
 	ss := phase.ScopeSession(ctx.Session)
 	scope := ss.UnsubstitutedScope(class)
-	var notImplemented, invisible, ambiguous, manyDelegates, incorrectlyDelegated []sema.CallableSymbol
 	var selfDelegated []sema.ClassId
 	allDelegatesAreSelf := false
 	if k.ClassKind == sema.KindObject && len(k.DelegateFields) > 0 {
@@ -169,11 +241,11 @@ func notImplementedOverrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		}
 		allDelegatesAreSelf = len(selfDelegated) == len(k.DelegateFields)
 	}
-	for _, name := range ctx.sortedCallableNames(scope) {
+	collect := func(name sema.Name, f *overrideFindings) {
 		memberscope.ProcessCallablesByNameOnce(scope, name, func(s sema.CallableSymbol) {
 			if memberscope.IsDelegated(s) && !memberscope.IsIntersectionOverride(s) {
 				if memberscope.MultipleDelegatesWithTheSameSignature(s) {
-					manyDelegates = append(manyDelegates, s)
+					f.manyDelegates = append(f.manyDelegates, s)
 				}
 				var owners []sema.ClassId
 				if w := s.Data().Original; w != 0 {
@@ -185,22 +257,44 @@ func notImplementedOverrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 					hit = hit || (o != 0 && slices.Contains(selfDelegated, o))
 				}
 				if hit {
-					incorrectlyDelegated = append(incorrectlyDelegated, s)
+					f.incorrectlyDelegated = append(f.incorrectlyDelegated, s)
 				}
 				return
 			}
 			switch implementationStatus(ctx, s, class, scope, ss.Env) {
 			case implNotImplemented:
 				if isVisibleInClass(ctx, class, s) {
-					notImplemented = append(notImplemented, s)
+					f.notImplemented = append(f.notImplemented, s)
 				} else {
-					invisible = append(invisible, s)
+					f.invisible = append(f.invisible, s)
 				}
 			case implAmbiguouslyInherited:
-				ambiguous = append(ambiguous, s)
+				f.ambiguous = append(f.ambiguous, s)
 			}
 		})
 	}
+	// Wave 3 E3: only the names that can be reported (see overrideCandidateNames).
+	names := ctx.sortedCallableNames(scope)
+	candidates, pruned := overrideCandidateNames(ctx, ss, class, k)
+	var found overrideFindings
+	for _, name := range names {
+		if pruned {
+			if _, ok := candidates[name]; !ok {
+				continue
+			}
+		}
+		collect(name, &found)
+	}
+	if pruned && VerifyOverridePrune {
+		var full overrideFindings
+		for _, name := range names {
+			collect(name, &full)
+		}
+		if !full.equal(&found) {
+			panic(fmt.Sprintf("KTRS_VERIFY_OVERRIDE_PRUNE: %v: pruned %+v, full %+v", class.ClassId(), found, full))
+		}
+	}
+	notImplemented, invisible, ambiguous, manyDelegates, incorrectlyDelegated := found.notImplemented, found.invisible, found.ambiguous, found.manyDelegates, found.incorrectlyDelegated
 	className := resolver.ClassOrObjectQuoted(class)
 	if !canHaveAbstract {
 		var iface, other []sema.CallableSymbol

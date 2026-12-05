@@ -7,6 +7,8 @@ package memberscope
 // part is implicit here.
 
 import (
+	"sync"
+
 	"github.com/agatan/ktrs/internal/sema"
 )
 
@@ -36,6 +38,9 @@ type scopeAndCalculator struct {
 // ScopeSession is ScopeSession plus the scope storages of the use-site session.
 type ScopeSession struct {
 	Env Env
+	// ClassSummaries are summaries of a class's members other packages memoize per session
+	// (keyed by the class symbol; the checkers' inherited abstract names).
+	ClassSummaries sync.Map
 	// OverrideChecker is session.firOverrideChecker.
 	OverrideChecker *StandardOverrideChecker
 	// IntersectionOverrideChecker is FirIntersectionScopeOverrideChecker(session).
