@@ -3059,6 +3059,64 @@ building -122 MB, decoding +125 MB, the owned class file copies +40 MB), wall an
 move on any project, and komga's live heap grew 437 -> 452 MiB. The counter "members never
 built" (54-72% of classes) counts classes, not bytes: the members that cost are those used.
 
+## Zero-base plan, P2: single-supertype member scopes (inheritance summary measured, not adopted)
+
+**Review fixes of P1 first.** `flight.Wait` drops waits-for edges whose event already happened
+(a waiter not yet awake no longer makes a later wait look cyclic) and a waiter removes only
+its own edge (086da996). `oracle.sh` refuses an output directory inside the workload (real
+paths), rewrites the copied model by exact path replacement of both spellings of the workload
+and stops when that fails, and checks that a cached run has the cold run's exit code and
+analyzes no session again; `verify.sh` fails (exit 3) when it cannot restore the edited file
+(d9b0b2f4).
+
+**Single-supertype names (42e4287e).** A class use-site scope with one supertype scope and no
+declared member of a name and kind answers with the supertype scope's members (constructors
+out, properties before fields), which is what FirTypeIntersectionScopeContext builds for one
+scope (no intersection), kept as one slice per name and kind instead of a result per member, a
+`membersEntry` and a `propertiesFromSupertypes` per class. `processDirectOverridden` of such a
+name is one hop (the member with the supertype scope as base, when the list has it among the
+members of that kind: no field, the exact symbol, Stop propagated, nothing otherwise and
+nothing before the name was processed, as FIR's caches). A 64-bit mask of the declared names
+(the plain declared scope only: synthesized, delegated and JVM-mapped members are not in its
+names) skips the declared scope for most inherited names.
+
+Passing the members through without any per-class list was measured first and is slower:
+every lookup walked the chain of supertype scopes, and the substitution scopes at its end
+again (Exposed: 6% more instructions, CPU 6.28 -> 6.48 s, although the member scope live heap
+fell 104 -> 36 MiB); memoizing the end of the chain did not help. One slice per name keeps the
+lookup a map hit.
+
+Cold `ktrs check`, P1 (5e45ccc1) against P2 (42e4287e), interleaved, medians (wall, CPU, RSS:
+10 rounds; allocation: 3 rounds; live heap and the member scope's flat share of it:
+`inuse_space` after the final GC, MiB as pprof prints them):
+
+| | pilot P1 / P2 | Exposed P1 / P2 | komga P1 / P2 |
+|---|---|---|---|
+| wall | 0.41 / 0.40 s | 0.62 / **0.60 s** | 0.38 / 0.38 s |
+| CPU | 3.89 / 3.84 s | 6.40 / **6.25 s (-2%)** | 3.46 / 3.47 s |
+| allocated | 2,067 / 2,042 MB | 3,334 / **3,247 MB (-3%)** | 2,220 / 2,210 MB |
+| live heap | 432 / 424 MiB | 690 / **645 MiB (-7%)** | 425 / 427 MiB |
+| member scope live (flat) | 46.0 / 42.8 MiB | 102.7 / **62.3 MiB (-39%)** | 9.9 / 8.4 MiB |
+| max RSS | 1,792 / 1,618 MB | 2,262 / 2,128 MB | 1,456 / 1,408 MB |
+
+RSS and the pilot/komga differences are within noise. Output (text and JSON of the three
+projects) is byte-identical to P1's, at 1 and 12 threads; the checker suite stays at FP 3 / FN 2.
+
+**Measured, not adopted: an inheritance summary for the not-implemented check** (commit
+822b40a1, not merged). FirNotImplementedOverrideChecker reports only on names with a
+delegated, intersection-override or abstract member, so it looked only at the names a class
+declares, names reaching it from two or more supertype scopes and names its supertype scopes
+have such members of (a summary per supertype scope); `KTRS_VERIFY_SCOPE_SUMMARY=1` ran both
+scans and found no difference on the checker suite and the three projects at 1 and 12
+threads. It gains nothing (Exposed CPU 6.25 -> 6.27 s, 0.5B more instructions; pilot 3.82 ->
+3.88 s): the multiple-defaults and implementation-mismatch checkers walk every name of every
+class anyway, so the scope work the summary skips is done all the same, and the summaries add
+their scans. A member that a class inherits through a substitution of a concrete-looking
+intersection override (`abstract class G<T> : A(), I` with `A.f` abstract and `I.f` a default;
+`class S : G<String>()`) is a substitution override there and reports nothing, with or without
+the summary; whether kotlinc reports ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED on `S` is not
+checked yet.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

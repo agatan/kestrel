@@ -91,7 +91,10 @@ The zero-base plan (GO_REWRITE.md, "Zero-base plan"; phases P0-P7, each byte-ide
 `scripts/perf/oracle.sh`) is at P1: P0 added counters (`KTRS_PERF_COUNTERS=1`) and fixed the store chunk race (-5%
 allocation), and dropped the direct call path (P6b) by its gate; P1 deduplicated the racing
 Java class builds and library lookups (komga CPU -15%, allocation -21%, RSS -28%), while lazy
-Java members measured no gain and were not adopted. Next is P2 (member scopes).
+Java members measured no gain and were not adopted. P2 passed the members of
+single-supertype names through as one slice per name (Exposed CPU -2%, member scope live heap
+-39%); the inheritance summary of the not-implemented check measured no gain and was not
+adopted. Next is P3 (typed lint per file in the body pipeline).
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),
