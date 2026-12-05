@@ -108,7 +108,11 @@ objects in arenas) measured no wall or CPU gain and is parked on a branch. P7 se
 and a memory limit of 3x the live heap (at least 1 GiB), the Pareto choice of a 39-point
 sweep (peak RSS -11 to -27% at +1-2% wall). The plan ends there: against 5a1d93c5, allocation
 -22 to -32%, live heap -19 to -29%, peak RSS -29 to -33%, CPU -9 to +3%, wall unchanged
-(GO_REWRITE.md, "Zero-base plan, P6a and P7").
+(GO_REWRITE.md, "Zero-base plan, P6a and P7"). Wave 2 (wall time) has measured its gates
+(W0: the body phase is CPU-bound at 97.5-99% utilization; Go for W1b, W2a-c, W3, W4a-c, W5a;
+No-Go for the header-only CheckImports, W6 and W7) and restored the inlining of
+`TypeId.Data` (W1a: wall -2.2 to -4.5%, 1-thread instructions -1.6 to -3.8%) (GO_REWRITE.md,
+"Wave 2, W0 and W1a").
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted, with the Go ktrs: private reference project (C1, C3),

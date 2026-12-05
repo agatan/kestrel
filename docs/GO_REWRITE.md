@@ -3369,6 +3369,94 @@ to +3%); P7 spends +1-2% of it on the lower RSS. The committed targets of the pl
 are not met on any workload: live heap 349-488 MiB and peak RSS 1,083-1,645 MB remain above
 them, and wall time is where it was.
 
+## Wave 2, W0 (gate measurements) and W1a (`TypeId.Data` inlines again)
+
+Wave 2 cuts instructions and algorithmic work for wall time (plan: W0 measures, then W1-W6 by
+their gates). W0 adds the counters below (4b597bed, all behind `KTRS_PERF_COUNTERS`; timers of
+functions called millions of times sample 1/64 of the calls, scaled, with the clock reads' own
+time taken off; times are inclusive, so they bound a pillar's gain from above). Counter runs are
+slower than plain runs; the shares are of their own process CPU.
+
+**Where the Wave 1 instructions went (W0-h, 1 thread, `GOMAXPROCS=1`, medians of 3, retired
+instructions of `/usr/bin/time -l`, against eb455b67 with the W0 counters off):**
+
+| change | pilot | Exposed | komga |
+|---|---|---|---|
+| P7 GC policy (against `KTRS_GCPOLICY=gogc=400,k=0`) | +2.1% instr, +2.5% CPU | +4.8%, +4.6% | +5.5%, +3.8% |
+| P5b arena reuse (against `KTRS_DISABLE_ARENA_REUSE=1`) | +1.0%, 0.0% | -0.7%, -1.1% | -1.2%, -2.2% |
+| PR-5a (69218c64 against 00f9597e, binaries of P5) | +6.4% instr | +5.6% | +5.3% |
+
+PR-5a is the largest share (most of it the calls to the no longer inlined `Data`), then P7's
+collections (its 12-thread wall cost was +1-2%: at 1 thread the extra marking is not hidden by
+idle cores); P5b is neutral to slightly positive.
+
+**Gate counters (12 threads):**
+
+| counter | pilot | Exposed | komga |
+|---|---|---|---|
+| body phase utilization (busy / wall x 12 workers) | 99.1% | 98.0% | 97.5% |
+| tail: from the first idle worker to the end | 4.2 ms | 18.6 ms | 5.2 ms |
+| longest work item (a file's resolution or after) | 56 ms | 99 ms | 233 ms |
+| invoke receiver task runs (W2c) | 3.5% CPU | 4.6% | 7.7% |
+| ... tasks finding nothing | 99.98% | 99.97% | 100.00% |
+| ExpandTypeAlias: lookups / aliases | 6.6M / 0.02% | 12.9M / 0.01% | 6.4M / 0.01% |
+| ... memoized non-alias lookups (W1b bit set) | 7.2% CPU | 7.4% | 6.5% |
+| isHidden overridden walks (W2b) | 0.5% (1 hidden) | 0.7% (0) | 1.1% (0) |
+| shouldSkip subtype checks (W3b) | 0.9% | 1.2% | 0.5% |
+| certainArgumentMismatch (W3b) | 3.2% | 1.3% | 3.1% |
+| GetCorrespondingSupertypes (W3a) | 1.6% | 3.5% | 2.1% |
+| inheritance checkers (W4b: notImplementedOverride, implementationMismatch, propertyHidesJavaField, badInheritedJavaSignatures) | 1.9% | 6.6% | < 0.5% |
+| 7 expression checkers of W4c (optIn, deprecation, missingDependency x2, contextParameter, arrayOfNothing, upperBoundViolated) | ~3.1% | ~5.4% | ~3.0% |
+| CheckImports phase wall (W5a) | 36.7 ms | 11.4 ms | 44.7 ms |
+| ... build time of its classes whose members are never built (W5 header-only) | 38.8 ms CPU (0.95%) | 3.0 ms (0.04%) | 12.3 ms (0.31%) |
+| straight-line bodies (W6): of bodies / of expressions | 88.9% / 68.9% | 72.3% / 13.1% | 86.5% / 20.1% |
+| W1b tags in the type table: 0x3 / 0x4 / 0x5 / 0x6 / 0x7 | 1.7 / 0.6 / 25.5 / 20.0 / 4.0% | 1.1 / 0.4 / 45.2 / 10.1 / 8.4% | 1.0 / 0.6 / 21.4 / 18.3 / 9.3% |
+
+The body phase is CPU-bound: the workers are busy 97.5-99% of its wall time and the tail after
+the first idle worker is 4-19 ms. Body CPU savings therefore shorten its wall time about in
+proportion, and a scheduling pillar (W7) has nothing to take. The time outside the body
+phase (about 100 ms: fingerprints and parse, header phases, the CheckImports barrier, the
+model and the cache) is the other lever. ExpandTypeAlias is asked 6-13 million times a run and
+finds an alias in 0.01-0.02% of them; the memoized lookups alone are 6.5-7.4% of the CPU.
+
+**Go / No-Go from W0:**
+
+| pillar | gate | verdict |
+|---|---|---|
+| W1b (tags, not-an-alias bit set, dense memo, direct interning) | none | **Go** (bit set: up to 6.5-7.4% CPU) |
+| W2a (callHost side table) | none | **Go** |
+| W2b (isHidden prefilter) | none | **Go**, small (0.5-1.1%) |
+| W2c (function and invoke in one walk) | invoke tasks >= 2.5% CPU | **Go** (3.5-7.7%, 99.97-100% find nothing) |
+| W3 (hierarchy index, shouldSkip, certainArgumentMismatch, injector) | none | **Go** (3.6-7.9% inclusive) |
+| W4a (ExprKind switch) | none | **Go** |
+| W4b (shared inheritance summary) | checker-only scopes >= 2.0% | **Go for Exposed** (6.6%); pilot 1.9%, komga < 0.5% |
+| W4c (negative summaries) | skippable >= 1.5% | **Go, conditional**: the 7 checkers take 3.0-5.4%; their skip rate is measured when the summaries are defined |
+| W5a (CheckImports barrier) | >= 10 ms wall | **Go for pilot and komga** (36.7 / 44.7 ms phases); Exposed 11.4 ms |
+| W5 header-only CheckImports | unused classes > 3% wall | **No-Go** (0.04-0.95% CPU) |
+| W6 (straight-line DFA) | >= 2.0% CPU | **No-Go**: the straight-line bodies hold 13-20% of the expressions on Exposed and komga (68.9% on pilot, where at the DFA's 3-5% share it would reach about 2%) |
+| W7 (critical path, scheduling) | tail dominates | **No-Go** (utilization 97.5-99%) |
+
+**W1a (09e92b93).** `TypeId.Data` reads the chunk directory of the type table and calls nothing
+(inline cost 22, was 120). A directly encoded id indexes past the directory and panics instead
+of reading another type. The 30 call sites that passed encoded ids were found by logging every
+such call over the test suite, the conformance suite and the three workloads (with and without
+the counters), and they read them through `Value`. `Kind` (41), `Attrs` (70),
+`IsMarkedNullable` (76), `LowerBoundIfFlexible`/`UpperBoundIfFlexible` (55) and
+`typesystem.FlexibleBounds` (62) inline again (`TestHotAccessorsInline`).
+
+eb455b67 against W1a, 10 interleaved cold rounds (wall, CPU, RSS: interquartile means), 3 rounds
+each of 1 thread and of `KTRS_MEMSTATS`; `oracle.sh` passes between the two:
+
+| | pilot | Exposed | komga |
+|---|---|---|---|
+| wall | 0.407 / **0.395 s (-2.9%)** | 0.618 / **0.605 s (-2.2%)** | 0.403 / **0.385 s (-4.5%)** |
+| CPU | 3.83 / 3.77 s (-1.6%) | 6.51 / 6.44 s (-1.1%) | 3.67 / 3.54 s (-3.6%) |
+| instructions, 1 thread | 39.49 / **38.02 G (-3.7%)** | 64.27 / **61.81 G (-3.8%)** | 34.91 / 34.35 G (-1.6%) |
+| IPC, 1 thread | 4.10 / 4.05 | 3.91 / 3.86 | 4.17 / 4.09 |
+| instructions, 12 threads | 39.21 / 38.05 G | 64.14 / 60.84 G | 35.44 / 35.04 G |
+| allocated | 1,723 / 1,719 MB | 2,765 / 2,768 MB | 2,027 / 2,033 MB |
+| peak RSS | 1,093 / 1,088 MB | 1,653 / 1,650 MB | 1,321 / 1,337 MB |
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
