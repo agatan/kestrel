@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/calls"
 	"github.com/agatan/ktrs/internal/resolve/dfa"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
@@ -561,7 +562,9 @@ func (b *Transformer) ResolveCallAndSelectCandidate(id sema.ExprId, mode calls.M
 	}
 	callSource := b.E(id).Source
 	result := calls.ResolveCallAndSelectCandidate(b.callHost(), in, source)
-	b.lastNumCandidates = result.NumCandidates
+	if perfcount.On {
+		b.lastNumCandidates = result.NumCandidates
+	}
 	if info := result.ImplicitInvoke; info != nil {
 		// f(args) resolved to f.invoke(args).
 		if er := info.ExplicitReceiver; er != nil && !er.IsStub {

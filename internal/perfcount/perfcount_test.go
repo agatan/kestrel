@@ -46,3 +46,13 @@ func TestWriteReportsRacesCountersAndSections(t *testing.T) {
 		t.Errorf("sections out of order:\n%s", out)
 	}
 }
+
+// Disabled, Now reads no clock: call sites store nothing derived from it.
+func TestNowIsZeroWhenOff(t *testing.T) {
+	saved := On
+	On = false
+	defer func() { On = saved }()
+	if n := Now(); n != 0 {
+		t.Fatalf("Now() = %d with the counters off, want 0", n)
+	}
+}

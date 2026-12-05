@@ -26,13 +26,16 @@ var On = enabled(os.Getenv("KTRS_PERF_COUNTERS"))
 
 func enabled(v string) bool { return v != "" && v != "0" }
 
-// Now is the start of a timed section (zero when the counters are off).
+// Now is the start of a timed section (zero when the counters are off). It inlines into a test
+// of On; the clock is read only when the counters are on.
 func Now() int64 {
-	if !On {
-		return 0
+	if On {
+		return now()
 	}
-	return time.Now().UnixNano()
+	return 0
 }
+
+func now() int64 { return time.Now().UnixNano() }
 
 // Race counts the builds of a build-then-publish cache (the first publication wins, the
 // other builders' values are dropped): builds, those lost, and the inclusive time of each.

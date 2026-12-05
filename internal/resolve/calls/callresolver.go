@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/agatan/ktrs/internal/hir"
+	"github.com/agatan/ktrs/internal/perfcount"
 	"github.com/agatan/ktrs/internal/resolve/inference"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/resolve/resolver"
@@ -57,7 +58,8 @@ type CallResolutionResult struct {
 	ImplicitInvoke *CallInfo
 	// ForwardedDiagnostics (ImplicitPropertyTypeMakesBehaviorOrderDependant).
 	ForwardedDiagnostics []*ResolutionDiagnostic
-	// NumCandidates is the number of candidates the tower collected.
+	// NumCandidates is the number of candidates the tower collected (set only when the
+	// counters are on: KTRS_PERF_COUNTERS).
 	NumCandidates int
 }
 
@@ -207,7 +209,11 @@ func ResolveCallAndSelectCandidate(h Host, in CallInfoInit, calleeSource sema.So
 			h.MarkQualifierNotUsedAsExpression(q.ExplicitParent)
 		}
 	}
-	return CallResolutionResult{Reference: reference, ImplicitInvoke: implicitInvoke, ForwardedDiagnostics: result.forwardedDiagnostics, NumCandidates: len(result.candidates)}
+	out := CallResolutionResult{Reference: reference, ImplicitInvoke: implicitInvoke, ForwardedDiagnostics: result.forwardedDiagnostics}
+	if perfcount.On {
+		out.NumCandidates = len(result.candidates)
+	}
+	return out
 }
 
 func sameExplicitReceiver(a, b *ExplicitReceiver) bool {
