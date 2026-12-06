@@ -288,3 +288,62 @@ func TestFixOfTwoGroupsKeepsBothCorrections(t *testing.T) {
 		t.Errorf("fixed file %q\n%s", got, stderr.String())
 	}
 }
+
+// A custom rule using insideLoop is the only type-aware rule of its task: `ktrs check` still
+// resolves types for it, so a project's own `forEach` member is not a loop function.
+func TestCheckLintResolvesTypesForInsideLoop(t *testing.T) {
+	requireJdk(t)
+	jars := harness.KotlinLibraryJars()
+	if len(jars) == 0 {
+		skipEnv(t, "no kotlin-stdlib jar")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "lib/src/Repo.kt")
+	cfg := filepath.Join(dir, "config/detekt.yml")
+	for p, text := range map[string]string{
+		src: `package com.example.repo
+
+object Items { fun insert(r: Any) = 1 }
+class Batch { fun forEach(f: (Int) -> Unit) = f(1) }
+fun saveAll(rows: List<Int>) = rows.forEach { Items.insert(it) }
+fun batch(b: Batch) = b.forEach { Items.insert(it) }
+`,
+		cfg: "style:\n  active: false\n",
+		filepath.Join(dir, "config/ktrs-rules.yml"): `rules:
+  - id: InsertInLoop
+    message: batch the inserts
+    match: { pattern: Items.insert($$$), insideLoop: true }
+`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(dir, "lib/build/classes/kotlin/main")
+	model := map[string]any{"rootDir": dir, "gradleVersion": "9",
+		"compilations": []any{map[string]any{"project": ":lib", "projectDir": filepath.Join(dir, "lib"), "task": "compileKotlin", "sources": []string{src},
+			"libraries": jars, "friendPaths": []string{}, "destination": out, "outputs": []string{out}}},
+		"detekt": []any{map[string]any{"project": ":lib", "task": "detektMain", "sources": []string{src}, "config": []string{cfg}, "buildUponDefaultConfig": false, "classpath": jars}},
+	}
+	b, err := json.Marshal(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run(dir, Options{Format: FormatText, Version: "test"}, &stdout, &stderr); code == 2 {
+		t.Fatalf("exit 2\n%s", stderr.String())
+	}
+	got := stdout.String()
+	if !strings.Contains(got, "Repo.kt:5:") || strings.Contains(got, "Repo.kt:6:") {
+		t.Errorf("want the stdlib forEach only:\n%s\n%s", got, stderr.String())
+	}
+}

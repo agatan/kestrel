@@ -224,7 +224,8 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 	if err != nil {
 		return fail("%s", err)
 	}
-	anchors, ok := matcher.anchors()
+	anchors, strength := matcher.anchors()
+	ok := strength != anchorNone
 	if !ok && matcher.usesCall() {
 		anchors, ok = []Kind{CALL_EXPRESSION}, true
 	}
@@ -240,7 +241,7 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 			yamlPut(defaults, key, v)
 		}
 	}
-	meta := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: matcher.requiresTypes()}
+	meta := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: matcher.requiresTypes(), UsesTypes: matcher.usesTypes()}
 	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str)}
 	return CustomRule{Meta: meta, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(*Config) (Rule, error) { return rule, nil }}, nil
 }
@@ -684,57 +685,73 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 	return &customMatcher{kind: mAll, subs: parts}, nil
 }
 
-// anchors are the node kinds this matcher can match (false: unconstrained).
-func (m *customMatcher) anchors() ([]Kind, bool) {
+// anchorStrength says how a matcher constrains the node kinds a rule visits.
+type anchorStrength uint8
+
+const (
+	// anchorNone: the matcher can match any node kind.
+	anchorNone anchorStrength = iota
+	// anchorDefault: call-like predicates (call, argument) without a kind of their own: they
+	// visit CALL_EXPRESSION unless another matcher of an `all` names the kinds (e.g. a pattern
+	// rooted at DOT_QUALIFIED_EXPRESSION).
+	anchorDefault
+	// anchorExact: the matcher can only match these kinds.
+	anchorExact
+)
+
+// anchors are the node kinds this matcher can match, with how firmly.
+func (m *customMatcher) anchors() ([]Kind, anchorStrength) {
 	switch m.kind {
 	case mKind:
-		return []Kind{m.nodeKind}, true
+		return []Kind{m.nodeKind}, anchorExact
 	case mPattern:
 		if k, ok := m.pattern.rootKind(); ok {
-			return []Kind{k}, true
+			return []Kind{k}, anchorExact
 		}
-		return nil, false
+	case mCall, mArgument:
+		return []Kind{CALL_EXPRESSION}, anchorDefault
 	case mDeclType:
-		return m.decl.anchors(), true
+		return m.decl.anchors(), anchorExact
 	case mDefaultValue, mHasDefault:
-		return []Kind{VALUE_PARAMETER}, true
+		return []Kind{VALUE_PARAMETER}, anchorExact
 	case mStringValue:
-		return []Kind{STRING_TEMPLATE}, true
+		return []Kind{STRING_TEMPLATE}, anchorExact
 	case mSupertype:
-		return []Kind{CLASS, OBJECT_DECLARATION}, true
+		return []Kind{CLASS, OBJECT_DECLARATION}, anchorExact
 	case mAll:
-		var acc []Kind
-		set := false
+		// The exact constraints intersect; default ones count only without exact ones.
+		var acc [anchorExact + 1][]Kind
+		var set [anchorExact + 1]bool
 		for _, s := range m.subs {
-			a, ok := s.anchors()
-			if !ok {
+			a, st := s.anchors()
+			if st == anchorNone {
 				continue
 			}
-			if !set {
-				acc, set = a, true
+			if !set[st] {
+				acc[st], set[st] = a, true
 				continue
 			}
-			var kept []Kind
-			for _, k := range acc {
-				if slices.Contains(a, k) {
-					kept = append(kept, k)
-				}
-			}
-			acc = kept
+			acc[st] = slices.DeleteFunc(slices.Clone(acc[st]), func(k Kind) bool { return !slices.Contains(a, k) })
 		}
-		return acc, set
+		for _, st := range []anchorStrength{anchorExact, anchorDefault} {
+			if set[st] {
+				return acc[st], st
+			}
+		}
 	case mAny:
+		// The union of the alternatives' kinds: every alternative must name some.
 		var acc []Kind
+		strength := anchorExact
 		for _, s := range m.subs {
-			a, ok := s.anchors()
-			if !ok {
-				return nil, false
+			a, st := s.anchors()
+			if st == anchorNone {
+				return nil, anchorNone
 			}
-			acc = append(acc, a...)
+			acc, strength = append(acc, a...), min(strength, st)
 		}
-		return acc, true
+		return acc, strength
 	}
-	return nil, false
+	return nil, anchorNone
 }
 
 func (m *customMatcher) usesCall() bool {
@@ -759,6 +776,18 @@ func (m *customMatcher) requiresTypes() bool {
 		return slices.ContainsFunc(m.subs, (*customMatcher).requiresTypes)
 	}
 	return false
+}
+
+// usesTypes: the matcher runs without types and resolves more with them (insideLoop resolves
+// the loop functions' callees).
+func (m *customMatcher) usesTypes() bool {
+	switch m.kind {
+	case mInsideLoop:
+		return true
+	case mArgument:
+		return m.arg.value != nil && m.arg.value.usesTypes()
+	}
+	return slices.ContainsFunc(m.subs, (*customMatcher).usesTypes)
 }
 
 // customCx is what matchers see of a file.

@@ -171,3 +171,70 @@ func TestCustomRegexDialectErrors(t *testing.T) {
 		t.Errorf("IsHan: %v", err)
 	}
 }
+
+// `any` visits the union of its alternatives' kinds, call-like alternatives included; inside
+// `all`, a pattern's kind still wins over the call-like default.
+func TestCustomAnyUnionsKinds(t *testing.T) {
+	code := "fun f() {\n    g(\"x\")\n    a.b(x = 1)\n}"
+	eq(t, customSyntax(t, customRule(`{ any: [{ argument: { index: 0, value: { stringValue: '^x$' } } }, { stringValue: { regex: '^x$' } }] }`), "", code),
+		"2:5 R m", "2:7 R m")
+	eq(t, customSyntax(t, customRule(`{ pattern: 'a.b($$$)', any: [{ argument: { named: true } }, { argument: { index: 1 } }] }`), "", code), "3:5 R m")
+	eq(t, customSyntax(t, customRule(`{ any: [{ argument: { named: true } }, { kind: DOT_QUALIFIED_EXPRESSION }] }`), "", code), "3:5 R m", "3:7 R m")
+}
+
+// insideLoop runs without types and asks for them when the task has a classpath.
+func TestCustomInsideLoopUsesTypes(t *testing.T) {
+	for _, match := range []string{
+		"{ kind: CALL_EXPRESSION, insideLoop: { callees: [a.*] } }",
+		"{ kind: CALL_EXPRESSION, not: { insideLoop: true } }",
+		"{ argument: { value: { insideLoop: true } } }",
+	} {
+		rules, err := ParseCustomRules(customRule(match))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := rules[0].Meta; m.RequiresTypes || !m.UsesTypes {
+			t.Errorf("%s: RequiresTypes %v UsesTypes %v", match, m.RequiresTypes, m.UsesTypes)
+		}
+		cfg, err := ParseConfig("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := NewEngineWithTypes(nil, cfg, "/project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.AddCustomRules(rules, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if e.TypeAwareRuleCount() != 1 {
+			t.Errorf("%s: not type-aware", match)
+		}
+	}
+}
+
+// Escapes and character classes are skipped when looking for an unsupported construct.
+func TestCustomRegexDialectScan(t *testing.T) {
+	for re, want := range map[string]string{
+		`\\1[`:        "missing closing ]",
+		`\\\1`:        "a backreference",
+		`[(?=]x[`:     "missing closing ]",
+		`\(?=x\)[`:    "missing closing ]",
+		`\*++`:        "a possessive quantifier",
+		`[\p{IsHan}]`: "a Java Unicode class name",
+	} {
+		_, err := ParseCustomRules(customRule("{ kind: FUN, regex: '" + re + "' }"))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", re, err, want)
+		}
+	}
+}
+
+// `\uXXXX` escapes are UTF-16 code units: surrogate pairs decode to one character.
+func TestCustomStringValueSurrogates(t *testing.T) {
+	code := "val a = \"\\uD83D\\uDE00\"\nval b = \"\\uD83Dx\"\nval c = \"\\uDE00\\uD83D\"\nval d = \"\\u00e9\""
+	eq(t, customSyntax(t, customRule(`{ stringValue: '^😀$' }`), "", code), "1:9 R m")
+	eq(t, customSyntax(t, customRule(`{ stringValue: '^\x{FFFD}x$' }`), "", code), "2:9 R m")
+	eq(t, customSyntax(t, customRule(`{ stringValue: '^\x{FFFD}\x{FFFD}$' }`), "", code), "3:9 R m")
+	eq(t, customSyntax(t, customRule(`{ stringValue: '^é$' }`), "", code), "4:9 R m")
+}

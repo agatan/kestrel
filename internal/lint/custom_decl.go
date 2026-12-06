@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	. "github.com/agatan/ktrs/internal/syntax"
@@ -25,25 +26,57 @@ func compileCustomRegex(key, s string) (*regexp.Regexp, error) {
 	if err == nil {
 		return re, nil
 	}
-	const notOrScript = "use a `not:` matcher for the excluded case, or a Tier-2 script rule (JavaScript regexes support it)"
-	unsupported := []struct {
-		marks     []string
-		construct string
-		hint      string
-	}{
-		{[]string{"(?=", "(?!"}, "lookahead", notOrScript},
-		{[]string{"(?<=", "(?<!"}, "lookbehind", notOrScript},
-		{[]string{"(?>"}, "an atomic group", "drop the group, RE2 never backtracks"},
-		{[]string{`\k<`, `\1`, `\2`, `\3`, `\4`, `\5`, `\6`, `\7`, `\8`, `\9`}, "a backreference", "use a pattern metavariable used twice (`$X == $X`), or a Tier-2 script rule (JavaScript regexes support it)"},
-		{[]string{`\p{Is`, `\P{Is`, `\p{In`, `\P{In`, `\p{java`, `\P{java`}, "a Java Unicode class name", "write scripts and categories as `\\p{Han}`, `\\p{Hiragana}`, `\\p{Katakana}`, `\\p{Lu}`"},
-		{[]string{"*+", "++", "?+", "}+"}, "a possessive quantifier", "use the plain quantifier, RE2 never backtracks"},
-	}
-	for _, u := range unsupported {
-		if slices.ContainsFunc(u.marks, func(m string) bool { return strings.Contains(s, m) }) {
-			return nil, fmt.Errorf("`%s` regex %q: %s is not supported (RE2, Go regexp syntax); %s", key, s, u.construct, u.hint)
-		}
+	if construct, hint, ok := unsupportedRegexConstruct(s); ok {
+		return nil, fmt.Errorf("`%s` regex %q: %s is not supported (RE2, Go regexp syntax); %s", key, s, construct, hint)
 	}
 	return nil, fmt.Errorf("`%s` regex %q: %w (RE2, Go regexp syntax)", key, s, err)
+}
+
+// unsupportedRegexConstruct is the first Java/PCRE construct RE2 lacks in pattern s, outside
+// character classes and escapes, with the alternative to suggest.
+func unsupportedRegexConstruct(s string) (construct, hint string, ok bool) {
+	const notOrScript = "use a `not:` matcher for the excluded case, or a Tier-2 script rule (JavaScript regexes support it)"
+	const noBacktracking = "RE2 never backtracks"
+	inClass := false
+	for i := 0; i < len(s); i++ {
+		rest := s[i:]
+		if s[i] == '\\' {
+			if len(rest) < 2 {
+				return "", "", false
+			}
+			switch esc := rest[1]; {
+			case !inClass && (esc >= '1' && esc <= '9' || strings.HasPrefix(rest, `\k<`)):
+				return "a backreference", "use a pattern metavariable used twice (`$X == $X`), or a Tier-2 script rule (JavaScript regexes support it)", true
+			case (esc == 'p' || esc == 'P') && (strings.HasPrefix(rest[2:], "{Is") || strings.HasPrefix(rest[2:], "{In") || strings.HasPrefix(rest[2:], "{java")):
+				return "a Java Unicode class name", "write scripts and categories as `\\p{Han}`, `\\p{Hiragana}`, `\\p{Katakana}`, `\\p{Lu}`", true
+			}
+			i++ // the escaped character
+			continue
+		}
+		switch {
+		case inClass:
+			if s[i] == ']' {
+				inClass = false
+			}
+		case s[i] == '[':
+			inClass = true
+			// A `]` right after `[` or `[^` is a literal.
+			if strings.HasPrefix(rest, "[^]") {
+				i += 2
+			} else if strings.HasPrefix(rest, "[]") {
+				i++
+			}
+		case strings.HasPrefix(rest, "(?=") || strings.HasPrefix(rest, "(?!"):
+			return "lookahead", notOrScript, true
+		case strings.HasPrefix(rest, "(?<=") || strings.HasPrefix(rest, "(?<!"):
+			return "lookbehind", notOrScript, true
+		case strings.HasPrefix(rest, "(?>"):
+			return "an atomic group", "drop the group, " + noBacktracking, true
+		case strings.ContainsRune("*+?}", rune(s[i])) && strings.HasPrefix(rest[1:], "+"):
+			return "a possessive quantifier", "use the plain quantifier, " + noBacktracking, true
+		}
+	}
+	return "", "", false
 }
 
 // compileFullRegex compiles a regex that must match the whole text.
@@ -207,22 +240,56 @@ func typeText(t *Tree, ref NodeID) string {
 
 // stringValue is the content of a string literal without templates, escapes resolved; false
 // for a template with `$x`/`${...}` entries.
+// `\uXXXX` escapes are UTF-16 code units: a surrogate pair is one character, a lone surrogate
+// is U+FFFD.
 func stringValue(t *Tree, template NodeID) (string, bool) {
 	var b strings.Builder
+	high := rune(-1) // a high surrogate waiting for its low half
+	flush := func() {
+		if high >= 0 {
+			b.WriteRune(utf8.RuneError)
+			high = -1
+		}
+	}
 	for _, e := range stringEntries(t, template) {
 		switch t.Kind(e) {
 		case LITERAL_STRING_TEMPLATE_ENTRY:
+			flush()
 			b.WriteString(t.Str(e))
 		case ESCAPE_STRING_TEMPLATE_ENTRY:
-			b.WriteString(unescapeKotlin(t.Str(e)))
+			esc := t.Str(e)
+			unit, err := strconv.ParseUint(strings.TrimPrefix(esc, `\u`), 16, 16)
+			if !strings.HasPrefix(esc, `\u`) || len(esc) != 6 || err != nil {
+				flush()
+				b.WriteString(unescapeKotlin(esc))
+				continue
+			}
+			r := rune(unit)
+			if high >= 0 {
+				if pair := utf16.DecodeRune(high, r); pair != utf8.RuneError {
+					b.WriteRune(pair)
+					high = -1
+					continue
+				}
+				flush()
+			}
+			switch {
+			case r >= 0xD800 && r < 0xDC00:
+				high = r
+			case utf16.IsSurrogate(r):
+				b.WriteRune(utf8.RuneError)
+			default:
+				b.WriteRune(r)
+			}
 		default:
 			return "", false
 		}
 	}
+	flush()
 	return b.String(), true
 }
 
-// unescapeKotlin resolves one Kotlin escape sequence (`\n`, `\$`, `é`, ...).
+// unescapeKotlin resolves one Kotlin escape sequence other than `\uXXXX` (`\n`, `\$`, ...).
 func unescapeKotlin(esc string) string {
 	if len(esc) < 2 || esc[0] != '\\' {
 		return esc
@@ -236,14 +303,6 @@ func unescapeKotlin(esc string) string {
 		return "\n"
 	case 'r':
 		return "\r"
-	case 'u':
-		if r, err := strconv.ParseUint(esc[2:], 16, 32); err == nil && len(esc) == 6 {
-			if !utf8.ValidRune(rune(r)) {
-				return string(utf8.RuneError)
-			}
-			return string(rune(r))
-		}
-		return esc
 	}
 	return esc[1:]
 }

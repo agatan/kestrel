@@ -148,7 +148,10 @@ These keys answer questions that a `regex` over node text only approximates. Eac
 the syntax tree; only the type forms of `returnType`, `parameterType` and `propertyType` need
 type resolution. A key that implies node kinds also tells the rule which nodes to visit
 (`stringValue` visits `STRING_TEMPLATE`, `hasDefault` visits `VALUE_PARAMETER`, and so on), and a
-bare `argument` visits `CALL_EXPRESSION` like a bare `call`.
+bare `argument` visits `CALL_EXPRESSION` like a bare `call`. An `any` visits the union of its
+alternatives' kinds (`any: [{ argument: ... }, { stringValue: ... }]` visits calls and string
+literals); inside an `all`, a `kind` or `pattern` decides over the call default of `call` and
+`argument`.
 
 | Key | Visits | Matches |
 |---|---|---|
@@ -185,7 +188,8 @@ text drops comments and annotations and normalizes whitespace: `Map<String, Int>
 callee's name decides. With types, the call must also resolve to a declaration matching one of
 `callees` (globs; default `kotlin.collections.*`, `kotlin.sequences.*`, `kotlin.text.*`,
 `kotlin.repeat`, `java.lang.Iterable.forEach`, `java.util.Map.forEach`), so a project's own
-`forEach` member does not count.
+`forEach` member does not count. A rule using `insideLoop` therefore runs in every detekt task and
+turns on type resolution in tasks with a classpath, even when no other rule needs types.
 
 Examples (tested in `internal/lint/custom_decl_test.go` and
 `internal/harness/customlint_decl_test.go`):

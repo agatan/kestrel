@@ -17,7 +17,10 @@ type RuleMeta struct {
 	ActiveByDefault bool
 	// RequiresTypes: detekt @RequiresAnalysisApi; such rules do not run in `ktrs lint`.
 	RequiresTypes bool
-	Autocorrect   bool
+	// UsesTypes: the rule also runs without types but is more precise with them (custom
+	// rules with insideLoop): type resolution runs for it when the task has a classpath.
+	UsesTypes   bool
+	Autocorrect bool
 }
 
 // Rule checks files; one instance per configuration, used by concurrent files.
