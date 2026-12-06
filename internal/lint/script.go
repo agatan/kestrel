@@ -214,9 +214,18 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 			}
 		}
 		m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes}
-		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(cfg *Config) (Rule, error) {
-			return &scriptRule{requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
-		}})
+		create := func(set *scriptSet, meta *scriptMeta) func(cfg *Config) (Rule, error) {
+			return func(cfg *Config) (Rule, error) {
+				return &scriptRule{requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
+			}
+		}
+		// Another instance (`extends:`) evaluates the script in an engine of its own, so module
+		// state is never shared between instances.
+		instance := func() func(cfg *Config) (Rule, error) {
+			own := &scriptSet{paths: []string{path}, programs: []*goja.Program{set.programs[i]}, timeout: set.timeout}
+			return create(own, &scriptMeta{script: 0, kinds: meta.kinds})
+		}
+		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: create(set, meta), instance: instance})
 	}
 	return rules, nil
 }

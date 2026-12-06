@@ -7,11 +7,11 @@ const K = globalThis.__k;
 // in top-level bindings: these are read for every visited node.
 let KINDS = null, TRIVIA = null;
 let KIND_OF = null, PARENT = null, SUBTREE_END = null, START = null, START16 = null;
-let N = 0, LEN = 0, LEN16 = 0, TEXT = null, FILE = null;
+let N = 0, LEN = 0, LEN16 = 0, TEXT = null;
 globalThis.__initKinds = function (names, trivia) { KINDS = names; TRIVIA = trivia; };
 globalThis.__setTree = function (kinds, parents, subtreeEnds, starts, starts16, len, len16) {
   KIND_OF = kinds; PARENT = parents; SUBTREE_END = subtreeEnds; START = starts; START16 = starts16;
-  N = kinds.length; LEN = len; LEN16 = len16; TEXT = null; FILE = null;
+  N = kinds.length; LEN = len; LEN16 = len16; TEXT = null;
 };
 
 class Node {
@@ -169,10 +169,11 @@ const semantic = {
 };
 
 globalThis.__makeCtx = function (options, typed) {
+  let file = null;
   return {
     options,
     semantic: typed ? semantic : null,
-    get file() { return FILE || (FILE = new File()); },
+    get file() { return file || (file = new File()); },
     report(node, message) { K.report((node instanceof Comment || node instanceof KDoc ? node.node : node).id, String(message)); },
   };
 };

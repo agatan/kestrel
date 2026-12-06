@@ -102,7 +102,7 @@ func leadingComments(t *Tree, n NodeID, maxBlankLines int) []NodeID {
 }
 
 // trailingComments are the comments after n's last significant token on the same line (a
-// separating `,` or `;` is skipped).
+// separating `,` or `;` is skipped); a comment that spans lines is the last one.
 func trailingComments(t *Tree, n NodeID) []NodeID {
 	_, last := significantTokens(t, n)
 	if last == none {
@@ -121,6 +121,9 @@ func trailingComments(t *Tree, n NodeID) []NodeID {
 			}
 		case isAttachableComment(k):
 			out = append(out, p)
+			if strings.ContainsRune(t.Str(p), '\n') {
+				return out
+			}
 		default:
 			return out
 		}

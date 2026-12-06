@@ -37,6 +37,9 @@ type CustomRule struct {
 	Defaults *Config
 	// Create instantiates the rule with its effective configuration (detekt.yml over Defaults).
 	Create func(cfg *Config) (Rule, error)
+	// instance is the Create of another instance of a script rule (`extends:`), with its own
+	// script engine (nil for other rules).
+	instance func() func(cfg *Config) (Rule, error)
 }
 
 func isScriptPath(p string) bool {
@@ -201,9 +204,10 @@ var ruleSettings = []string{"active", "severity", "includes", "excludes", "alias
 
 // deriveCustomRules compiles the `extends: <ruleId>` entries: another instance of a rule of the
 // same file with its own id, settings and options. The instance inherits the base's behaviour
-// (match, message, description and severity of a pattern rule; the script and its defaults of
-// a script rule), but not its activation, path filters, aliases or detekt.yml configuration.
-// Entries may extend other entries in any order.
+// (match, message, description and severity of a pattern rule; the script and severity of a
+// script rule), but not its activation, path filters, aliases, options or detekt.yml
+// configuration. Entries may extend other entries in any order; along a chain the same holds
+// for every step (an instance never sees the options of the entry it extends).
 func deriveCustomRules(entries []*YAML, bases map[string]ruleBase, ids map[string]bool, ruleSet string) ([]CustomRule, error) {
 	pending := map[string]*YAML{}
 	var order []string
@@ -299,15 +303,13 @@ func deriveCustomRules(entries []*YAML, bases map[string]ruleBase, ids map[strin
 			}
 			layers := []*YAML{defaults}
 			for _, l := range base.script.Defaults.layers {
-				inherited := &YAML{Kind: YMap}
-				for i, k := range l.Keys {
-					if key := yamlKey(k); !slices.Contains(ruleSettings, key) || key == "severity" {
-						yamlPut(inherited, key, l.Values[i])
-					}
+				if v := (&Config{layers: []*YAML{l}}).Raw("severity"); v != nil {
+					inherited := &YAML{Kind: YMap}
+					yamlPut(inherited, "severity", v)
+					layers = append(layers, inherited)
 				}
-				layers = append(layers, inherited)
 			}
-			rule = CustomRule{Meta: base.script.Meta, Defaults: &Config{layers: layers}, Create: base.script.Create}
+			rule = CustomRule{Meta: base.script.Meta, Defaults: &Config{layers: layers}, Create: base.script.instance(), instance: base.script.instance}
 			rule.Meta.ID = id
 			b = ruleBase{script: &rule}
 		}

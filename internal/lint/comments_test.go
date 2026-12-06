@@ -271,3 +271,48 @@ func TestInvalidWS3Rules(t *testing.T) {
 		}
 	}
 }
+
+// A path that only shares a textual prefix with the base is outside it.
+func TestFilePathOutsideBase(t *testing.T) {
+	js := `export default { id: "P", visit: { KT_FILE(node, ctx) { ctx.report(node, ctx.file.path); } } };`
+	eq(t, scriptSyntaxAt(t, "", "/project-other/src/A.kt", "val x = 1\n", [2]string{"p.js", js}), "1:1 P /project-other/src/A.kt")
+	eq(t, scriptSyntaxAt(t, "", "/project/src/A.kt", "val x = 1\n", [2]string{"p.js", js}), "1:1 P src/A.kt")
+	rules := "rules:\n  - id: F\n    message: m\n    match: { kind: PROPERTY, file: { path: 'other/**' } }\n"
+	eq(t, customSyntaxAt(t, rules, "", "/project-other/src/A.kt", "val x = 1\n"))
+}
+
+// A comment that spans lines ends the trailing comments; later lines' comments are not trailing.
+func TestTrailingStopsAtMultiLineComment(t *testing.T) {
+	js := `export default { id: "T", visit: { PROPERTY(node, ctx) { ctx.report(node, node.comments.trailing.map((c) => c.content).join("|")); } } };`
+	eq(t, scriptSyntax(t, "", "val a = 1 /* one\n two */ // next line\nval b = 2 /* x */ // y\n", [2]string{"t.js", js}),
+		"1:1 T one\n two", "3:1 T x|y")
+}
+
+// Chained extends instances never see the options of the entry they extend, and every
+// instance runs in an engine of its own (no shared module or ctx.file state).
+func TestExtendsInstancesAreIndependent(t *testing.T) {
+	dir, _ := writeScripts(t, [2]string{"count.js", `let seen = 0;
+export default { id: "Count", visit: { CALL_EXPRESSION(node, ctx) {
+  seen++;
+  ctx.file.imports.push({ fqName: "mutated" });
+  ctx.report(node, seen + " " + JSON.stringify(ctx.options.names ?? null) + " " + ctx.file.imports.length);
+} } };`})
+	f := filepath.Join(dir, CustomRulesFileName)
+	if err := os.WriteFile(f, []byte(`
+scripts: ['count.js']
+rules:
+  - id: CountB
+    extends: Count
+    options: { names: [b] }
+  - id: CountC
+    extends: CountB
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := LoadCustomRules(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, renderIssues(lintWithCustom(t, rules, "", "/project/src/A.kt", "fun f() = g()\n")),
+		"1:11 Count 1 null 1", "1:11 CountB 1 [\"b\"] 1", "1:11 CountC 1 null 1")
+}

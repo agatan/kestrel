@@ -337,9 +337,11 @@ rules:
 The instance inherits the base's behaviour: `match`, `message`, `description` and `severity` of
 a pattern rule (`message`/`description`/`severity` can be overridden; `match` cannot), the script
 and its exported `severity` of a script rule. It does not inherit `active`, `includes`,
-`excludes`, `aliases`, nor the base's detekt.yml entry: each instance is configured, suppressed
-(`@Suppress("ForbiddenImportTest")`) and reported under its own id. `options` apply to script
-rules only. Built-in detekt rules cannot be extended.
+`excludes`, `aliases`, `options`, nor the base's detekt.yml entry, also along a chain of
+`extends`: each instance is configured, suppressed (`@Suppress("ForbiddenImportTest")`) and
+reported under its own id. `options` apply to script rules only. Each script instance runs in a
+script engine of its own, so module state is never shared between instances; `ctx.file` is
+per rule. Built-in detekt rules cannot be extended.
 
 ### Tier 3 — compiled rules (removed)
 
