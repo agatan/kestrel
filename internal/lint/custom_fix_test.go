@@ -115,9 +115,13 @@ rules:
     fix: { replace: "LocalDate.now(clock)", addImport: [java.time.Clock, java.time.LocalDate] }
 `)
 	for _, c := range []struct{ code, want string }{
-		// After the last import; an existing import is not repeated.
+		// In sorted position among the imports; an existing import is not repeated.
 		{"package com.example\n\nimport java.time.LocalDate\n\nfun f() = LocalDate.now()\nfun g() = LocalDate.now()\n",
-			"package com.example\n\nimport java.time.LocalDate\nimport java.time.Clock\n\nfun f() = LocalDate.now(clock)\nfun g() = LocalDate.now(clock)\n"},
+			"package com.example\n\nimport java.time.Clock\nimport java.time.LocalDate\n\nfun f() = LocalDate.now(clock)\nfun g() = LocalDate.now(clock)\n"},
+		{"package com.example\n\nimport com.example.a.A\nimport java.util.UUID\n\nfun f() = LocalDate.now()\n",
+			"package com.example\n\nimport com.example.a.A\nimport java.time.Clock\nimport java.time.LocalDate\nimport java.util.UUID\n\nfun f() = LocalDate.now(clock)\n"},
+		{"package com.example\n\nimport com.example.a.A\n\nfun f() = LocalDate.now()\n",
+			"package com.example\n\nimport com.example.a.A\nimport java.time.Clock\nimport java.time.LocalDate\n\nfun f() = LocalDate.now(clock)\n"},
 		// A star import covers it.
 		{"package com.example\n\nimport java.time.*\n\nfun f() = LocalDate.now()\n",
 			"package com.example\n\nimport java.time.*\n\nfun f() = LocalDate.now(clock)\n"},
@@ -355,6 +359,178 @@ func TestValidateFixEdits(t *testing.T) {
 	for _, bad := range [][]Edit{{{Start: 1, End: 3}, {Start: 2, End: 2}}, {{Start: 0, End: 7}}} {
 		if _, err := validateFixEdits(text, bad); err == nil {
 			t.Errorf("%+v accepted", bad)
+		}
+	}
+}
+
+func TestAddImportPlacement(t *testing.T) {
+	rule := func(id, fq string) string {
+		return "  - id: " + id + "\n    message: m\n    match: { pattern: " + id + "() }\n    fix: { replace: done(), addImport: " + fq + " }\n"
+	}
+	rules := yamlRules(t, "rules:\n"+rule("A", "com.example.a.A")+rule("B", "com.example.b.B")+rule("Lst", "kotlin.collections.List")+
+		rule("Thr", "java.lang.Thread")+rule("Same", "com.example.app.Same"))
+	for _, c := range []struct{ code, want string }{
+		// Imports added by two fixes to a file without package or imports form one block.
+		{"fun f() {\n    A()\n    B()\n}\n", "import com.example.a.A\nimport com.example.b.B\n\nfun f() {\n    done()\n    done()\n}\n"},
+		// After the package directive, @file annotations stay first.
+		{"@file:JvmName(\"F\")\n\npackage com.example.app\n\nfun f() {\n    B()\n    A()\n}\n",
+			"@file:JvmName(\"F\")\n\npackage com.example.app\n\nimport com.example.b.B\nimport com.example.a.A\n\nfun f() {\n    done()\n    done()\n}\n"},
+		// Default imports and the file's own package need no import.
+		{"package com.example.app\n\nfun f() {\n    Lst()\n    Thr()\n    Same()\n}\n", "package com.example.app\n\nfun f() {\n    done()\n    done()\n    done()\n}\n"},
+	} {
+		textEq(t, corrected(t, rules, "", c.code), c.want)
+	}
+	// The fix replaces the code at the start of the file: the import takes its blank line along.
+	rules = yamlRules(t, "rules:\n  - id: L\n    message: m\n    match: { kind: FUN, name: '^legacy$' }\n    fix: { replace: 'fun modern() = Unit', addImport: com.example.X }\n")
+	textEq(t, corrected(t, rules, "", "fun legacy() {}\n"), "import com.example.X\n\nfun modern() = Unit\n")
+}
+
+func TestRemoveImportIfUnused(t *testing.T) {
+	rules := yamlRules(t, `
+rules:
+  - id: NewClock
+    message: m
+    match: { pattern: OldClock.now() }
+    fix: { replace: Clock.now(), addImport: com.example.time.Clock, removeImport: com.example.legacy.OldClock }
+`)
+	head := "package com.example.app\n\nimport com.example.legacy.OldClock\nimport com.example.util.Other\n\n"
+	for _, c := range []struct{ code, want string }{
+		// The last use goes: the import goes too, the new one takes its place in order.
+		{head + "fun f() = OldClock.now()\n", "package com.example.app\n\nimport com.example.time.Clock\nimport com.example.util.Other\n\nfun f() = Clock.now()\n"},
+		// Still used elsewhere (code, or only a comment): kept.
+		{head + "fun f() = OldClock.now()\nval c: OldClock? = null\n",
+			"package com.example.app\n\nimport com.example.legacy.OldClock\nimport com.example.time.Clock\nimport com.example.util.Other\n\nfun f() = Clock.now()\nval c: OldClock? = null\n"},
+		{head + "/** See [OldClock]. */\nfun f() = OldClock.now()\n",
+			"package com.example.app\n\nimport com.example.legacy.OldClock\nimport com.example.time.Clock\nimport com.example.util.Other\n\n/** See [OldClock]. */\nfun f() = Clock.now()\n"},
+		// Two uses fixed in one run: each fix sees the other use, the import stays.
+		{head + "fun f() = OldClock.now()\nfun g() = OldClock.now()\n",
+			"package com.example.app\n\nimport com.example.legacy.OldClock\nimport com.example.time.Clock\nimport com.example.util.Other\n\nfun f() = Clock.now()\nfun g() = Clock.now()\n"},
+		// The last import goes; an aliased import is never removed.
+		{"import com.example.legacy.OldClock\n\nfun f() = OldClock.now()\n", "import com.example.time.Clock\n\nfun f() = Clock.now()\n"},
+		{"import com.example.legacy.OldClock as OldClock\n\nfun f() = OldClock.now()\n",
+			"import com.example.legacy.OldClock as OldClock\nimport com.example.time.Clock\n\nfun f() = Clock.now()\n"},
+	} {
+		textEq(t, corrected(t, rules, "", c.code), c.want)
+	}
+	if _, err := ParseCustomRules("rules:\n  - id: A\n    message: m\n    match: { pattern: f() }\n    fix: { removeImport: [Bad] }\n"); err == nil || !strings.Contains(err.Error(), "`fix.removeImport`: `Bad`") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestYAMLFixOptions(t *testing.T) {
+	rules := yamlRules(t, `
+rules:
+  - id: InjectClock
+    message: m
+    options: { clockName: clock, retries: 3 }
+    match: { pattern: LocalDate.now() }
+    fix: "LocalDate.now(${options.clockName}) /* ${options.retries} */"
+`)
+	code := "fun f() = LocalDate.now()\n"
+	textEq(t, corrected(t, rules, "", code), "fun f() = LocalDate.now(clock) /* 3 */\n")
+	textEq(t, corrected(t, rules, "custom:\n  InjectClock:\n    clockName: fixedClock\n", code), "fun f() = LocalDate.now(fixedClock) /* 3 */\n")
+	// A missing or non-scalar option fails the configuration with the rule's name.
+	for config, want := range map[string]string{
+		"custom:\n  InjectClock:\n    clockName: [a, b]\n": "`${options.clockName}`, which is not a string",
+	} {
+		cfg, err := ParseConfig(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := NewEngine(nil, cfg, "/project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.AddCustomRules(rules, cfg); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "InjectClock") {
+			t.Errorf("%q: %v", config, err)
+		}
+	}
+	missing := yamlRules(t, "rules:\n  - id: A\n    message: m\n    match: { pattern: f() }\n    fix: g(${options.name})\n")
+	cfg, _ := ParseConfig("")
+	e, err := NewEngine(nil, cfg, "/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddCustomRules(missing, cfg); err == nil || !strings.Contains(err.Error(), "the rule has no option `name`") {
+		t.Errorf("missing option: %v", err)
+	}
+	for y, want := range map[string]string{
+		"rules:\n  - id: A\n    message: m\n    match: { pattern: f() }\n    fix: g(${options.})\n":                      "must name an option",
+		"rules:\n  - id: A\n    message: m\n    match: { pattern: f() }\n    fix: g(${options.a-b})\n":                   "must name an option",
+		"rules:\n  - id: A\n    message: m\n    options: { active: false }\n    match: { pattern: f() }\n    fix: g()\n": "`options.active` is a rule setting",
+		"rules:\n  - id: A\n    message: m\n    options: [a]\n    match: { pattern: f() }\n    fix: g()\n":               "`options` must be a mapping",
+	} {
+		if _, err := ParseCustomRules(y); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", y, err, want)
+		}
+	}
+}
+
+const argumentsJS = `
+export default {
+  id: "Args",
+  visit: {
+    CALL_EXPRESSION(node, ctx) {
+      if (node.callee?.text !== "f") return;
+      const o = ctx.options;
+      if (o.op === "add") ctx.report(node, "m", ctx.fix.addArgument(node, o.arg));
+      else if (o.op === "remove") ctx.report(node, "m", ctx.fix.removeArgument(node, o.key));
+      else if (o.op === "removeImport") ctx.report(node, "m", [ctx.fix.replace(node.callee, "g"), ctx.fix.removeImportIfUnused("com.example.f")]);
+      else if (o.op === "notCall") ctx.report(node, "m", ctx.fix.addArgument(node.callee, "x"));
+    },
+  },
+};
+`
+
+func TestScriptArgumentFixes(t *testing.T) {
+	rules := scriptRulesOf(t, argumentsJS)
+	add := func(arg string) string { return "custom:\n  Args:\n    op: add\n    arg: '" + arg + "'\n" }
+	remove := func(key string) string { return "custom:\n  Args:\n    op: remove\n    key: " + key + "\n" }
+	for _, c := range []struct{ config, code, want string }{
+		{add("x"), "val v = f()", "val v = f(x)"},
+		{add("x"), "val v = f(a)", "val v = f(a, x)"},
+		{add("x"), "val v = f(a,)", "val v = f(a, x,)"},
+		{add("x"), "val v = f(\n    a,\n)", "val v = f(\n    a,\n    x,\n)"},
+		{add("x"), "val v = f(\n    a\n)", "val v = f(\n    a,\n    x\n)"},
+		{add("x"), "val v = f { 1 }", "val v = f(x) { 1 }"},
+		{add("x"), "val v = f<Int> { 1 }", "val v = f<Int>(x) { 1 }"},
+		{add("x"), "val v = f(a) { 1 }", "val v = f(a, x) { 1 }"},
+		{add("name = 1"), "val v = o.f(a)", "val v = o.f(a, name = 1)"},
+		{remove("0"), "val v = f(a)", "val v = f()"},
+		{remove("0"), "val v = f(a, b, c)", "val v = f(b, c)"},
+		{remove("1"), "val v = f(a, b, c)", "val v = f(a, c)"},
+		{remove("2"), "val v = f(a, b, c)", "val v = f(a, b)"},
+		{remove("b"), "val v = f(a = 1, b = 2)", "val v = f(a = 1)"},
+		{remove("a"), "val v = f(a = 1, b = 2)", "val v = f(b = 2)"},
+		{remove("0"), "val v = f(\n    a,\n    b,\n)", "val v = f(\n    b,\n)"},
+		{remove("1"), "val v = f(\n    a,\n    b,\n)", "val v = f(\n    a,\n)"},
+		{remove("0"), "val v = f(\n    a,\n)", "val v = f()"},
+		{"custom:\n  Args:\n    op: removeImport\n", "import com.example.f\n\nval v = f()\n", "val v = g()\n"},
+		{"custom:\n  Args:\n    op: removeImport\n", "import com.example.f\n\nval v = f()\nval w = ::f\n", "import com.example.f\n\nval v = g()\nval w = ::f\n"},
+	} {
+		_, fixed := autocorrect(t, rules, c.config, c.code)
+		textEq(t, fixed, c.want)
+	}
+	for config, want := range map[string]string{
+		remove("5"):                           "no argument at index 5 (the call has 3 in parentheses)",
+		remove("c"):                           "no argument named `c`",
+		remove("1.5"):                         "expected a parameter name or an argument index",
+		"custom:\n  Args:\n    op: notCall\n": "ctx.fix.addArgument: expected a call",
+	} {
+		cfg, err := ParseConfig(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := NewEngine(nil, cfg, "/project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.AddCustomRules(rules, cfg); err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.LintFiles([]Source{{Path: "/project/src/Test.kt", Text: []byte("val v = f(a, b, c)")}})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", config, err, want)
 		}
 	}
 }

@@ -345,17 +345,16 @@ type scriptReport struct {
 	node NodeID
 	msg  string
 	// fix: reported with a fix (edits validated, imports valid names).
-	fix     bool
-	edits   []Edit
-	imports []string
+	fix bool
+	customFix
 }
 
 // fixOf reads the fix the prelude's ctx.report passes: edits as a flat [start, end, text, ...]
-// array and the imports to add.
-func (e *scriptEngine) fixOf(editsV, importsV goja.Value) ([]Edit, []string, error) {
+// array, the imports to add and those to remove if unused.
+func (e *scriptEngine) fixOf(editsV, importsV, removeV goja.Value) (customFix, error) {
 	flat, ok := editsV.Export().([]any)
 	if !ok || len(flat)%3 != 0 {
-		return nil, nil, errors.New("malformed fix")
+		return customFix{}, errors.New("malformed fix")
 	}
 	offset := func(v any) (uint32, error) {
 		var f float64
@@ -372,39 +371,48 @@ func (e *scriptEngine) fixOf(editsV, importsV goja.Value) ([]Edit, []string, err
 		}
 		return uint32(f), nil
 	}
-	var edits []Edit
+	var fix customFix
 	for i := 0; i < len(flat); i += 3 {
 		start, err := offset(flat[i])
 		if err != nil {
-			return nil, nil, err
+			return customFix{}, err
 		}
 		end, err := offset(flat[i+1])
 		if err != nil {
-			return nil, nil, err
+			return customFix{}, err
 		}
 		text, ok := flat[i+2].(string)
 		if !ok {
-			return nil, nil, errors.New("malformed fix")
+			return customFix{}, errors.New("malformed fix")
 		}
-		edits = append(edits, Edit{Start: start, End: end, Replacement: text})
+		fix.edits = append(fix.edits, Edit{Start: start, End: end, Replacement: text})
 	}
-	edits, err := validateFixEdits(e.tree.Text(), edits)
-	if err != nil {
-		return nil, nil, err
+	var err error
+	if fix.edits, err = validateFixEdits(e.tree.Text(), fix.edits); err != nil {
+		return customFix{}, err
 	}
-	list, ok := importsV.Export().([]any)
-	if !ok {
-		return nil, nil, errors.New("malformed fix")
-	}
-	var imports []string
-	for _, v := range list {
-		fq, ok := v.(string)
-		if !ok || !validImportName(fq) {
-			return nil, nil, fmt.Errorf("ctx.fix.addImport: `%v` is not a fully qualified name", v)
+	names := func(v goja.Value, what string) ([]string, error) {
+		list, ok := v.Export().([]any)
+		if !ok {
+			return nil, errors.New("malformed fix")
 		}
-		imports = append(imports, fq)
+		var out []string
+		for _, x := range list {
+			fq, ok := x.(string)
+			if !ok || !validImportName(fq) {
+				return nil, fmt.Errorf("ctx.fix.%s: `%v` is not a fully qualified name", what, x)
+			}
+			out = append(out, fq)
+		}
+		return out, nil
 	}
-	return edits, imports, nil
+	if fix.addImports, err = names(importsV, "addImport"); err != nil {
+		return customFix{}, err
+	}
+	if fix.removeIfUnused, err = names(removeV, "removeImportIfUnused"); err != nil {
+		return customFix{}, err
+	}
+	return fix, nil
 }
 
 // scriptEngine is a goja runtime with all scripts of a set evaluated on one file's tree. Each
@@ -594,7 +602,7 @@ func (r *scriptRule) Check(ctx *FileContext) {
 	}
 	for _, rep := range e.reports {
 		if rep.fix {
-			ctx.reportCustomFix(rep.node, rep.msg, rep.edits, rep.imports)
+			ctx.reportCustomFix(rep.node, rep.msg, rep.customFix)
 		} else {
 			ctx.Report(rep.node, rep.msg)
 		}
@@ -772,12 +780,37 @@ func (e *scriptEngine) natives() *goja.Object {
 		if len(c.Arguments) > 2 {
 			r.fix = true
 			var err error
-			if r.edits, r.imports, err = e.fixOf(c.Argument(2), c.Argument(3)); err != nil {
+			if r.customFix, err = e.fixOf(c.Argument(2), c.Argument(3), c.Argument(4)); err != nil {
 				panic(vm.NewTypeError("ctx.report: %v", err))
 			}
 		}
 		e.reports = append(e.reports, r)
 		return goja.Undefined()
+	})
+	edit := func(x Edit) goja.Value { return vm.NewArray(int64(x.Start), int64(x.End), x.Replacement) }
+	set("addArgument", func(c goja.FunctionCall) goja.Value {
+		x, err := addArgumentEdit(t(), node(c, 0), c.Argument(1).String())
+		if err != nil {
+			panic(vm.NewTypeError("ctx.fix.addArgument: %v", err))
+		}
+		return edit(x)
+	})
+	set("removeArgument", func(c goja.FunctionCall) goja.Value {
+		key := c.Argument(1).Export()
+		var x Edit
+		var err error
+		switch k := key.(type) {
+		case string:
+			x, err = removeArgumentEdit(t(), node(c, 0), k, -1)
+		case int64:
+			x, err = removeArgumentEdit(t(), node(c, 0), "", int(k))
+		default:
+			err = fmt.Errorf("expected a parameter name or an argument index, got %v", key)
+		}
+		if err != nil {
+			panic(vm.NewTypeError("ctx.fix.removeArgument: %v", err))
+		}
+		return edit(x)
 	})
 	sem := func() (semantic.Semantic, bool) { return e.sem, e.hasSem }
 	typeOf := func(f func(semantic.Semantic, NodeID) (semantic.Type, bool)) func(goja.FunctionCall) goja.Value {

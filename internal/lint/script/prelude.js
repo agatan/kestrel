@@ -127,12 +127,13 @@ class FixEdit {
   constructor(start, end, text) { this.start = start; this.end = end; this.text = String(text); Object.freeze(this); }
 }
 class ImportFix {
-  constructor(fqName) { this.fqName = String(fqName); Object.freeze(this); }
+  constructor(fqName, remove) { this.fqName = String(fqName); this.remove = remove; Object.freeze(this); }
 }
-const rangeOf = (node, what) => {
+const idOf = (node, what) => {
   if (!(node instanceof Node)) throw new TypeError(`ctx.fix.${what}: expected a node`);
-  return node.range;
+  return node.id;
 };
+const rangeOf = (node, what) => { idOf(node, what); return node.range; };
 const fix = Object.freeze({
   /** Replaces the node's text. */
   replace(node, text) { const [s, e] = rangeOf(node, "replace"); return new FixEdit(s, e, text); },
@@ -145,7 +146,20 @@ const fix = Object.freeze({
   /** Replaces the bytes [start, end) of the file. */
   replaceRange(start, end, text) { return new FixEdit(start, end, text); },
   /** Adds `import fqName` unless the file already sees it by its simple name. */
-  addImport(fqName) { return new ImportFix(fqName); },
+  addImport(fqName) { return new ImportFix(fqName, false); },
+  /** Removes `import fqName` when the fixed file no longer mentions its simple name. */
+  removeImportIfUnused(fqName) { return new ImportFix(fqName, true); },
+  /** Adds an argument to a call: `f()`, `f(a)`, `f(a,)`, `f { }` (becomes `f(arg) { }`). */
+  addArgument(call, text) {
+    const [s, e, t] = K.addArgument(idOf(call, "addArgument"), String(text));
+    return new FixEdit(s, e, t);
+  },
+  /** Removes a call's argument by parameter name (named arguments) or by position in the parentheses. */
+  removeArgument(call, nameOrIndex) {
+    const key = typeof nameOrIndex === "number" ? nameOrIndex : String(nameOrIndex);
+    const [s, e] = K.removeArgument(idOf(call, "removeArgument"), key);
+    return new FixEdit(s, e, "");
+  },
 });
 
 globalThis.__makeCtx = function (options, typed) {
@@ -155,13 +169,13 @@ globalThis.__makeCtx = function (options, typed) {
     fix,
     report(node, message, f) {
       if (f === undefined || f === null) { K.report(node.id, String(message)); return; }
-      const edits = [], imports = [];
+      const edits = [], imports = [], removeImports = [];
       for (const part of Array.isArray(f) ? f : [f]) {
         if (part instanceof FixEdit) edits.push(part.start, part.end, part.text);
-        else if (part instanceof ImportFix) imports.push(part.fqName);
-        else throw new TypeError("ctx.report: a fix is an edit of ctx.fix (replace, delete, insertBefore, insertAfter, replaceRange, addImport) or an array of them");
+        else if (part instanceof ImportFix) (part.remove ? removeImports : imports).push(part.fqName);
+        else throw new TypeError("ctx.report: a fix is an edit of ctx.fix (replace, delete, insertBefore, insertAfter, replaceRange, addImport, removeImportIfUnused, addArgument, removeArgument) or an array of them");
       }
-      K.report(node.id, String(message), edits, imports);
+      K.report(node.id, String(message), edits, imports, removeImports);
     },
   };
 };

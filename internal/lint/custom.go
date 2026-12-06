@@ -207,7 +207,7 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 	}
 	for _, k := range y.Keys {
 		switch key := yamlKey(k); key {
-		case "id", "message", "description", "severity", "active", "includes", "excludes", "aliases", "match", "fix":
+		case "id", "message", "description", "severity", "active", "includes", "excludes", "aliases", "match", "fix", "options":
 		default:
 			return fail("unknown key `%s`", key)
 		}
@@ -242,6 +242,20 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 	}
 	meta := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: matcher.requiresTypes()}
 	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str)}
+	// options: the rule's own option defaults (${options.name} in `fix`), below detekt.yml.
+	if o := y.Get("options"); o != nil {
+		if o.Kind != YMap {
+			return fail("`options` must be a mapping")
+		}
+		for i, k := range o.Keys {
+			key := yamlKey(k)
+			if defaults.Get(key) != nil || slices.Contains([]string{"active", "severity", "includes", "excludes", "aliases", "autoCorrect"}, key) {
+				return fail("`options.%s` is a rule setting, not an option", key)
+			}
+			yamlPut(defaults, key, o.Values[i])
+		}
+	}
+	create := func(*Config) (Rule, error) { return rule, nil }
 	if f := y.Get("fix"); f != nil {
 		if rule.fix, err = compileFix(f, matcher.boundMetavars()); err != nil {
 			return fail("%s", err)
@@ -249,8 +263,19 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 		// Corrected under --auto-correct unless detekt.yml sets the rule's autoCorrect: false.
 		meta.Autocorrect = true
 		yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
+		if rule.fix.usesOptions() {
+			create = func(cfg *Config) (Rule, error) {
+				f, err := rule.fix.withOptions(cfg)
+				if err != nil {
+					return nil, fmt.Errorf("rule `%s`: %w", id, err)
+				}
+				r := *rule
+				r.fix = f
+				return &r, nil
+			}
+		}
 	}
-	return CustomRule{Meta: meta, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(*Config) (Rule, error) { return rule, nil }}, nil
+	return CustomRule{Meta: meta, Defaults: &Config{layers: []*YAML{defaults}}, Create: create}, nil
 }
 
 // ----------------------------------------------------------------------------- matchers
@@ -1004,7 +1029,7 @@ func (r *patternRule) Check(ctx *FileContext) {
 	}
 	for _, f := range all {
 		if r.fix != nil {
-			ctx.reportCustomFix(f.n, f.msg, f.edits, r.fix.imports)
+			ctx.reportCustomFix(f.n, f.msg, customFix{edits: f.edits, addImports: r.fix.imports, removeIfUnused: r.fix.removeImports})
 		} else {
 			ctx.Report(f.n, f.msg)
 		}

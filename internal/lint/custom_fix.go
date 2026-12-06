@@ -6,8 +6,10 @@ package lint
 //	fix:
 //	  replace: "..." | delete: true | insertBefore: "..." / insertAfter: "..."
 //	  addImport: java.time.Clock            # or a list
+//	  removeImport: com.example.OldClock    # or a list; only when no longer used
 //
-// Templates interpolate the metavariables the rule's matcher binds ($X, $$$ARGS).
+// Templates interpolate the metavariables the rule's matcher binds ($X, $$$ARGS) and the
+// rule's options (${options.name}).
 
 import (
 	"errors"
@@ -21,15 +23,19 @@ import (
 type fixTemplate []fixSegment
 
 type fixSegment struct {
-	// text is literal text when ref is empty.
+	// text is literal text when ref and option are empty.
 	text, ref string
 	// multi: written $$$NAME.
 	multi bool
+	// option: written ${options.NAME}, resolved by withOptions.
+	option string
 }
 
+const optionPrefix = "${options."
+
 // parseFixTemplate parses s: `$NAME` and `$$$NAME` are references (NAME: upper-case letters,
-// digits, `_`); any other `$` is literal, so Kotlin string templates (`"$name"`, `"${x}"`) pass
-// through.
+// digits, `_`), `${options.name}` an option of the rule; any other `$` is literal, so Kotlin
+// string templates (`"$name"`, `"${x}"`) pass through.
 func parseFixTemplate(s string) (fixTemplate, error) {
 	var out fixTemplate
 	lit := ""
@@ -37,6 +43,20 @@ func parseFixTemplate(s string) (fixTemplate, error) {
 		if s[i] != '$' {
 			lit += s[i : i+1]
 			i++
+			continue
+		}
+		if strings.HasPrefix(s[i:], optionPrefix) {
+			rest := s[i+len(optionPrefix):]
+			end := strings.IndexByte(rest, '}')
+			if end < 0 || !validOptionName(rest[:end]) {
+				return nil, fmt.Errorf("`%s...}` must name an option: `${options.name}`", optionPrefix)
+			}
+			if lit != "" {
+				out = append(out, fixSegment{text: lit})
+				lit = ""
+			}
+			out = append(out, fixSegment{option: rest[:end]})
+			i += len(optionPrefix) + end + 1
 			continue
 		}
 		multi := strings.HasPrefix(s[i:], "$$$")
@@ -76,6 +96,7 @@ func (tpl fixTemplate) render(t *Tree, env *patternEnv) string {
 	var s strings.Builder
 	for _, seg := range tpl {
 		if seg.ref == "" {
+			// Options are resolved by withOptions before a rule runs.
 			s.WriteString(seg.text)
 			continue
 		}
@@ -98,6 +119,58 @@ type patternFix struct {
 	before, after       fixTemplate
 	hasBefore, hasAfter bool
 	imports             []string
+	// removeImports are removed when the fixed file no longer uses them.
+	removeImports []string
+}
+
+func validOptionName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if !(isASCIIAlpha(s[i]) || s[i] == '_' || (i > 0 && s[i] >= '0' && s[i] <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+// usesOptions: a template of f references an option.
+func (f *patternFix) usesOptions() bool {
+	for _, tpl := range []fixTemplate{f.replace, f.before, f.after} {
+		for _, seg := range tpl {
+			if seg.option != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// withOptions is f with its ${options.name} references replaced by the rule's effective
+// options (detekt.yml over the rule's `options:`); an option that is missing or not a scalar
+// is an error.
+func (f *patternFix) withOptions(cfg *Config) (*patternFix, error) {
+	out := *f
+	for _, tpl := range []*fixTemplate{&out.replace, &out.before, &out.after} {
+		resolved := make(fixTemplate, len(*tpl))
+		for i, seg := range *tpl {
+			if seg.option != "" {
+				raw := cfg.Raw(seg.option)
+				if raw == nil {
+					return nil, fmt.Errorf("`fix` uses `${options.%s}`, but the rule has no option `%s` (set it in detekt.yml or the rule's `options`)", seg.option, seg.option)
+				}
+				v, ok := scalarString(raw)
+				if !ok {
+					return nil, fmt.Errorf("`fix` uses `${options.%s}`, which is not a string, number or boolean", seg.option)
+				}
+				seg = fixSegment{text: v}
+			}
+			resolved[i] = seg
+		}
+		*tpl = resolved
+	}
+	return &out, nil
 }
 
 // compileFix compiles a rule's `fix:` whose templates may reference the metavariables bound.
@@ -153,8 +226,17 @@ func compileFix(y *YAML, bound map[string]bool) (*patternFix, error) {
 					return nil, fmt.Errorf("`fix.addImport`: `%s` is not a fully qualified name", fq)
 				}
 			}
+		case "removeImport":
+			if f.removeImports, err = yamlStringList(v, "fix.removeImport"); err != nil {
+				return nil, err
+			}
+			for _, fq := range f.removeImports {
+				if !validImportName(fq) {
+					return nil, fmt.Errorf("`fix.removeImport`: `%s` is not a fully qualified name", fq)
+				}
+			}
 		default:
-			return nil, fmt.Errorf("unknown key `fix.%s` (expected `replace`, `delete`, `insertBefore`, `insertAfter`, `addImport`)", key)
+			return nil, fmt.Errorf("unknown key `fix.%s` (expected `replace`, `delete`, `insertBefore`, `insertAfter`, `addImport`, `removeImport`)", key)
 		}
 		if err != nil {
 			return nil, err
@@ -165,8 +247,8 @@ func compileFix(y *YAML, bound map[string]bool) (*patternFix, error) {
 		return nil, errors.New("`fix` cannot both `replace` and `delete` the matched node")
 	case (f.hasReplace || f.deleteNode) && (f.hasBefore || f.hasAfter):
 		return nil, errors.New("`fix.insertBefore`/`insertAfter` cannot be combined with `replace` or `delete` (write the inserted text into `replace`)")
-	case !f.hasReplace && !f.deleteNode && !f.hasBefore && !f.hasAfter && len(f.imports) == 0:
-		return nil, errors.New("`fix` needs `replace`, `delete`, `insertBefore`, `insertAfter` or `addImport`")
+	case !f.hasReplace && !f.deleteNode && !f.hasBefore && !f.hasAfter && len(f.imports) == 0 && len(f.removeImports) == 0:
+		return nil, errors.New("`fix` needs `replace`, `delete`, `insertBefore`, `insertAfter`, `addImport` or `removeImport`")
 	}
 	return f, nil
 }

@@ -6,6 +6,8 @@ package lint
 // apply all together or not at all.
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -77,20 +79,20 @@ const (
 	importConflict
 )
 
+// defaultImports are the packages Kotlin/JVM imports into every file.
+var defaultImports = []string{"kotlin", "kotlin.annotation", "kotlin.collections", "kotlin.comparisons", "kotlin.io",
+	"kotlin.ranges", "kotlin.sequences", "kotlin.text", "kotlin.jvm", "java.lang"}
+
 // importOf is whether fq is visible in the file by its simple name: imported explicitly or by a
-// star import of its package, or declared in the file's package.
+// star import of its package, declared in the file's package, or in a default import.
 func importOf(t *Tree, fq string) importState {
 	dot := strings.LastIndexByte(fq, '.')
 	pkg, simple := fq[:dot], fq[dot+1:]
 	state := importMissing
-	if packageName(t) == pkg {
+	if packageName(t) == pkg || slices.Contains(defaultImports, pkg) {
 		state = importPresent
 	}
-	list := child(t, RootNode, IMPORT_LIST)
-	if list == none {
-		return state
-	}
-	for _, d := range childrenOfKind(t, list, IMPORT_DIRECTIVE) {
+	for _, d := range importDirectives(t) {
 		p, ok := ktImportPath(t, d)
 		if !ok {
 			continue
@@ -109,19 +111,60 @@ func importOf(t *Tree, fq string) importState {
 	return state
 }
 
-// importEdits are the edits adding `import fq` for each of fqs to the file: after the last
-// import, else after the package directive or the file annotations, else at the start of the
-// file. After the package directive, the blank line before the imports is an edit of its own:
-// equal in the fixes of every finding, it is inserted once (selectEdits), so the imports that
-// several fixes add form one block.
-func importEdits(t *Tree, fqs []string) []Edit {
-	lines := "import " + strings.Join(fqs, "\nimport ")
-	if list := child(t, RootNode, IMPORT_LIST); list != none {
-		if ds := childrenOfKind(t, list, IMPORT_DIRECTIVE); len(ds) > 0 {
-			end := t.End(ds[len(ds)-1])
-			return []Edit{{Start: end, End: end, Replacement: "\n" + lines}}
-		}
+func importDirectives(t *Tree) []NodeID {
+	list := child(t, RootNode, IMPORT_LIST)
+	if list == none {
+		return nil
 	}
+	return childrenOfKind(t, list, IMPORT_DIRECTIVE)
+}
+
+// importEdits are the edits adding `import fq` for each of fqs (sorted) to the file.
+//
+// With imports, each goes before the first import whose path sorts after it, else after the last
+// import (before it when removed is that import's removal). Without imports they go after the
+// package directive or the file annotations, else at the start of the file; there the blank line
+// between the imports and the code is an edit of its own (equal in every fix's edits, so made
+// once by selectEdits) and the imports several fixes add form one block. compact false puts
+// that blank line into the import edit at the start of the file (when the separate edit
+// overlaps an edit of the fix).
+func importEdits(t *Tree, fqs []string, removed []NodeID, compact bool) []Edit {
+	fqs = slices.Sorted(slices.Values(fqs))
+	text := t.Text()
+	if ds := importDirectives(t); len(ds) > 0 {
+		// anchor is the index of the first import sorting after fq (len(ds): none).
+		anchor := func(fq string) int {
+			for k, d := range ds {
+				if p, ok := ktImportPath(t, d); ok && p.pathStr > fq {
+					return k
+				}
+			}
+			return len(ds)
+		}
+		var out []Edit
+		for i := 0; i < len(fqs); {
+			a := anchor(fqs[i])
+			j := i + 1
+			for j < len(fqs) && anchor(fqs[j]) == a {
+				j++
+			}
+			lines := "import " + strings.Join(fqs[i:j], "\nimport ")
+			switch last := ds[len(ds)-1]; {
+			case a < len(ds):
+				at := t.Start(ds[a])
+				out = append(out, Edit{Start: at, End: at, Replacement: lines + "\n"})
+			case slices.Contains(removed, last):
+				at := t.Start(last)
+				out = append(out, Edit{Start: at, End: at, Replacement: lines + "\n"})
+			default:
+				at := t.End(last)
+				out = append(out, Edit{Start: at, End: at, Replacement: "\n" + lines})
+			}
+			i = j
+		}
+		return out
+	}
+	lines := "import " + strings.Join(fqs, "\nimport ")
 	for _, k := range []Kind{PACKAGE_DIRECTIVE, FILE_ANNOTATION_LIST} {
 		if n := child(t, RootNode, k); n != none && t.Start(n) < t.End(n) {
 			end := t.End(n)
@@ -132,26 +175,96 @@ func importEdits(t *Tree, fqs []string) []Edit {
 	if list := child(t, RootNode, IMPORT_LIST); list != none {
 		start = t.Start(list)
 	}
-	return []Edit{{Start: start, End: start, Replacement: lines + "\n\n"}}
+	if int(start) == len(text) {
+		return []Edit{{Start: start, End: start, Replacement: lines + "\n"}}
+	}
+	if !compact {
+		return []Edit{{Start: start, End: start, Replacement: lines + "\n\n"}}
+	}
+	// The separator replaces the first character after the imports by a line break and itself.
+	_, size := utf8.DecodeRune(text[start:])
+	next := string(text[start : start+uint32(size)])
+	return []Edit{{Start: start, End: start, Replacement: lines + "\n"}, {Start: start, End: start + uint32(size), Replacement: "\n" + next}}
 }
 
-// reportCustomFix reports a finding of a custom rule on element with its fix: edits (validated
-// with validateFixEdits) and the imports to add (validImportName). The fix is dropped, and the
+// customFix is the fix of a custom rule finding: text edits plus imports to add and imports to
+// remove when the fixed file no longer uses them.
+type customFix struct {
+	edits                      []Edit
+	addImports, removeIfUnused []string
+}
+
+func isIdentByte(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c >= 0x80
+}
+
+// containsWord: name occurs in s as a whole identifier.
+func containsWord(s, name string) bool {
+	for i := 0; ; {
+		k := strings.Index(s[i:], name)
+		if k < 0 {
+			return false
+		}
+		k += i
+		end := k + len(name)
+		if (k == 0 || !isIdentByte(s[k-1])) && (end == len(s) || !isIdentByte(s[end])) {
+			return true
+		}
+		i = k + 1
+	}
+}
+
+// unusedImport is the directive `import fq` (exact, without alias) when the file after edits
+// no longer mentions its simple name: not in the text outside the directive and the edited
+// spans (code, strings, comments and KDoc all count), and not in a replacement text.
+func unusedImport(t *Tree, fq string, edits []Edit) (NodeID, bool) {
+	simple := fq[strings.LastIndexByte(fq, '.')+1:]
+	for _, d := range importDirectives(t) {
+		p, ok := ktImportPath(t, d)
+		if !ok || p.isAllUnder || p.hasAlias || p.pathStr != fq {
+			continue
+		}
+		spans := []Edit{{Start: t.Start(d), End: t.End(d)}}
+		for _, e := range edits {
+			if containsWord(e.Replacement, simple) {
+				return none, false
+			}
+			spans = append(spans, e)
+		}
+		slices.SortFunc(spans, func(a, b Edit) int { return int(a.Start) - int(b.Start) })
+		text := t.Text()
+		pos := uint32(0)
+		for _, sp := range spans {
+			if sp.Start > pos && containsWord(string(text[pos:sp.Start]), simple) {
+				return none, false
+			}
+			pos = max(pos, sp.End)
+		}
+		if containsWord(string(text[pos:]), simple) {
+			return none, false
+		}
+		return d, true
+	}
+	return none, false
+}
+
+// reportCustomFix reports a finding of a custom rule on element with its fix (edits validated
+// with validateFixEdits, import names with validImportName). The fix is dropped, and the
 // finding reported as not correctable, when it changes nothing, when an import would clash
-// with an import of another declaration with the same simple name, or when an added import
-// overlaps an edit.
-func (c *FileContext) reportCustomFix(element NodeID, message string, edits []Edit, imports []string) {
+// with an import of another declaration with the same simple name, or when an import edit
+// overlaps an edit of the fix.
+func (c *FileContext) reportCustomFix(element NodeID, message string, fix customFix) {
 	t := c.Tree
 	text := t.Text()
-	var all []Edit
-	for _, e := range edits {
+	var edits []Edit
+	for _, e := range fix.edits {
 		if string(text[e.Start:e.End]) != e.Replacement {
-			all = append(all, e)
+			edits = append(edits, e)
 		}
 	}
 	var missing []string
-	for i, fq := range imports {
-		if slices.Contains(imports[:i], fq) {
+	for i, fq := range fix.addImports {
+		if slices.Contains(fix.addImports[:i], fq) {
 			continue
 		}
 		switch importOf(t, fq) {
@@ -162,18 +275,150 @@ func (c *FileContext) reportCustomFix(element NodeID, message string, edits []Ed
 			missing = append(missing, fq)
 		}
 	}
-	if len(missing) > 0 {
-		all = append(all, importEdits(t, missing)...)
+	var removed []NodeID
+	all := slices.Clone(edits)
+	for i, fq := range fix.removeIfUnused {
+		if slices.Contains(fix.removeIfUnused[:i], fq) || slices.Contains(fix.addImports, fq) {
+			continue
+		}
+		if d, ok := unusedImport(t, fq, edits); ok {
+			removed = append(removed, d)
+			start, end := wholeLine(text, t.Start(d), t.End(d))
+			// Between a blank line (or the start of the file) and a blank line, the import's
+			// blank line goes too, unless imports are added in its place.
+			afterBlank := start == 0 || (start >= 2 && text[start-1] == '\n' && text[start-2] == '\n')
+			if afterBlank && len(missing) == 0 && int(end) < len(text) && text[end] == '\n' && end > 0 && text[end-1] == '\n' {
+				end++
+			}
+			all = append(all, Edit{Start: start, End: end})
+		}
 	}
-	if len(all) == 0 {
-		c.Report(element, message)
-		return
+	var err error
+	for _, compact := range []bool{true, false} {
+		withImports := all
+		if len(missing) > 0 {
+			withImports = append(slices.Clone(all), importEdits(t, missing, removed, compact)...)
+		}
+		if len(withImports) == 0 {
+			c.Report(element, message)
+			return
+		}
+		var valid []Edit
+		if valid, err = validateFixEdits(text, withImports); err == nil {
+			c.ReportWithFix(element, t.Start(element), t.End(element), message, valid)
+			c.findings[len(c.findings)-1].Atomic = true
+			return
+		}
 	}
-	all, err := validateFixEdits(text, all)
+	c.Report(element, message)
+}
+
+// argumentCall is the call n stands for: a CALL_EXPRESSION, or the call selected by a qualified
+// expression (`a.f(x)`).
+func argumentCall(t *Tree, n NodeID) (NodeID, error) {
+	if k := t.Kind(n); k == DOT_QUALIFIED_EXPRESSION || k == SAFE_ACCESS_EXPRESSION {
+		n = selectorExpression(t, n)
+	}
+	if n == none || t.Kind(n) != CALL_EXPRESSION {
+		return none, errors.New("expected a call")
+	}
+	return n, nil
+}
+
+// lineIndent is the leading blanks of the line containing off.
+func lineIndent(text []byte, off uint32) string {
+	start := bytes.LastIndexByte(text[:off], '\n') + 1
+	end := start
+	for end < len(text) && (text[end] == ' ' || text[end] == '\t') {
+		end++
+	}
+	return string(text[start:end])
+}
+
+// addArgumentEdit adds the argument text at the end of the call's parenthesized arguments:
+// `f()` -> `f(x)`, `f(a)` -> `f(a, x)`, `f(a,)` -> `f(a, x,)`, one per line when the arguments
+// are, `f { }` -> `f(x) { }`.
+func addArgumentEdit(t *Tree, n NodeID, text string) (Edit, error) {
+	call, err := argumentCall(t, n)
 	if err != nil {
-		c.Report(element, message)
-		return
+		return Edit{}, err
 	}
-	c.ReportWithFix(element, t.Start(element), t.End(element), message, all)
-	c.findings[len(c.findings)-1].Atomic = true
+	list := valueArgumentList(t, call)
+	if list == none {
+		before := calleeExpression(t, call)
+		if ta := child(t, call, TYPE_ARGUMENT_LIST); ta != none {
+			before = ta
+		}
+		if before == none {
+			return Edit{}, errors.New("the call has no callee")
+		}
+		at := t.End(before)
+		return Edit{Start: at, End: at, Replacement: "(" + text + ")"}, nil
+	}
+	rpar := child(t, list, RPAR)
+	if rpar == none {
+		return Edit{}, errors.New("the argument list is not closed")
+	}
+	args := childrenOfKind(t, list, VALUE_ARGUMENT)
+	if len(args) == 0 {
+		at := t.Start(rpar)
+		return Edit{Start: at, End: at, Replacement: text}, nil
+	}
+	src := t.Text()
+	last := args[len(args)-1]
+	multiline := bytes.IndexByte(src[t.End(last):t.Start(rpar)], '\n') >= 0
+	indent := lineIndent(src, t.Start(last))
+	for c := range children(t, list) {
+		if c > last && t.Kind(c) == COMMA {
+			at := t.End(c)
+			if multiline {
+				return Edit{Start: at, End: at, Replacement: "\n" + indent + text + ","}, nil
+			}
+			return Edit{Start: at, End: at, Replacement: " " + text + ","}, nil
+		}
+	}
+	at := t.End(last)
+	if multiline {
+		return Edit{Start: at, End: at, Replacement: ",\n" + indent + text}, nil
+	}
+	return Edit{Start: at, End: at, Replacement: ", " + text}, nil
+}
+
+// removeArgumentEdit removes the call's parenthesized argument named name (index < 0) or at
+// index, with its separator: the only argument leaves `()`, another one takes the comma after
+// it (the comma before it when it is the last).
+func removeArgumentEdit(t *Tree, n NodeID, name string, index int) (Edit, error) {
+	call, err := argumentCall(t, n)
+	if err != nil {
+		return Edit{}, err
+	}
+	list := valueArgumentList(t, call)
+	lpar, rpar := child(t, list, LPAR), child(t, list, RPAR)
+	if list == none || lpar == none || rpar == none {
+		return Edit{}, errors.New("the call has no arguments in parentheses")
+	}
+	args := childrenOfKind(t, list, VALUE_ARGUMENT)
+	k := -1
+	if index >= 0 {
+		if index < len(args) {
+			k = index
+		}
+	} else {
+		for i, a := range args {
+			if got, ok := argumentName(t, a); ok && got == name {
+				k = i
+			}
+		}
+	}
+	switch {
+	case k < 0 && index >= 0:
+		return Edit{}, fmt.Errorf("no argument at index %d (the call has %d in parentheses)", index, len(args))
+	case k < 0:
+		return Edit{}, fmt.Errorf("no argument named `%s`", name)
+	case len(args) == 1:
+		return Edit{Start: t.End(lpar), End: t.Start(rpar)}, nil
+	case k < len(args)-1:
+		return Edit{Start: t.Start(args[k]), End: t.Start(args[k+1])}, nil
+	}
+	return Edit{Start: t.End(args[k-1]), End: t.End(args[k])}, nil
 }

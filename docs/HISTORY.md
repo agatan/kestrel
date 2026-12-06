@@ -19,6 +19,10 @@ Custom rules can correct what they report, through the built-in rules' edit pipe
 - A custom fix is atomic (`Issue.AtomicFix`): its edits apply all or none; equal edits of
   several fixes (the same import) apply once. Built-in rules keep detekt's per-edit selection.
 - `ktrs check --auto-correct` is an alias of `--fix`.
+- Follow-up: imports added in sorted position and grouped across fixes, default and same-package
+  imports skipped; `removeImport` / `ctx.fix.removeImportIfUnused` (conservative: no mention of
+  the simple name left); `${options.name}` in Tier 1 templates (rule `options:` under detekt.yml);
+  `ctx.fix.addArgument` / `removeArgument`.
 Tests: `internal/lint/custom_fix_test.go`, `internal/cli/fix_test.go`,
 `internal/check/customfix_test.go`. Docs: CUSTOM_RULES.md, "Fixes".
 
