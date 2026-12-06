@@ -7,6 +7,7 @@ package lint
 //	  id: "NoSleep",
 //	  description: "Thread.sleep blocks the thread",
 //	  requiresTypes: true,
+//	  aliases: ["SleepCall"], // optional: active, severity, aliases (more @Suppress names)
 //	  visit: {
 //	    CALL_EXPRESSION(node, ctx) {
 //	      if (ctx.semantic.call(node)?.fqName === "java.lang.Thread.sleep") ctx.report(node, "...");
@@ -213,6 +214,11 @@ func scriptRuleOf(set *scriptSet, entry int, path, ruleSet string, exports *goja
 	if !validRuleID(id) {
 		return CustomRule{}, false, fmt.Errorf("%s: rule id `%s` must be alphanumeric and start with a letter", path, id)
 	}
+	for _, k := range export.Keys() {
+		if !slices.Contains(scriptExportKeys, k) {
+			return CustomRule{}, false, fmt.Errorf("%s: rule `%s`: unknown key `%s` in the default export (allowed: %s)", path, id, k, strings.Join(scriptExportKeys, ", "))
+		}
+	}
 	if _, _, err := str("description"); err != nil {
 		return CustomRule{}, false, err
 	}
@@ -260,6 +266,13 @@ func scriptRuleOf(set *scriptSet, entry int, path, ruleSet string, exports *goja
 			return CustomRule{}, false, fmt.Errorf("%s: `%s`: must be a boolean or a string", path, key)
 		}
 	}
+	if v := export.Get("aliases"); v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) {
+		aliases, err := scriptAliases(v.Export())
+		if err != nil {
+			return CustomRule{}, false, fmt.Errorf("%s: rule `%s`: `aliases`: %w", path, id, err)
+		}
+		yamlPut(defaults, "aliases", aliases)
+	}
 	// A script may report fixes: corrected under --auto-correct unless detekt.yml sets the
 	// rule's autoCorrect: false.
 	yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
@@ -281,6 +294,32 @@ func scriptRuleOf(set *scriptSet, entry int, path, ruleSet string, exports *goja
 	}
 	set.rules, set.twoPhase = append(set.rules, entry), append(set.twoPhase, twoPhase)
 	return CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: create(set, meta), instance: instance}, true, nil
+}
+
+// scriptExportKeys are the keys a rule module's default export may have.
+var scriptExportKeys = []string{"id", "description", "requiresTypes", "active", "severity", "aliases", "visit", "collect", "finish"}
+
+// scriptAliases is the `aliases` of a default export (a name or a list of names: more
+// @Suppress names of the rule, as detekt's `aliases`) as the rule setting.
+func scriptAliases(v any) (*YAML, error) {
+	var names []any
+	switch x := v.(type) {
+	case string:
+		names = []any{x}
+	case []any:
+		names = x
+	default:
+		return nil, errors.New("must be a string or an array of strings")
+	}
+	seq := &YAML{Kind: YSeq, Seq: []*YAML{}}
+	for _, n := range names {
+		s, ok := n.(string)
+		if !ok || strings.TrimSpace(s) == "" || strings.Contains(s, ",") {
+			return nil, fmt.Errorf("%v: not a rule name (a non-empty string without commas)", n)
+		}
+		seq.Seq = append(seq.Seq, &YAML{Kind: YString, Str: s})
+	}
+	return seq, nil
 }
 
 // withScriptPath prefixes a JavaScript exception that escaped the guard with the script's path

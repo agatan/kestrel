@@ -513,3 +513,29 @@ func TestWriteCorrectedKeepsLinksAndModes(t *testing.T) {
 		t.Error("a directory was rewritten")
 	}
 }
+
+// `aliases` of a script rule are more @Suppress names, as a YAML rule's; any other unknown key
+// of the default export is a load error naming the file, the rule and the key.
+func TestScriptRuleExportKeys(t *testing.T) {
+	rule := func(extra string) [2]string {
+		return [2]string{"noPrintln.js", strings.Replace(noPrintlnJS, `id: "NoPrintln",`, `id: "NoPrintln", `+extra, 1)}
+	}
+	code := "@Suppress(\"PrintCall\")\nfun main() {\n    println(1)\n}\n@Suppress(\"Legacy\")\nfun other() {\n    println(2)\n}\nfun third() {\n    println(3)\n}"
+	eq(t, scriptSyntax(t, "", code, rule(`aliases: ["PrintCall", "Legacy"],`)), "10:5 NoPrintln no println: 3")
+	eq(t, scriptSyntax(t, "", code, rule(`aliases: "PrintCall",`)), "7:5 NoPrintln no println: 2", "10:5 NoPrintln no println: 3")
+	eq(t, scriptSyntax(t, "", code, rule(``)), "3:5 NoPrintln no println: 1", "7:5 NoPrintln no println: 2", "10:5 NoPrintln no println: 3")
+	// detekt.yml's aliases replace the rule's own.
+	eq(t, scriptSyntax(t, "custom:\n  NoPrintln:\n    aliases: ['Legacy']\n", code, rule(`aliases: ["PrintCall"],`)), "3:5 NoPrintln no println: 1", "10:5 NoPrintln no println: 3")
+	for _, c := range []struct{ extra, want string }{
+		{`alias: ["PrintCall"],`, "rule `NoPrintln`: unknown key `alias` in the default export (allowed: id, description, requiresTypes, active, severity, aliases, visit, collect, finish)"},
+		{`aliases: 1,`, "rule `NoPrintln`: `aliases`: must be a string or an array of strings"},
+		{`aliases: ["A", 2],`, "rule `NoPrintln`: `aliases`: 2: not a rule name"},
+		{`aliases: [""],`, "rule `NoPrintln`: `aliases`: : not a rule name"},
+	} {
+		_, paths := writeScripts(t, rule(c.extra))
+		_, err := loadScriptRules(paths, "custom")
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "noPrintln.js") {
+			t.Errorf("%s: error %v, want %q naming the file", c.extra, err, c.want)
+		}
+	}
+}
