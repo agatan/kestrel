@@ -267,6 +267,40 @@ fun io() = 1`
 	})
 }
 
+// callee matches the overridden declarations too (transitively), not same-named members of
+// unrelated classes.
+func TestCustomRuleCalleeThroughOverrides(t *testing.T) {
+	rules := `
+rules:
+  - id: NoTransaction
+    message: transaction
+    match:
+      call: { callee: com.example.TransactionalDb.transaction }
+`
+	code := `package com.example
+
+interface TransactionalDb { fun <T> transaction(block: () -> T): T }
+abstract class AbstractDb : TransactionalDb
+class PostgresDb : AbstractDb() { override fun <T> transaction(block: () -> T): T = block() }
+class DirectDb : TransactionalDb { override fun <T> transaction(block: () -> T): T = block() }
+open class BaseDb : TransactionalDb { override fun <T> transaction(block: () -> T): T = block() }
+class InheritingDb : BaseDb()
+class Unrelated { fun <T> transaction(block: () -> T): T = block() }
+fun f(p: PostgresDb, d: DirectDb, c: InheritingDb, u: Unrelated, i: TransactionalDb) {
+    p.transaction { 1 }
+    d.transaction { 2 }
+    c.transaction { 3 }
+    u.transaction { 4 }
+    i.transaction { 5 }
+}`
+	assertLines(t, lintTyped(t, rules, "", code), []string{
+		"11:7 NoTransaction transaction",
+		"12:7 NoTransaction transaction",
+		"13:7 NoTransaction transaction",
+		"15:7 NoTransaction transaction",
+	})
+}
+
 // Script symbols expose supertypes, isSubtypeOf and the transitive overridden declarations.
 func TestScriptClassSupertypesAndOverrides(t *testing.T) {
 	script := `export default {

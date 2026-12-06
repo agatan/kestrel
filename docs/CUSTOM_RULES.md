@@ -115,7 +115,7 @@ node kinds and token texts must be equal; whitespace, comments and list commas a
 
 | Key | Meaning |
 |---|---|
-| `callee` | FQ name(s) of the resolved callee (`java.time.LocalDate.now`; constructors `a.B.<init>`); `*` is a wildcard |
+| `callee` | FQ name(s) of the resolved callee or of a declaration it overrides, directly or transitively (`java.time.LocalDate.now`; constructors `a.B.<init>`); `*` is a wildcard. `a.Db.transaction` also matches calls of `transaction` overrides in implementations of `a.Db`, not same-named members of unrelated classes |
 | `receiverType` | type of the extension receiver, else of the dispatch receiver |
 | `returnType` | substituted return type |
 | `argumentCount` | number of arguments written at the call site (incl. a trailing lambda) |

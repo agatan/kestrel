@@ -834,11 +834,8 @@ func (c *callMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 		return false
 	}
 	symbol := call.Symbol()
-	if len(c.callee) > 0 {
-		fq := symbol.Info().FqName
-		if !slices.ContainsFunc(c.callee, func(g *regexp.Regexp) bool { return g.MatchString(fq) }) {
-			return false
-		}
+	if len(c.callee) > 0 && !c.calleeMatches(symbol) {
+		return false
 	}
 	if c.receiverType != nil {
 		r, ok := call.ExtensionReceiver()
@@ -904,6 +901,16 @@ func (c *callMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 		}
 	}
 	return true
+}
+
+// calleeMatches: the callee, or a declaration it overrides directly or transitively, has a
+// matching FQ name, so `a.Base.run` also matches calls of `run` overrides in subclasses.
+func (c *callMatcher) calleeMatches(symbol semantic.Symbol) bool {
+	matches := func(s semantic.Symbol) bool {
+		fq := s.Info().FqName
+		return slices.ContainsFunc(c.callee, func(g *regexp.Regexp) bool { return g.MatchString(fq) })
+	}
+	return matches(symbol) || slices.ContainsFunc(symbol.AllOverridden(), matches)
 }
 
 // ----------------------------------------------------------------------------- rule
