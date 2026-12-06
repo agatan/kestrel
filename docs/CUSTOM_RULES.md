@@ -87,6 +87,9 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | `type: <type>` | the expression's type; on a class or object declaration, the declared class | yes |
 | `subtypeOf: a.B` / `notSubtypeOf: a.B` | shorthands of `type: { subtypeOf: ... }` / `type: { notSubtypeOf: ... }` (`inside: { kind: CLASS, subtypeOf: a.BaseRepository }`) | yes |
 | `annotatedWith: a.b.Ann` | the declared symbol, or the called/referenced declaration, is annotated | yes |
+| `comment: "<regex>"` / `comment: {...}` | the node has an attached comment whose content matches (see [Comments, KDoc and files](#comments-kdoc-and-files)) | no |
+| `kdoc: true \| false \| {...}` | the node has (no) KDoc, or a matching one | no |
+| `file: { path, notPath, name, package }` | the linted file's path, name or package | no |
 | `all: [m...]`, `any: [m...]`, `not: m` | combinators | — |
 | `inside: m` / `has: m` | some ancestor / descendant matches | — |
 | `where: { $X: m }` | constraints on metavariables bound by the matcher's pattern(s) | — |
@@ -247,9 +250,10 @@ API (all handles are lazy: properties call into ktrs when read):
 
 - `node`: `kind`, `text`, `range` (`[start, end]` offsets), `parent`, `children` (without
   whitespace/comments), `name` (declarations), `callee` (calls), `receiver`/`selector`
-  (qualified expressions), `arguments` (call argument expressions), `is(kind)`, `equals(other)`.
-- `ctx.report(node, message, fix?)` (fixes: see below); `ctx.options`: the rule's detekt.yml
-  entry as an object;
+  (qualified expressions), `arguments` (call argument expressions), `comments` /
+  `getComments({ maxBlankLines })` (see below), `is(kind)`, `equals(other)`.
+- `ctx.report(node, message, fix?)` (a node, comment or KDoc; fixes: see below); `ctx.options`:
+  the rule's detekt.yml entry as an object; `ctx.file`: the linted file (see below);
   `ctx.semantic` (`null` unless `requiresTypes`), mirroring the resolver's semantic view (`internal/resolve/semantic`):
   - `call(node)` → `{ kind: "function" | "variable" | "reference", fqName, symbol,
     dispatchReceiver, extensionReceiver, returnType, arguments: [{ node, parameter }],
@@ -281,7 +285,7 @@ CALL_EXPRESSION(node, ctx) {
 
 | Builder | Edit |
 |---|---|
-| `ctx.fix.replace(node, text)` | replace the node's text |
+| `ctx.fix.replace(node, text)` | replace the node's text (`replace`, `delete`, `insertBefore` and `insertAfter` also take a comment or KDoc) |
 | `ctx.fix.delete(node)` | remove the node's text |
 | `ctx.fix.insertBefore(node, text)` / `insertAfter(node, text)` | insert text before / after the node |
 | `ctx.fix.replaceRange(start, end, text)` | replace the bytes `[start, end)` of the file (offsets as `node.range` reports them) |
@@ -416,6 +420,127 @@ Implementation notes:
   and store it, imports etc. in `ctx`; then do the real work in narrow kinds
   (`CALL_EXPRESSION`, `PROPERTY`, ...) and return immediately when the gate failed. Do not
   walk the whole tree from `KT_FILE`.
+
+### Comments, KDoc and files
+
+Comments are trivia tokens of the tree (`children` skips them); rules reach them through the
+nodes they belong to, through the file, or by visiting the comment kinds. A `//` or `/*` inside
+a string literal is never a comment. Findings on comments are suppressed like any other: a
+comment inside a `@Suppress("Id")` declaration (including the comments the parser binds to the
+declaration, such as the ones directly before it) is suppressed.
+
+**Attached comments.** For any node:
+
+- *leading*: the comments directly before the node's first token (before its annotations and
+  modifiers): a comment on the node's line, or a comment that starts its own line, with at most
+  `maxBlankLines` (default 0) blank lines between it and the node or the next comment. A comment
+  that ends a code line (`val a = 1 // a`) is that line's trailing comment, not the next
+  node's leading one.
+- *trailing*: the comments after the node's last token on the same line (a `,` or `;` in
+  between is skipped).
+- *KDoc*: the declaration's doc comment, else the closest KDoc among the leading comments.
+
+Tier 1:
+
+| Key | Matches |
+|---|---|
+| `comment: "<regex>"` | an attached comment (leading or trailing) whose content (text without `//`, `/*`, `*/`, KDoc `*`) matches |
+| `comment: { regex, position: leading \| trailing \| any, maxBlankLines }` | the same, restricted by position; without `regex` any attached comment |
+| `kdoc: true` / `kdoc: false` | the node has / has no KDoc |
+| `kdoc: { regex, hasTag, tagSubjects }` | the node has a KDoc whose content matches `regex`, that has a tag of each `hasTag` name (`property`, `param`, ...), and whose tags (of a `hasTag` name, if given) name each subject of `tagSubjects`; a `$X` subject is the text bound to the metavariable `X` |
+| `kind: EOL_COMMENT \| BLOCK_COMMENT \| KDOC` | the comment itself (`regex` matches its text with the markers) |
+| `file: { path, notPath, name, package }` | `path`/`notPath`: detekt globs (as `includes`/`excludes`, tried on the `./`-prefixed and the plain project-relative path); `name`: regex on the file name; `package`: regex on the package name. AND with the other keys; it complements the rule-level `includes`/`excludes` |
+
+```yaml
+rules:
+  # A column with a non-default FK option needs a reason comment.
+  - id: ForeignKeyNeedsReason
+    message: a non-default onDelete needs a reason comment
+    match:
+      kind: PROPERTY
+      has: { pattern: ReferenceOption.SET_NULL }
+      not: { comment: { position: leading } }
+  # Every column of a table object is documented with @property.
+  - id: ColumnNeedsDoc
+    message: "missing @property $NAME"
+    match:
+      pattern: val $NAME = $_
+      inside:
+        kind: OBJECT_DECLARATION
+        subtypeOf: com.example.db.Table
+        not: { kdoc: { hasTag: property, tagSubjects: [$NAME] } }
+  # Marker comments only in test sources.
+  - id: TempHackInMain
+    message: TEMP-HACK markers are allowed in test sources only
+    match: { kind: EOL_COMMENT, regex: 'TEMP-HACK\(', file: { path: '**/src/main/**' } }
+```
+
+Scripts:
+
+- `node.comments` → `{ leading: [Comment], trailing: [Comment], kdoc: KDoc | null }`;
+  `node.getComments({ maxBlankLines: 1 })` widens the leading window.
+- `Comment`: `kind` (`"line"`, `"block"`, `"kdoc"`), `text`, `content` (without markers),
+  `range`, `node` (the comment token: `ctx.report(comment, ...)` reports on it), `kdoc` (a
+  `"kdoc"` comment's parsed KDoc).
+- `KDoc`: `summary` (the text before the first tag), `sections` (`[{ tag, subject, text }]`, one
+  per block tag, `tag` without `@`, `subject` null for tags without one), `tags(name)`,
+  `content`, `text`, `range`, `node`.
+- `ctx.file`: `path` (project-relative, `/` separators), `name` (`FooSpec.kt`), `extension`
+  (`kt`, `kts`), `packageName` (`""` for the root package), `imports`
+  (`[{ fqName, alias, star }]`, `fqName` without `.*`), `isScript` (a `.kts` file), `comments`
+  (all comments of the file in text order, for marker-style rules).
+- `visit` accepts `EOL_COMMENT`, `BLOCK_COMMENT` and `KDOC` (`DOC_COMMENT`); such nodes have
+  `kind` `EOL_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT` (`is("KDOC")` is true for the latter).
+
+```js
+// A test class must live in a file of its name; the package must match the directory.
+export default {
+  id: "TestFileLayout",
+  visit: {
+    KT_FILE(node, ctx) {
+      const m = /^src\/test\/kotlin\/(.*)\/[^/]+$/.exec(ctx.file.path);
+      if (m && m[1].replaceAll("/", ".") !== ctx.file.packageName) ctx.report(node, "package does not match the directory");
+    },
+    CLASS(node, ctx) {
+      const base = ctx.file.name.replace(/\.kts?$/, "");
+      if (node.parent.kind === "KT_FILE" && /Spec$/.test(node.name) && node.name !== base) ctx.report(node, `${node.name} belongs in ${node.name}.kt`);
+    },
+  },
+};
+```
+
+### Rule instances (`extends`)
+
+An entry with `extends: <ruleId>` is another instance of a rule of the same rules file (a
+pattern rule, a script rule, or another `extends` entry, in any order) with its own `id`:
+
+```yaml
+scripts: ['rules/forbiddenCall.js']
+rules:
+  - id: ForbiddenImportMain
+    message: "forbidden import $X"
+    excludes: ['**/test/**']
+    match: { pattern: import $X, regex: 'org\.junit' }
+  - id: ForbiddenImportTest            # same match, other files and message
+    extends: ForbiddenImportMain
+    includes: ['**/test/**']
+    message: "tests must not import $X"
+  - id: ForbiddenCallInTests           # a script rule with other options
+    extends: ForbiddenCall
+    includes: ['**/test/**']
+    options: { names: [sleep] }        # seen as ctx.options, under the instance's detekt.yml entry
+```
+
+The instance inherits the base's behaviour: `match`, `fix`, `message`, `description` and
+`severity` of a pattern rule (`message`/`description`/`severity` can be overridden; `match` and
+`fix` cannot), the script, its exported `severity` and its `autoCorrect` default of a script rule.
+It does not inherit `active`, `includes`, `excludes`, `aliases`, the detekt.yml options of the
+base, nor the base's detekt.yml entry, also along a chain of `extends`: each instance is
+configured, suppressed (`@Suppress("ForbiddenImportTest")`) and reported under its own id. The
+`options:` of a pattern instance are merged over the base's `options:` defaults (for
+`${options.name}` in the inherited `fix`); a script instance's `options:` are its own. Each script instance runs in a
+script engine of its own, so module state is never shared between instances; `ctx.file` is
+per rule. Built-in detekt rules cannot be extended.
 
 ### Tier 3 — compiled rules (removed)
 

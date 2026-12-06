@@ -225,9 +225,18 @@ func loadScriptRules(paths []string, ruleSet string, roots ...string) ([]CustomR
 		// rule's autoCorrect: false.
 		yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
 		m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes, Autocorrect: true}
-		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(cfg *Config) (Rule, error) {
-			return &scriptRule{id: id, requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
-		}})
+		create := func(set *scriptSet, meta *scriptMeta) func(cfg *Config) (Rule, error) {
+			return func(cfg *Config) (Rule, error) {
+				return &scriptRule{requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
+			}
+		}
+		// Another instance (`extends:`) evaluates the script in an engine of its own, so module
+		// state is never shared between instances.
+		instance := func() func(cfg *Config) (Rule, error) {
+			own := &scriptSet{modules: set.modules, rules: []int{entry}, timeout: set.timeout}
+			return create(own, &scriptMeta{script: 0, kinds: meta.kinds})
+		}
+		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: create(set, meta), instance: instance})
 	}
 	return rules, nil
 }
@@ -347,7 +356,6 @@ func jsonString(b *strings.Builder, s string) {
 // ----------------------------------------------------------------------------- execution
 
 type scriptRule struct {
-	id            string
 	requiresTypes bool
 	set           *scriptSet
 	script        *scriptMeta
@@ -438,6 +446,7 @@ type scriptEngine struct {
 	dispatch, makeCtx goja.Callable
 	jsonParse         goja.Callable
 	// What the natives see.
+	ctx     *FileContext
 	tree    *Tree
 	sem     semantic.Semantic
 	hasSem  bool
@@ -469,7 +478,7 @@ func boolByte(b bool) byte {
 // newScriptEngine evaluates the prelude and the scripts of set on the tree of ctx (guarded by
 // the set's timeout: module code runs here).
 func newScriptEngine(set *scriptSet, ctx *FileContext) (*scriptEngine, error) {
-	e := &scriptEngine{vm: goja.New(), tree: ctx.Tree}
+	e := &scriptEngine{vm: goja.New(), ctx: ctx, tree: ctx.Tree}
 	e.sem, e.hasSem = ctx.Semantic()
 	var err error
 	if gerr := set.guarded(e.vm, func() error { err = e.init(set); return nil }); gerr != nil {
@@ -616,7 +625,7 @@ func (r *scriptRule) Check(ctx *FileContext) {
 		return nil
 	})
 	if err != nil {
-		ctx.Fail(fmt.Errorf("script rule %s: %s", r.id, scriptError(err)))
+		ctx.Fail(fmt.Errorf("script rule %s: %s", ctx.current.ID, scriptError(err)))
 		return
 	}
 	for _, rep := range e.reports {
@@ -794,6 +803,85 @@ func (e *scriptEngine) natives() *goja.Object {
 		}
 		return vm.NewArray(out...)
 	})
+	set("comments", func(c goja.FunctionCall) goja.Value {
+		n := node(c, 0)
+		maxBlank := c.Argument(1).ToInteger()
+		if maxBlank < 0 {
+			panic(vm.NewTypeError("maxBlankLines must not be negative"))
+		}
+		var b strings.Builder
+		b.WriteString(`{"leading":`)
+		commentsJSON(&b, t(), leadingComments(t(), n, int(maxBlank)))
+		b.WriteString(`,"trailing":`)
+		commentsJSON(&b, t(), trailingComments(t(), n))
+		fmt.Fprintf(&b, `,"kdoc":%d}`, optNode(kdocOfNode(t(), n)))
+		return str(b.String())
+	})
+	set("fileComments", func(goja.FunctionCall) goja.Value {
+		var b strings.Builder
+		commentsJSON(&b, t(), fileComments(t()))
+		return str(b.String())
+	})
+	set("kdoc", func(c goja.FunctionCall) goja.Value {
+		n := node(c, 0)
+		if t().Kind(n) != DOC_COMMENT {
+			panic(vm.NewTypeError("node %d is not a KDoc comment", n))
+		}
+		summary, tags := kdocSummaryAndTags(e.ctx, n)
+		var b strings.Builder
+		b.WriteString(`{"summary":`)
+		jsonString(&b, summary)
+		b.WriteString(`,"content":`)
+		jsonString(&b, attachedCommentContent(t(), n))
+		b.WriteString(`,"sections":[`)
+		for i, tg := range tags {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(`{"tag":`)
+			jsonString(&b, tg.tag)
+			b.WriteString(`,"subject":`)
+			if tg.hasSubject {
+				jsonString(&b, tg.subject)
+			} else {
+				b.WriteString("null")
+			}
+			b.WriteString(`,"text":`)
+			jsonString(&b, tg.text)
+			b.WriteByte('}')
+		}
+		b.WriteString("]}")
+		return str(b.String())
+	})
+	set("fileInfo", func(goja.FunctionCall) goja.Value {
+		f := fileInfoOf(e.ctx)
+		var b strings.Builder
+		b.WriteString(`{"path":`)
+		jsonString(&b, f.path)
+		b.WriteString(`,"name":`)
+		jsonString(&b, f.name)
+		b.WriteString(`,"extension":`)
+		jsonString(&b, f.extension)
+		b.WriteString(`,"packageName":`)
+		jsonString(&b, packageName(t()))
+		fmt.Fprintf(&b, `,"isScript":%v,"imports":[`, f.isScript())
+		for i, imp := range fileImports(t(), e.ctx.kinds) {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(`{"fqName":`)
+			jsonString(&b, imp.fqName)
+			b.WriteString(`,"alias":`)
+			if imp.hasAlias {
+				jsonString(&b, imp.alias)
+			} else {
+				b.WriteString("null")
+			}
+			fmt.Fprintf(&b, `,"star":%v}`, imp.star)
+		}
+		b.WriteString("]}")
+		return str(b.String())
+	})
 	set("report", func(c goja.FunctionCall) goja.Value {
 		r := scriptReport{node: node(c, 0), msg: c.Argument(1).String()}
 		if len(c.Arguments) > 2 {
@@ -937,6 +1025,20 @@ func (e *scriptEngine) natives() *goja.Object {
 		return b.String()
 	}))
 	return k
+}
+
+// commentsJSON writes comments as [{id, kind, start, end, content}].
+func commentsJSON(b *strings.Builder, t *Tree, cs []NodeID) {
+	b.WriteByte('[')
+	for i, c := range cs {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(b, `{"id":%d,"kind":"%s","start":%d,"end":%d,"content":`, c, commentKindName(t.Kind(c)), t.Start(c), t.End(c))
+		jsonString(b, attachedCommentContent(t, c))
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
 }
 
 func typeInfoJSON(s semantic.Semantic, h semantic.TypeHandle) string {

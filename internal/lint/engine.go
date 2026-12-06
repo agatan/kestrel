@@ -286,9 +286,11 @@ func (e *Engine) configure(meta *RuleMeta, config, defaults *Config, create func
 
 func (e *Engine) RuleCount() int { return len(e.rules) }
 
+// relative is path relative to the base, "./"-prefixed; a path outside the base (only sharing
+// a textual prefix with it, like /repo-other for /repo) stays as it is.
 func (e *Engine) relative(path string) string {
 	rel := path
-	if r, ok := strings.CutPrefix(path, e.base); ok {
+	if r, ok := strings.CutPrefix(path, e.base); ok && (r == "" || r[0] == '/' || strings.HasSuffix(e.base, "/")) {
 		rel = strings.TrimLeft(r, "/")
 	}
 	return "./" + rel

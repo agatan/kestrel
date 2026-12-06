@@ -37,6 +37,9 @@ type CustomRule struct {
 	Defaults *Config
 	// Create instantiates the rule with its effective configuration (detekt.yml over Defaults).
 	Create func(cfg *Config) (Rule, error)
+	// instance is the Create of another instance of a script rule (`extends:`), with its own
+	// script engine (nil for other rules).
+	instance func() func(cfg *Config) (Rule, error)
 }
 
 func isScriptPath(p string) bool {
@@ -199,7 +202,14 @@ func parseCustomRules(text, base string, hasBase bool) ([]CustomRule, error) {
 	}
 	var out []CustomRule
 	ids := map[string]bool{}
+	// bases are the rules `extends:` entries can name.
+	bases := map[string]ruleBase{}
+	var derived []*YAML
 	for _, r := range rulesYAML {
+		if r.Kind == YMap && r.Get("extends") != nil {
+			derived = append(derived, r)
+			continue
+		}
 		rule, err := compileCustomRule(r, ruleSet)
 		if err != nil {
 			return nil, err
@@ -208,6 +218,7 @@ func parseCustomRules(text, base string, hasBase bool) ([]CustomRule, error) {
 			return nil, fmt.Errorf("duplicate rule id `%s`", rule.Meta.ID)
 		}
 		ids[rule.Meta.ID] = true
+		bases[rule.Meta.ID] = ruleBase{yaml: r}
 		out = append(out, rule)
 	}
 	if len(scripts) > 0 {
@@ -227,7 +238,160 @@ func parseCustomRules(text, base string, hasBase bool) ([]CustomRule, error) {
 				return nil, fmt.Errorf("duplicate rule id `%s`", rule.Meta.ID)
 			}
 			ids[rule.Meta.ID] = true
+			bases[rule.Meta.ID] = ruleBase{script: &rule}
 			out = append(out, rule)
+		}
+	}
+	rules, err := deriveCustomRules(derived, bases, ids, ruleSet)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, rules...), nil
+}
+
+// ruleBase is a rule an `extends:` entry can name: a pattern rule (its effective YAML entry) or
+// a script rule.
+type ruleBase struct {
+	yaml   *YAML
+	script *CustomRule
+}
+
+// ruleSettings are the per-instance settings of a rule entry, never inherited by `extends:`.
+var ruleSettings = []string{"active", "severity", "includes", "excludes", "aliases"}
+
+// deriveCustomRules compiles the `extends: <ruleId>` entries: another instance of a rule of the
+// same file with its own id, settings and options. The instance inherits the base's behaviour
+// (match, message, description and severity of a pattern rule; the script and severity of a
+// script rule), but not its activation, path filters, aliases, options or detekt.yml
+// configuration. Entries may extend other entries in any order; along a chain the same holds
+// for every step (an instance never sees the options of the entry it extends).
+func deriveCustomRules(entries []*YAML, bases map[string]ruleBase, ids map[string]bool, ruleSet string) ([]CustomRule, error) {
+	pending := map[string]*YAML{}
+	var order []string
+	for _, e := range entries {
+		idY := e.Get("id")
+		if idY == nil || idY.Kind != YString {
+			return nil, errors.New("a rule needs an `id`")
+		}
+		id := idY.Str
+		if ids[id] || pending[id] != nil {
+			return nil, fmt.Errorf("duplicate rule id `%s`", id)
+		}
+		pending[id] = e
+		order = append(order, id)
+	}
+	var out []CustomRule
+	resolving := map[string]bool{}
+	var resolve func(id string) (ruleBase, error)
+	resolve = func(id string) (ruleBase, error) {
+		if b, ok := bases[id]; ok {
+			return b, nil
+		}
+		e := pending[id]
+		if e == nil {
+			return ruleBase{}, fmt.Errorf("unknown rule `%s`", id)
+		}
+		if resolving[id] {
+			return ruleBase{}, fmt.Errorf("rule `%s`: `extends` cycle", id)
+		}
+		resolving[id] = true
+		fail := func(format string, args ...any) (ruleBase, error) {
+			return ruleBase{}, fmt.Errorf("rule `%s`: %s", id, fmt.Sprintf(format, args...))
+		}
+		baseID, ok := e.Get("extends").Str, e.Get("extends").Kind == YString
+		if !ok {
+			return fail("`extends` must be a rule id")
+		}
+		base, err := resolve(baseID)
+		if err != nil {
+			return fail("extends: %s", err)
+		}
+		var options *YAML
+		for i, k := range e.Keys {
+			switch key := yamlKey(k); key {
+			case "id", "extends", "message", "description", "active", "severity", "includes", "excludes", "aliases":
+			case "options":
+				if options = e.Values[i]; options.Kind != YMap {
+					return fail("`options` must be a mapping")
+				}
+			default:
+				return fail("unknown key `%s` (an `extends` entry takes id, message, description, active, severity, includes, excludes, aliases, options)", key)
+			}
+		}
+		var b ruleBase
+		var rule CustomRule
+		if base.yaml != nil {
+			merged := &YAML{Kind: YMap}
+			yamlPut(merged, "id", &YAML{Kind: YString, Str: id})
+			for _, key := range []string{"message", "description", "severity", "match", "fix"} {
+				if v := base.yaml.Get(key); v != nil {
+					yamlPut(merged, key, v)
+				}
+			}
+			// The `options:` defaults of the base's `fix` templates, the entry's over them.
+			if baseOptions, ok := base.yaml.Get("options"), options != nil; baseOptions != nil || ok {
+				opts := &YAML{Kind: YMap}
+				for _, o := range []*YAML{baseOptions, options} {
+					if o == nil {
+						continue
+					}
+					for i, k := range o.Keys {
+						yamlPut(opts, yamlKey(k), o.Values[i])
+					}
+				}
+				yamlPut(merged, "options", opts)
+			}
+			for i, k := range e.Keys {
+				if key := yamlKey(k); key != "id" && key != "extends" && key != "options" {
+					yamlPut(merged, key, e.Values[i])
+				}
+			}
+			if rule, err = compileCustomRule(merged, ruleSet); err != nil {
+				return ruleBase{}, err
+			}
+			b = ruleBase{yaml: merged}
+		} else {
+			if e.Get("message") != nil {
+				return fail("`message` applies to pattern rules; `%s` is a script rule", baseID)
+			}
+			if !validRuleID(id) {
+				return fail("rule id must be alphanumeric and start with a letter")
+			}
+			defaults := &YAML{Kind: YMap}
+			if options != nil {
+				for i, k := range options.Keys {
+					yamlPut(defaults, yamlKey(k), options.Values[i])
+				}
+			}
+			for _, key := range ruleSettings {
+				if v := e.Get(key); v != nil {
+					yamlPut(defaults, key, v)
+				}
+			}
+			layers := []*YAML{defaults}
+			// Inherited: the script's severity and its autoCorrect default (script fixes).
+			for _, l := range base.script.Defaults.layers {
+				inherited := &YAML{Kind: YMap}
+				for _, key := range []string{"severity", "autoCorrect"} {
+					if v := (&Config{layers: []*YAML{l}}).Raw(key); v != nil {
+						yamlPut(inherited, key, v)
+					}
+				}
+				if len(inherited.Keys) > 0 {
+					layers = append(layers, inherited)
+				}
+			}
+			rule = CustomRule{Meta: base.script.Meta, Defaults: &Config{layers: layers}, Create: base.script.instance(), instance: base.script.instance}
+			rule.Meta.ID = id
+			b = ruleBase{script: &rule}
+		}
+		bases[id] = b
+		out = append(out, rule)
+		return b, nil
+	}
+	for _, id := range order {
+		if _, err := resolve(id); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -362,6 +526,12 @@ const (
 	mHas
 	// mWhere: constraints on metavariables bound by the matchers before it.
 	mWhere
+	// mComment: an attached comment (leading/trailing) whose content matches.
+	mComment
+	// mKDoc: the node's KDoc (absent, present, matching).
+	mKDoc
+	// mFile: the linted file's path, name and package.
+	mFile
 )
 
 // customMatcher is a compiled node predicate.
@@ -375,7 +545,37 @@ type customMatcher struct {
 	ty       *typeMatcher
 	subs     []*customMatcher
 	// where: metavariable names of subs.
-	names []string
+	names   []string
+	comment *commentMatcher
+	kdoc    *kdocMatcher
+	file    *fileMatcher
+}
+
+type commentPosition uint8
+
+const (
+	commentAny commentPosition = iota
+	commentLeading
+	commentTrailing
+)
+
+type commentMatcher struct {
+	regex         *regexp.Regexp // nil: any comment
+	position      commentPosition
+	maxBlankLines int
+}
+
+type kdocMatcher struct {
+	present bool
+	regex   *regexp.Regexp
+	// hasTag: a tag of each name exists; tagSubjects: each subject ($X: the text bound to X) is
+	// the subject of a tag (of a hasTag name, if given).
+	hasTag, tagSubjects []string
+}
+
+type fileMatcher struct {
+	path, notPath []*Glob
+	name, pkg     *regexp.Regexp
 }
 
 type argumentKey struct {
@@ -551,9 +751,18 @@ func compileMatcherList(y *YAML, what string) ([]*customMatcher, error) {
 	return out, nil
 }
 
-// nodeKindFromName is the node (non-token) kind named name, by its Rust name (FUN) or its PSI
-// debug name (FUNCTION).
+// nodeKindFromName is the visitable kind named name: a node (non-token) kind by its Rust name
+// (FUN) or its PSI debug name (FUNCTION), or a comment kind (EOL_COMMENT, BLOCK_COMMENT,
+// KDOC/DOC_COMMENT).
 func nodeKindFromName(name string) (Kind, bool) {
+	switch name {
+	case "EOL_COMMENT":
+		return EOL_COMMENT, true
+	case "BLOCK_COMMENT":
+		return BLOCK_COMMENT, true
+	case "KDOC", "KDoc", "DOC_COMMENT":
+		return DOC_COMMENT, true
+	}
 	for k := LAST_TOKEN + 1; k < LAST; k++ {
 		if k.String() == name || k.DebugName() == name {
 			return k, true
@@ -681,8 +890,26 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 			}
 			where = w
 			continue
+		case "comment":
+			c, err := compileComment(v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mComment, comment: c}
+		case "kdoc":
+			d, err := compileKDoc(v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mKDoc, kdoc: d}
+		case "file":
+			f, err := compileFile(v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mFile, file: f}
 		default:
-			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, all, any, not, inside, has, where)", key)
+			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, comment, kdoc, file, all, any, not, inside, has, where)", key)
 		}
 		parts = append(parts, m)
 	}
@@ -696,6 +923,132 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 		return parts[0], nil
 	}
 	return &customMatcher{kind: mAll, subs: parts}, nil
+}
+
+func compileRegex(v *YAML, what string) (*regexp.Regexp, error) {
+	s, err := yamlStr(v, "`"+what+"` must be a regular expression")
+	if err != nil {
+		return nil, err
+	}
+	return regexp.Compile(s)
+}
+
+// compileComment: `comment: "<regex>"` or `comment: { regex, position, maxBlankLines }`.
+func compileComment(y *YAML) (*commentMatcher, error) {
+	c := &commentMatcher{}
+	var err error
+	if y.Kind == YString {
+		c.regex, err = regexp.Compile(y.Str)
+		return c, err
+	}
+	if y.Kind != YMap {
+		return nil, errors.New("`comment` must be a regular expression or a mapping")
+	}
+	for i, k := range y.Keys {
+		v := y.Values[i]
+		switch key := yamlKey(k); key {
+		case "regex":
+			if c.regex, err = compileRegex(v, "regex"); err != nil {
+				return nil, err
+			}
+		case "position":
+			p, _ := scalarString(v)
+			switch p {
+			case "any":
+				c.position = commentAny
+			case "leading":
+				c.position = commentLeading
+			case "trailing":
+				c.position = commentTrailing
+			default:
+				return nil, errors.New("`position` must be leading, trailing or any")
+			}
+		case "maxBlankLines":
+			if v.Kind != YInt || v.Int < 0 {
+				return nil, errors.New("`maxBlankLines` must be a non-negative integer")
+			}
+			c.maxBlankLines = int(v.Int)
+		default:
+			return nil, fmt.Errorf("unknown comment predicate `%s` (expected regex, position, maxBlankLines)", key)
+		}
+	}
+	return c, nil
+}
+
+// compileKDoc: `kdoc: true|false` or `kdoc: { regex, hasTag, tagSubjects }` (implies a KDoc).
+func compileKDoc(y *YAML) (*kdocMatcher, error) {
+	switch y.Kind {
+	case YBool:
+		return &kdocMatcher{present: y.Bool}, nil
+	case YMap:
+	default:
+		return nil, errors.New("`kdoc` must be true, false or a mapping")
+	}
+	d := &kdocMatcher{present: true}
+	var err error
+	for i, k := range y.Keys {
+		v := y.Values[i]
+		switch key := yamlKey(k); key {
+		case "regex":
+			d.regex, err = compileRegex(v, "regex")
+		case "hasTag":
+			d.hasTag, err = yamlStringList(v, "hasTag")
+			for j, tag := range d.hasTag {
+				d.hasTag[j] = strings.TrimPrefix(tag, "@")
+			}
+		case "tagSubjects":
+			d.tagSubjects, err = yamlStringList(v, "tagSubjects")
+		default:
+			return nil, fmt.Errorf("unknown kdoc predicate `%s` (expected regex, hasTag, tagSubjects)", key)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+// compileFile: `file: { path, notPath, name, package }`.
+func compileFile(y *YAML) (*fileMatcher, error) {
+	if y.Kind != YMap {
+		return nil, errors.New("`file` must be a mapping")
+	}
+	f := &fileMatcher{}
+	globs := func(v *YAML, what string) ([]*Glob, error) {
+		patterns, err := yamlStringList(v, what)
+		if err != nil {
+			return nil, err
+		}
+		var out []*Glob
+		for _, p := range patterns {
+			g, err := NewGlob(p)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, g)
+		}
+		return out, nil
+	}
+	var err error
+	for i, k := range y.Keys {
+		v := y.Values[i]
+		switch key := yamlKey(k); key {
+		case "path":
+			f.path, err = globs(v, "path")
+		case "notPath":
+			f.notPath, err = globs(v, "notPath")
+		case "name":
+			f.name, err = compileRegex(v, "name")
+		case "package":
+			f.pkg, err = compileRegex(v, "package")
+		default:
+			return nil, fmt.Errorf("unknown file predicate `%s` (expected path, notPath, name, package)", key)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
 }
 
 // anchors are the node kinds this matcher can match (false: unconstrained).
@@ -765,9 +1118,21 @@ func (m *customMatcher) requiresTypes() bool {
 
 // customCx is what matchers see of a file.
 type customCx struct {
+	ctx    *FileContext
 	tree   *Tree
 	sem    semantic.Semantic
 	hasSem bool
+	file   fileInfo
+	// pkg is the package name (hasPkg: computed).
+	pkg    string
+	hasPkg bool
+}
+
+func (cx *customCx) packageName() string {
+	if !cx.hasPkg {
+		cx.pkg, cx.hasPkg = packageName(cx.tree), true
+	}
+	return cx.pkg
 }
 
 func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
@@ -851,6 +1216,12 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 			}
 		}
 		return false
+	case mComment:
+		return m.comment.matches(t, n)
+	case mKDoc:
+		return m.kdoc.matches(cx, n, env)
+	case mFile:
+		return m.file.matches(cx)
 	case mWhere:
 		for i, name := range m.names {
 			if x, ok := env.get(name); ok {
@@ -872,6 +1243,70 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 		return true
 	}
 	return false
+}
+
+func (c *commentMatcher) matches(t *Tree, n NodeID) bool {
+	var cs []NodeID
+	if c.position != commentTrailing {
+		cs = leadingComments(t, n, c.maxBlankLines)
+	}
+	if c.position != commentLeading {
+		cs = append(cs, trailingComments(t, n)...)
+	}
+	if c.regex == nil {
+		return len(cs) > 0
+	}
+	return slices.ContainsFunc(cs, func(x NodeID) bool { return c.regex.MatchString(attachedCommentContent(t, x)) })
+}
+
+func (d *kdocMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
+	doc := kdocOfNode(cx.tree, n)
+	if doc == none || !d.present {
+		return (doc == none) != d.present
+	}
+	if d.regex != nil && !d.regex.MatchString(attachedCommentContent(cx.tree, doc)) {
+		return false
+	}
+	if len(d.hasTag) == 0 && len(d.tagSubjects) == 0 {
+		return true
+	}
+	_, tags := kdocSummaryAndTags(cx.ctx, doc)
+	for _, name := range d.hasTag {
+		if !slices.ContainsFunc(tags, func(tg kdocTag) bool { return tg.tag == name }) {
+			return false
+		}
+	}
+	for _, subject := range d.tagSubjects {
+		if mv, ok := strings.CutPrefix(subject, "$"); ok {
+			x, bound := env.get(mv)
+			if !bound {
+				return false
+			}
+			subject = cx.tree.Str(x)
+		}
+		if !slices.ContainsFunc(tags, func(tg kdocTag) bool {
+			return tg.hasSubject && tg.subject == subject && (len(d.hasTag) == 0 || slices.Contains(d.hasTag, tg.tag))
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *fileMatcher) matches(cx *customCx) bool {
+	in := func(gs []*Glob) bool {
+		return slices.ContainsFunc(gs, func(g *Glob) bool { return g.Matches(cx.file.relPath) || g.Matches(cx.file.path) })
+	}
+	if len(f.path) > 0 && !in(f.path) {
+		return false
+	}
+	if in(f.notPath) {
+		return false
+	}
+	if f.name != nil && !f.name.MatchString(cx.file.name) {
+		return false
+	}
+	return f.pkg == nil || f.pkg.MatchString(cx.packageName())
 }
 
 func (m *typeMatcher) matches(ty semantic.Type) bool {
@@ -1063,7 +1498,7 @@ type patternRule struct {
 }
 
 func (r *patternRule) Check(ctx *FileContext) {
-	cx := &customCx{tree: ctx.Tree}
+	cx := &customCx{ctx: ctx, tree: ctx.Tree, file: fileInfoOf(ctx)}
 	cx.sem, cx.hasSem = ctx.Semantic()
 	env := &patternEnv{}
 	type found struct {

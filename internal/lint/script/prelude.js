@@ -41,9 +41,56 @@ class Node {
   get selector() { const c = K.selector(this.id); return c < 0 ? null : new Node(c); }
   /** Argument expressions of a call (value arguments, then trailing lambdas). */
   get arguments() { return K.args(this.id).map((i) => new Node(i)); }
-  is(kind) { return this.kind === kind; }
+  /** Attached comments: `{ leading, trailing, kdoc }` (see getComments). */
+  get comments() { return this.getComments(); }
+  /**
+   * Comments directly before the node (on its line, or starting their own lines with at most
+   * `maxBlankLines` blank lines in between), comments after it on the same line, and its KDoc.
+   */
+  getComments({ maxBlankLines = 0 } = {}) {
+    const c = JSON.parse(K.comments(this.id, maxBlankLines));
+    return { leading: c.leading.map(comment), trailing: c.trailing.map(comment), kdoc: c.kdoc < 0 ? null : new KDoc(c.kdoc) };
+  }
+  is(kind) { const k = this.kind; return k === kind || (k === "DOC_COMMENT" && (kind === "KDOC" || kind === "KDoc")); }
   equals(other) { return other instanceof Node && other.id === this.id; }
   toString() { return this.text; }
+}
+
+/** A comment: kind "line" | "block" | "kdoc", text, content (without markers), range, node. */
+class Comment {
+  constructor(c) { this.node = new Node(c.id); this.kind = c.kind; this.content = c.content; this.range = [c.start, c.end]; }
+  get text() { return this.node.text; }
+  /** The parsed KDoc of a "kdoc" comment, else null. */
+  get kdoc() { return this.kind === "kdoc" ? new KDoc(this.node.id) : null; }
+}
+const comment = (c) => new Comment(c);
+
+/** A parsed KDoc: summary, sections ([{ tag, subject, text }] for its block tags), range, node. */
+class KDoc {
+  constructor(id) { this.node = new Node(id); this._info = null; }
+  get info() { return this._info || (this._info = JSON.parse(K.kdoc(this.node.id))); }
+  get summary() { return this.info.summary; }
+  get sections() { return this.info.sections; }
+  get content() { return this.info.content; }
+  get text() { return this.node.text; }
+  get range() { return this.node.range; }
+  /** The block tags named `tag` (without `@`). */
+  tags(tag) { return this.sections.filter((s) => s.tag === tag); }
+}
+
+/** The linted file: path (repo-relative, '/' separators), name, extension, packageName, imports, isScript, comments. */
+class File {
+  constructor() { this._info = null; this._comments = null; }
+  get info() { return this._info || (this._info = JSON.parse(K.fileInfo())); }
+  get path() { return this.info.path; }
+  get name() { return this.info.name; }
+  get extension() { return this.info.extension; }
+  get packageName() { return this.info.packageName; }
+  /** [{ fqName, alias, star }] */
+  get imports() { return this.info.imports; }
+  get isScript() { return this.info.isScript; }
+  /** All comments of the file, in text order. */
+  get comments() { return this._comments || (this._comments = JSON.parse(K.fileComments()).map(comment)); }
 }
 
 const type = (h) => (h < 0 ? null : new Type(h));
@@ -133,7 +180,12 @@ const idOf = (node, what) => {
   if (!(node instanceof Node)) throw new TypeError(`ctx.fix.${what}: expected a node`);
   return node.id;
 };
-const rangeOf = (node, what) => { idOf(node, what); return node.range; };
+// Node edits also take comments and KDocs (ctx.file.comments, node.comments).
+const rangeOf = (node, what) => {
+  if (node instanceof Comment || node instanceof KDoc) return node.range;
+  idOf(node, what);
+  return node.range;
+};
 const fix = Object.freeze({
   /** Replaces the node's text. */
   replace(node, text) { const [s, e] = rangeOf(node, "replace"); return new FixEdit(s, e, text); },
@@ -167,19 +219,22 @@ const fix = Object.freeze({
 });
 
 globalThis.__makeCtx = function (options, typed) {
+  let file = null;
   return {
     options,
     semantic: typed ? semantic : null,
     fix,
+    get file() { return file || (file = new File()); },
     report(node, message, f) {
-      if (f === undefined || f === null) { K.report(node.id, String(message)); return; }
+      const id = (node instanceof Comment || node instanceof KDoc ? node.node : node).id;
+      if (f === undefined || f === null) { K.report(id, String(message)); return; }
       const edits = [], imports = [], removeImports = [];
       for (const part of Array.isArray(f) ? f : [f]) {
         if (part instanceof FixEdit) edits.push(part.start, part.end, part.text);
         else if (part instanceof ImportFix) (part.remove ? removeImports : imports).push(part.fqName);
         else throw new TypeError("ctx.report: a fix is an edit of ctx.fix (replace, delete, insertBefore, insertAfter, replaceRange, addImport, removeImportIfUnused, addArgument, removeArgument) or an array of them");
       }
-      K.report(node.id, String(message), edits, imports, removeImports);
+      K.report(id, String(message), edits, imports, removeImports);
     },
   };
 };
