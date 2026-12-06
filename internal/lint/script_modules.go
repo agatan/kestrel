@@ -422,9 +422,14 @@ type scriptModuleGraph struct {
 }
 
 // buildScriptModuleGraph reads and parses entries and every module they import, transitively.
-// Imports may only name `ktrs:std` or relative paths of files inside roots.
+// Imports may only name `ktrs:std` or relative paths of files inside roots or the entries'
+// directories. Modules are identified (and read) by their symlink-resolved paths.
 func buildScriptModuleGraph(entries, roots []string) (*scriptModuleGraph, error) {
 	g := &scriptModuleGraph{}
+	roots = slices.Clone(roots)
+	for _, e := range entries {
+		roots = append(roots, filepath.Dir(e))
+	}
 	for _, r := range roots {
 		real, err := realPath(r)
 		if err != nil {
@@ -487,11 +492,11 @@ func buildScriptModuleGraph(entries, roots []string) (*scriptModuleGraph, error)
 		return i, nil
 	}
 	for _, e := range entries {
-		abs, err := filepath.Abs(e)
+		real, err := realPath(e)
 		if err != nil {
 			return nil, err
 		}
-		i, err := visit(abs)
+		i, err := visit(real)
 		if err != nil {
 			return nil, err
 		}
@@ -549,7 +554,7 @@ func (g *scriptModuleGraph) resolve(from, spec string) (string, error) {
 		if !slices.ContainsFunc(g.roots, func(r string) bool { return within(r, real) }) {
 			return "", fmt.Errorf("%s is outside the rules directories (%s)", real, strings.Join(g.roots, ", "))
 		}
-		return p, nil
+		return real, nil
 	}
 	return "", fmt.Errorf("module not found: %s", candidates[0])
 }

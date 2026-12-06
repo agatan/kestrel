@@ -82,7 +82,7 @@ export function forbiddenIn(node: any, forbidden: string[]): Hit[] {
     if (part.literal === undefined) continue;
     for (const f of forbidden) {
       const i = part.raw.indexOf(f);
-      if (i >= 0) out.push({ text: f, offset: part.range[0] + i });
+      if (i >= 0) out.push({ text: f, offset: part.offset(i) });
     }
   }
   return out;
@@ -122,6 +122,10 @@ func TestScriptModulesSharedHelpers(t *testing.T) {
 		"rules/lib/notARule.js":  `export default { id: "NotARule", visit: { FUN() {} } };`,
 		"elsewhere/unrelated.js": `export default {};`,
 	})
+	dir, err := filepath.EvalSymlinks(dir) // module paths are symlink-resolved
+	if err != nil {
+		t.Fatal(err)
+	}
 	rules, err := LoadCustomRules(filepath.Join(dir, CustomRulesFileName))
 	if err != nil {
 		t.Fatal(err)
@@ -395,7 +399,7 @@ export default {
     FOR(n, ctx) { ctx.report(n, "for body=" + show(n.body)); },
     TYPEALIAS(n, ctx) { ctx.report(n, "typealias type=" + show(n.typeReference) + " body=" + show(n.body)); },
     KT_FILE(n, ctx) {
-      ctx.report(n, "options " + JSON.stringify([ctx.option("list", ["d"]), ctx.option("csv", []), ctx.option("missing", 7), ctx.option("map", {}), ctx.option("n", 0)]));
+      ctx.report(n, "options " + JSON.stringify([ctx.option("list", ["d"]), ctx.option("csv", []), ctx.option("missing", 7), ctx.option("map", {}), ctx.option("n", 0), ctx.option("toString", "unset"), ctx.option("hasOwnProperty", 1)]));
     },
   },
 };
@@ -415,7 +419,7 @@ typealias S = String
 	config := "custom:\n  Helpers:\n    list: ['a', 'b']\n    csv: 'x, y,'\n    map: { k: 1 }\n    n: 5\n"
 	eq(t, scriptSyntax(t, config, code, [2]string{"helpers.js", nodeHelpersJS}),
 		`1:1 Helpers fun f mods=private,inline type=TYPE_REFERENCE[Int] body=CALL_EXPRESSION[g(x, b = *ys, "a\n\u0041\$$x${x + 1}") { it }] expr=true anns=Target|Target|null|[_=AnnotationTarget.FUNCTION];Marker|com.example.Marker|null|[level=2 _="x"]`,
-		`1:1 Helpers options [["a","b"],["x","y"],7,{"k":1},5]`,
+		`1:1 Helpers options [["a","b"],["x","y"],7,{"k":1},5,"unset",1]`,
 		`2:37 Helpers string "x" lit:"x"/"x"@72,73`,
 		`3:29 Helpers param x mods= type=TYPE_REFERENCE[Int] default=INTEGER_CONSTANT[1] anns=`,
 		`3:41 Helpers param ys mods=vararg type=TYPE_REFERENCE[String] default=null anns=field:A;field:B`,
@@ -432,4 +436,127 @@ typealias S = String
 		`7:20 Helpers param i mods= type=null default=null anns=`,
 		`7:31 Helpers call [_=i] lambda=null a0=REFERENCE_EXPRESSION[i] a1=null a9=null b=null sep=REFERENCE_EXPRESSION[i] last=null`,
 		`9:1 Helpers typealias type=TYPE_REFERENCE[String] body=null`)
+}
+
+// Offsets of literal parts are UTF-8 byte offsets in the file, also after non-ASCII text.
+func TestScriptStringPartsNonASCIIOffsets(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"ktrs-rules.yml":        "scripts: ['rules/*.js']\n",
+		"rules/UserMessages.js": userMessagesJS,
+		"rules/lib/messages.ts": messagesLibTS,
+	})
+	rules, err := LoadCustomRules(filepath.Join(dir, CustomRulesFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := "// 注文 😀\nfun place(o: Order) {\n    verify(o.ok) { \"注文😀に失敗\\n$o!\" }\n}\n"
+	excl := strings.Index(code, "!")
+	if got := code[excl : excl+1]; got != "!" {
+		t.Fatalf("%q", got)
+	}
+	eq(t, renderIssues(lintWithCustom(t, rules, "", "/project/src/Order.kt", code)),
+		fmt.Sprintf(`3:20 UserMessages "!" not allowed (offset %d)`, excl))
+	eq(t, renderIssues(lintWithCustom(t, rules, "custom:\n  UserMessages:\n    forbidden: 'に失敗'\n", "/project/src/Order.kt", code)),
+		fmt.Sprintf(`3:20 UserMessages "に失敗" not allowed (offset %d)`, strings.Index(code, "に失敗")))
+}
+
+// Truncated or malformed module syntax is a parse error, never a panic.
+func TestModuleSyntaxErrorsDoNotPanic(t *testing.T) {
+	for _, src := range []string{"import", "import x", "import x from", "import {", "import { a as", "import * as", "import * as ns from",
+		"export", "export {", "export { a", "export * from", "export * as", "export const", "export function", "export default",
+		"import x\n", "export { a } from"} {
+		if _, err := parseModuleSyntax(src); err == nil && src != "export default" {
+			t.Errorf("%q parsed", src)
+		}
+	}
+}
+
+// Regular expression literals are single tokens: quotes, slashes and keywords inside them do
+// not derail module rewriting or type stripping.
+func TestScriptRegexLiterals(t *testing.T) {
+	lib := `
+const quote = /["'` + "`" + `]import x from "y"/g;
+const slash = /a\/b[/"]c/;
+const div = 10 / 2 / 5;
+export function matches(s) { return quote.test(s) || slash.test(s); }
+export const ratio = div;
+`
+	libTS := `
+const re: RegExp = /^export: (as|satisfies) "x"$/;
+export function isExport(s: string): boolean { return re.test(s as string); }
+`
+	rule := `
+import { matches, ratio } from "./lib.js";
+import { isExport } from "./lib2.ts";
+export default {
+  id: "Regex",
+  visit: { KT_FILE(f, ctx) { ctx.report(f, [matches('"import x from "y"'), matches("a/b/c"), ratio, isExport('export: as "x"'), isExport("no")].join(" ")); } },
+};
+`
+	dir := writeTree(t, map[string]string{"lib.js": lib, "lib2.ts": libTS, "rule.js": rule})
+	rules, err := loadScriptRules([]string{filepath.Join(dir, "rule.js")}, "custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, renderIssues(lintWithCustom(t, rules, "", "/project/src/Test.kt", "fun f() {}")), "1:1 Regex true true 1 true false")
+}
+
+// A module reached through a symlink alias is the same module as its target: evaluated once,
+// listed once.
+func TestScriptModuleSymlinkAliases(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"rules/lib/counter.js": "globalThis.evals = (globalThis.evals || 0) + 1;\nexport const n = 1;",
+		"rules/a.js":           "import { n } from \"./lib/counter.js\";\nimport { n as m } from \"./alias.js\";\nexport default { id: \"A\", visit: { KT_FILE(f, ctx) { ctx.report(f, String(globalThis.evals)); } } };",
+		"ktrs-rules.yml":       "scripts: ['rules/*.js']\n",
+	})
+	if err := os.Symlink(filepath.Join(dir, "rules", "lib", "counter.js"), filepath.Join(dir, "rules", "alias.js")); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := LoadCustomRules(filepath.Join(dir, CustomRulesFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, ruleIDs(rules), "A")
+	eq(t, renderIssues(lintWithCustom(t, rules, "", "/project/src/Test.kt", "fun f() {}")), "1:1 A 1")
+	inputs, err := CustomRuleInputFiles(filepath.Join(dir, CustomRulesFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(inputs); n != 3 {
+		t.Errorf("inputs %v", inputs)
+	}
+}
+
+// The cache inputs cover every module the loader accepts, also for scripts listed outside the
+// rules file's directory that import helpers next to them.
+func TestCustomRuleInputFilesFollowTheLoader(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"config/ktrs-rules.yml":    "scripts: ['../shared/*.js']\n",
+		"shared/Rule.js":           "import { x } from \"./helpers/x.js\";\nexport default { id: \"R\", visit: { KT_FILE(f, ctx) { ctx.report(f, x); } } };",
+		"shared/helpers/x.js":      "export const x = \"x\";",
+		"shared/helpers/unused.js": "export const y = 1;",
+	})
+	f := filepath.Join(dir, "config", CustomRulesFileName)
+	rules, err := LoadCustomRules(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, ruleIDs(rules), "R")
+	inputs, err := CustomRuleInputFiles(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rel []string
+	for _, in := range inputs[1:] {
+		r, err := filepath.Rel(real, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = append(rel, filepath.ToSlash(r))
+	}
+	eq(t, rel, "shared/Rule.js", "shared/helpers/x.js")
 }

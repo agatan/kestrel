@@ -27,6 +27,22 @@ function argumentsOf(list) {
   });
 }
 
+// The UTF-8 length of s (ranges are byte offsets; JS string indices are UTF-16 units).
+function utf8Length(s) {
+  let n = 0;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0);
+    n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+// A literal part of a string template: `offset(i)` is the byte offset in the file of the
+// UTF-16 index i of `raw` (`raw.indexOf(s)` -> source offset).
+function literalPart(literal, raw, range) {
+  return { literal, raw, range, offset(i) { return range[0] + utf8Length(raw.slice(0, i)); } };
+}
+
 const ESCAPES = { t: "\t", b: "\b", n: "\n", r: "\r", "'": "'", '"': '"', "\\": "\\", $: "$" };
 
 function unescapeKotlin(raw) {
@@ -77,9 +93,10 @@ Object.defineProperties(Node.prototype, {
     },
   },
   /**
-   * The entries of a string template, one per entry: `{ literal, raw, range }` for text and
-   * escapes (`literal` unescaped, `raw` and `range` as written), `{ expr, range }` for `$x` and
-   * `${...}`. Null for other nodes.
+   * The entries of a string template, one per entry: `{ literal, raw, range, offset(i) }` for
+   * text and escapes (`literal` unescaped, `raw` and `range` (bytes) as written, `offset(i)` the
+   * byte offset of `raw`'s UTF-16 index i), `{ expr, range }` for `$x` and `${...}`. Null for
+   * other nodes.
    */
   stringParts: {
     get() {
@@ -88,10 +105,10 @@ Object.defineProperties(Node.prototype, {
       for (const c of this.children) {
         switch (c.kind) {
           case "LITERAL_STRING_TEMPLATE_ENTRY":
-            out.push({ literal: c.text, raw: c.text, range: c.range });
+            out.push(literalPart(c.text, c.text, c.range));
             break;
           case "ESCAPE_STRING_TEMPLATE_ENTRY":
-            out.push({ literal: unescapeKotlin(c.text), raw: c.text, range: c.range });
+            out.push(literalPart(unescapeKotlin(c.text), c.text, c.range));
             break;
           case "SHORT_STRING_TEMPLATE_ENTRY":
           case "LONG_STRING_TEMPLATE_ENTRY": {
@@ -258,6 +275,7 @@ Node.prototype.argument = function (nameOrIndex, index) {
      * default, a string value is split on commas (detekt's list-as-string form).
      */
     ctx.option = function (name, def) {
+      if (!Object.prototype.hasOwnProperty.call(options, name)) return def;
       const v = options[name];
       if (v === undefined || v === null) return def;
       if (Array.isArray(def) && typeof v === "string") return v.split(",").map((s) => s.trim()).filter((s) => s !== "");

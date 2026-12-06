@@ -123,9 +123,6 @@ func loadScriptRules(paths []string, ruleSet string, roots ...string) ([]CustomR
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range paths {
-		roots = append(roots, filepath.Dir(p))
-	}
 	graph, err := buildScriptModuleGraph(paths, roots)
 	if err != nil {
 		return nil, err

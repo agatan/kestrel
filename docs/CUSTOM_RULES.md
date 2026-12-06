@@ -262,7 +262,7 @@ Node helpers (syntax only, no types needed; `null`/`[]` on nodes they do not app
 | Property | Meaning |
 |---|---|
 | `stringValue` | unescaped content of a `STRING_TEMPLATE` without `$x`/`${}` entries, else `null` |
-| `stringParts` | one part per template entry: `{ literal, raw, range }` for text and escapes (`literal` unescaped; `raw`/`range` as written, so `range[0] + raw.indexOf(s)` is a source offset), `{ expr, range }` for `$x` / `${...}` |
+| `stringParts` | one part per template entry: `{ literal, raw, range, offset(i) }` for text and escapes (`literal` unescaped; `raw` and the byte `range` as written; `offset(raw.indexOf(s))` is the byte offset of `s` in the file, also for non-ASCII text, where JS string indices are UTF-16 units), `{ expr, range }` for `$x` / `${...}` |
 | `valueArguments` | parenthesized arguments of a call, annotation or supertype call: `[{ name, expr, node, spread }]` |
 | `trailingLambda` | the lambda after the parentheses (`LAMBDA_EXPRESSION`), or `null` |
 | `argument(nameOrIndex, index?)` | `argument("sep")`: the named argument; `argument(i)`: the i-th written argument, the trailing lambda last; `argument("sep", 0)`: named first, else the unnamed argument at position 0 |
@@ -276,7 +276,7 @@ Node helpers (syntax only, no types needed; `null`/`[]` on nodes they do not app
 | `isExpressionBody` | a function or accessor declared with `= expression` |
 
 `ctx.option(name, default)`: the detekt.yml option or `default` when unset; with a list default, a
-string value is split on commas (`forbidden: 'a, b'` → `["a", "b"]`). `ctx.options` keeps strings,
+string value is split on commas (`forbidden: 'a, b'` → `["a", "b"]`); keys that are not set (also `toString` and other `Object.prototype` names) give `default`. `ctx.options` keeps strings,
 numbers, lists and maps as JS values.
 
 Implementation notes:

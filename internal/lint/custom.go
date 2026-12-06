@@ -101,12 +101,12 @@ func CustomRuleInputFiles(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	abs, err := filepath.Abs(path)
+	real, err := realPath(path)
 	if err != nil {
 		return nil, err
 	}
 	for _, f := range graph.files() {
-		if f != abs && !slices.Contains(out, f) {
+		if f != real && !slices.Contains(out, f) {
 			out = append(out, f)
 		}
 	}

@@ -22,6 +22,7 @@ const (
 	jsPunct
 	jsStr
 	jsNum
+	jsRegex
 	jsComment
 	jsSpace
 )
@@ -39,15 +40,69 @@ func isASCIIDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func isASCIIAlnum(c byte) bool { return isASCIIAlpha(c) || isASCIIDigit(c) }
 
-// jsTokenize splits src into tokens (byte ranges). Template literals are single tokens (their
-// ${} parts are kept verbatim), which is enough for type stripping and module rewriting.
+// jsRegexPrefixKeywords are the keywords after which `/` starts a regular expression.
+var jsRegexPrefixKeywords = []string{"return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"}
+
+// jsRegexAllowed: a `/` after the code token prev (nil at the start) starts a regular
+// expression literal, not a division.
+func jsRegexAllowed(src string, prev *jsToken) bool {
+	if prev == nil {
+		return true
+	}
+	text := src[prev.start:prev.end]
+	switch prev.kind {
+	case jsIdent:
+		return slices.Contains(jsRegexPrefixKeywords, text)
+	case jsPunct:
+		return text != ")" && text != "]"
+	}
+	return false
+}
+
+// jsRegexEnd is the end of the regular expression literal starting at src[i] == '/' (with its
+// flags), or -1 when the line ends first.
+func jsRegexEnd(src string, i int) int {
+	inClass := false
+	for i++; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++
+		case '\n', '\r':
+			return -1
+		case '[':
+			inClass = true
+		case ']':
+			inClass = false
+		case '/':
+			if !inClass {
+				for i++; i < len(src) && (isASCIIAlnum(src[i]) || src[i] == '_' || src[i] == '$'); i++ {
+				}
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// jsTokenize splits src into tokens (byte ranges). Template literals and regular expression
+// literals are single tokens (template ${} parts are kept verbatim), which is enough for type
+// stripping and module rewriting.
 func jsTokenize(src string) ([]jsToken, error) {
 	var out []jsToken
+	var prev *jsToken
 	b := src
 	for i := 0; i < len(b); {
 		c := b[i]
 		start := i
 		var kind jsTok
+		if c == '/' && !strings.HasPrefix(src[i:], "//") && !strings.HasPrefix(src[i:], "/*") && jsRegexAllowed(src, prev) {
+			if end := jsRegexEnd(src, i); end > 0 {
+				out = append(out, jsToken{jsRegex, start, end})
+				prev = &out[len(out)-1]
+				i = end
+				continue
+			}
+		}
 		switch {
 		case isASCIISpace(c):
 			for i < len(b) && isASCIISpace(b[i]) {
@@ -114,6 +169,9 @@ func jsTokenize(src string) ([]jsToken, error) {
 			kind = jsPunct
 		}
 		out = append(out, jsToken{kind, start, i})
+		if kind != jsSpace && kind != jsComment {
+			prev = &out[len(out)-1]
+		}
 	}
 	return out, nil
 }
@@ -148,7 +206,13 @@ func (c *jsCode) t(k int) string {
 	return c.src[tok.start:tok.end]
 }
 
-func (c *jsCode) kind(k int) jsTok { return c.toks[c.code[k]].kind }
+// kind is the kind of code token k (jsSpace, never a code token's kind, out of range).
+func (c *jsCode) kind(k int) jsTok {
+	if k < 0 || k >= len(c.code) {
+		return jsSpace
+	}
+	return c.toks[c.code[k]].kind
+}
 
 // span is the byte range of code tokens a..b.
 func (c *jsCode) span(a, b int) [2]int {
