@@ -22,6 +22,7 @@ const (
 	jsPunct
 	jsStr
 	jsNum
+	jsRegex
 	jsComment
 	jsSpace
 )
@@ -39,15 +40,69 @@ func isASCIIDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func isASCIIAlnum(c byte) bool { return isASCIIAlpha(c) || isASCIIDigit(c) }
 
-// jsTokenize splits src into tokens (byte ranges). Template literals are single tokens (their
-// ${} parts are kept verbatim), which is enough for type stripping and module rewriting.
+// jsRegexPrefixKeywords are the keywords after which `/` starts a regular expression.
+var jsRegexPrefixKeywords = []string{"return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"}
+
+// jsRegexAllowed: a `/` after the code token prev (nil at the start) starts a regular
+// expression literal, not a division.
+func jsRegexAllowed(src string, prev *jsToken) bool {
+	if prev == nil {
+		return true
+	}
+	text := src[prev.start:prev.end]
+	switch prev.kind {
+	case jsIdent:
+		return slices.Contains(jsRegexPrefixKeywords, text)
+	case jsPunct:
+		return text != ")" && text != "]"
+	}
+	return false
+}
+
+// jsRegexEnd is the end of the regular expression literal starting at src[i] == '/' (with its
+// flags), or -1 when the line ends first.
+func jsRegexEnd(src string, i int) int {
+	inClass := false
+	for i++; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++
+		case '\n', '\r':
+			return -1
+		case '[':
+			inClass = true
+		case ']':
+			inClass = false
+		case '/':
+			if !inClass {
+				for i++; i < len(src) && (isASCIIAlnum(src[i]) || src[i] == '_' || src[i] == '$'); i++ {
+				}
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// jsTokenize splits src into tokens (byte ranges). Template literals and regular expression
+// literals are single tokens (template ${} parts are kept verbatim), which is enough for type
+// stripping and module rewriting.
 func jsTokenize(src string) ([]jsToken, error) {
 	var out []jsToken
+	var prev *jsToken
 	b := src
 	for i := 0; i < len(b); {
 		c := b[i]
 		start := i
 		var kind jsTok
+		if c == '/' && !strings.HasPrefix(src[i:], "//") && !strings.HasPrefix(src[i:], "/*") && jsRegexAllowed(src, prev) {
+			if end := jsRegexEnd(src, i); end > 0 {
+				out = append(out, jsToken{jsRegex, start, end})
+				prev = &out[len(out)-1]
+				i = end
+				continue
+			}
+		}
 		switch {
 		case isASCIISpace(c):
 			for i < len(b) && isASCIISpace(b[i]) {
@@ -114,6 +169,9 @@ func jsTokenize(src string) ([]jsToken, error) {
 			kind = jsPunct
 		}
 		out = append(out, jsToken{kind, start, i})
+		if kind != jsSpace && kind != jsComment {
+			prev = &out[len(out)-1]
+		}
 	}
 	return out, nil
 }
@@ -148,7 +206,13 @@ func (c *jsCode) t(k int) string {
 	return c.src[tok.start:tok.end]
 }
 
-func (c *jsCode) kind(k int) jsTok { return c.toks[c.code[k]].kind }
+// kind is the kind of code token k (jsSpace, never a code token's kind, out of range).
+func (c *jsCode) kind(k int) jsTok {
+	if k < 0 || k >= len(c.code) {
+		return jsSpace
+	}
+	return c.toks[c.code[k]].kind
+}
 
 // span is the byte range of code tokens a..b.
 func (c *jsCode) span(a, b int) [2]int {
@@ -381,89 +445,4 @@ func (c *jsCode) isGenericParams(k int) bool {
 		}
 	}
 	return false
-}
-
-// moduleToScript rewrites the module syntax of a rule script for a script evaluation (goja has
-// no ES modules): `export default X` assigns X to the module's default export, other `export`
-// keywords are dropped (`export { ... }` lists entirely), and `import` declarations are
-// rejected (rule scripts have no module loader). The result evaluates to the default export.
-func moduleToScript(src string) (string, error) {
-	c, err := newJSCode(src)
-	if err != nil {
-		return "", err
-	}
-	out := []byte(src)
-	blank := func(a, b int) {
-		for i := a; i < b; i++ {
-			if out[i] != '\n' {
-				out[i] = ' '
-			}
-		}
-	}
-	const target = "__ktrs_default="
-	var inserts []int // offsets of `export default` (rewritten to the assignment)
-	depth := 0
-	for k := 0; k < len(c.code); k++ {
-		s := c.t(k)
-		switch s {
-		case "{", "(", "[":
-			depth++
-			continue
-		case "}", ")", "]":
-			depth--
-			continue
-		}
-		if depth != 0 || c.kind(k) != jsIdent {
-			continue
-		}
-		// `import` and `export` are reserved words: at the module's top level they start a
-		// declaration unless they are a property name (`a.export`).
-		if p := c.t(k - 1); p == "." || p == "?." {
-			continue
-		}
-		switch s {
-		case "import":
-			if next := c.t(k + 1); next != "(" && next != "." {
-				return "", fmt.Errorf("`import` is not supported in rule scripts (offset %d)", c.toks[c.code[k]].start)
-			}
-		case "export":
-			sp := c.span(k, k+1)
-			switch next := c.t(k + 1); {
-			case next == "default":
-				end := c.span(k+1, k+2)[1]
-				blank(sp[0], end)
-				inserts = append(inserts, sp[0])
-				k++
-			case next == "{" || next == "*":
-				// `export { a, b as c }` / `export * from "m"`: up to the statement's end.
-				j := k + 1
-				for j < len(c.code) && c.t(j) != ";" && !(c.t(j) == "}" && next == "{") {
-					j++
-				}
-				if next == "{" {
-					for j+1 < len(c.code) && c.t(j+1) != ";" && c.kind(j+1) != jsPunct {
-						j++
-					}
-					if c.t(j+1) == ";" {
-						j++
-					}
-				}
-				blank(sp[0], c.span(k, min(j+1, len(c.code)))[1])
-				k = j
-			default:
-				blank(sp[0], sp[1])
-			}
-		}
-	}
-	var b strings.Builder
-	b.WriteString("(function(){\"use strict\";var __ktrs_default;")
-	last := 0
-	for _, at := range inserts {
-		b.Write(out[last:at])
-		b.WriteString(target)
-		last = at
-	}
-	b.Write(out[last:])
-	b.WriteString("\n;return __ktrs_default;})()")
-	return b.String(), nil
 }

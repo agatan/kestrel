@@ -51,7 +51,11 @@ func isScriptPath(p string) bool {
 // (.js/.ts).
 func LoadCustomRules(path string) ([]CustomRule, error) {
 	if isScriptPath(path) {
-		return loadScriptRules([]string{path}, DefaultCustomRuleSet)
+		rules, err := loadScriptRules([]string{path}, DefaultCustomRuleSet)
+		if err == nil && len(rules) == 0 {
+			err = fmt.Errorf("%s: no `export default` rule (a library module is imported by rules, not loaded as one)", path)
+		}
+		return rules, err
 	}
 	text, err := os.ReadFile(path)
 	if err != nil {
@@ -64,33 +68,82 @@ func LoadCustomRules(path string) ([]CustomRule, error) {
 	return rules, nil
 }
 
-// CustomRuleInputFiles are the files LoadCustomRules reads for path: the rules file and the
-// scripts its scripts: entries name (the inputs of cached lint results).
+// CustomRuleInputFiles are the files LoadCustomRules reads for path: the rules file, the scripts
+// its scripts: entries name and the modules they import (the inputs of cached lint results).
 func CustomRuleInputFiles(path string) ([]string, error) {
 	out := []string{path}
-	if isScriptPath(path) {
-		return out, nil
+	entries, roots := []string{path}, []string{filepath.Dir(path)}
+	if !isScriptPath(path) {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		doc, err := ParseYAML(string(text))
+		if err != nil {
+			return nil, fmt.Errorf("%s: invalid YAML: %w", path, err)
+		}
+		var patterns, libs []string
+		for key, list := range map[string]*[]string{"scripts": &patterns, "lib": &libs} {
+			if y := doc.Get(key); y != nil {
+				if *list, err = yamlStringList(y, key); err != nil {
+					return nil, fmt.Errorf("%s: %w", path, err)
+				}
+			}
+		}
+		if len(patterns) == 0 {
+			return out, nil
+		}
+		if entries, roots, err = scriptEntries(filepath.Dir(path), patterns, libs); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
-	text, err := os.ReadFile(path)
+	graph, err := buildScriptModuleGraph(entries, roots)
 	if err != nil {
 		return nil, err
 	}
-	doc, err := ParseYAML(string(text))
+	real, err := realPath(path)
 	if err != nil {
-		return nil, fmt.Errorf("%s: invalid YAML: %w", path, err)
+		return nil, err
 	}
-	if scripts := doc.Get("scripts"); scripts != nil {
-		patterns, err := yamlStringList(scripts, "scripts")
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+	for _, f := range graph.files() {
+		if f != real && !slices.Contains(out, f) {
+			out = append(out, f)
 		}
-		paths, err := resolveScriptPaths(filepath.Dir(path), patterns)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		out = append(out, paths...)
 	}
 	return out, nil
+}
+
+// scriptEntries are the rule scripts of a rules file's scripts: patterns without the files
+// under its lib: directories, and the directories their imports may name (the rules file's
+// directory and the lib directories).
+func scriptEntries(base string, patterns, libs []string) (entries, roots []string, err error) {
+	paths, err := resolveScriptPaths(base, patterns)
+	if err != nil {
+		return nil, nil, err
+	}
+	roots = []string{base}
+	var libDirs []string
+	for _, l := range libs {
+		dir := filepath.Join(base, l)
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return nil, nil, fmt.Errorf("lib directory `%s` not found", dir)
+		}
+		real, err := realPath(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		roots, libDirs = append(roots, dir), append(libDirs, real)
+	}
+	for _, p := range paths {
+		real, err := realPath(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !slices.ContainsFunc(libDirs, func(d string) bool { return within(d, real) }) {
+			entries = append(entries, p)
+		}
+	}
+	return entries, roots, nil
 }
 
 // ParseCustomRules parses and compiles pattern rules from YAML text (scripts: entries are not
@@ -118,7 +171,7 @@ func parseCustomRules(text, base string, hasBase bool) ([]CustomRule, error) {
 	}
 	ruleSet := DefaultCustomRuleSet
 	var rulesYAML []*YAML
-	var scripts []string
+	var scripts, libs []string
 	for i, k := range doc.Keys {
 		v := doc.Values[i]
 		switch {
@@ -136,8 +189,12 @@ func parseCustomRules(text, base string, hasBase bool) ([]CustomRule, error) {
 			if scripts, err = yamlStringList(v, "scripts"); err != nil {
 				return nil, err
 			}
+		case k.Kind == YString && k.Str == "lib":
+			if libs, err = yamlStringList(v, "lib"); err != nil {
+				return nil, err
+			}
 		default:
-			return nil, fmt.Errorf("unknown key `%s` (expected `ruleSet`, `rules`, `scripts`)", yamlKey(k))
+			return nil, fmt.Errorf("unknown key `%s` (expected `ruleSet`, `rules`, `scripts`, `lib`)", yamlKey(k))
 		}
 	}
 	var out []CustomRule
@@ -157,11 +214,11 @@ func parseCustomRules(text, base string, hasBase bool) ([]CustomRule, error) {
 		if !hasBase {
 			return nil, errors.New("`scripts` need a rules file to resolve their paths against")
 		}
-		paths, err := resolveScriptPaths(base, scripts)
+		entries, roots, err := scriptEntries(base, scripts, libs)
 		if err != nil {
 			return nil, err
 		}
-		rules, err := loadScriptRules(paths, ruleSet)
+		rules, err := loadScriptRules(entries, ruleSet, roots...)
 		if err != nil {
 			return nil, err
 		}

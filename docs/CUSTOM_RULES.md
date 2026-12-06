@@ -312,14 +312,97 @@ TypeScript files (`.ts`) are type-stripped before evaluation (annotations, `as`/
 generic parameter lists, `interface`/`type` declarations, `import type`, `!`); syntax that needs
 code generation (`enum`, `namespace`, decorators) is rejected — compile such rules to JS.
 
+#### Shared helpers: modules, `ktrs:std`, node helpers
+
+Rules share code through ES module imports between script files:
+
+```yaml
+ruleSet: custom
+scripts: ['rules/*.js', 'rules/*.ts']
+lib: ['rules/lib']          # optional: files here are never registered as rules
+```
+
+```js
+// rules/lib/table.js — a library: no `export default` rule
+import { snakeToCamel } from "ktrs:std";
+export function tableColumns(object) {
+  return (object.body?.children ?? []).filter((p) => p.kind === "PROPERTY").flatMap((p) => {
+    const column = p.initializer?.argument("name", 0)?.stringValue;
+    return column == null ? [] : [{ property: p.name, column, expected: snakeToCamel(column), node: p }];
+  });
+}
+
+// rules/ColumnNames.js
+import { tableColumns } from "./lib/table.js";
+export default {
+  id: "ColumnNames",
+  visit: {
+    OBJECT_DECLARATION(node, ctx) {
+      if (!node.supertypes.some((s) => s.shortName === "Table")) return;
+      for (const c of tableColumns(node)) if (c.property !== c.expected) ctx.report(c.node, `expected \`${c.expected}\``);
+    },
+  },
+};
+```
+
+- Specifiers: `ktrs:std`, or a path relative to the importing file (`./lib/table.js`,
+  `../shared/x.ts`). `./x.js` also finds `x.ts` (the TypeScript convention); a specifier
+  without an extension tries `.js`, then `.ts`. TypeScript libraries are type-stripped like rules.
+- Forms: `import x from`, `import { a, b as c } from`, `import * as ns from`, `import "m"`,
+  `export const/let/var/function/class`, `export default`, `export { a as b }`,
+  `export { a as b } from`, `export * from`, `export * as ns from`. Not supported: dynamic
+  `import()`, import attributes, destructuring in `export const` (declare, then `export { }`).
+- Rules vs. libraries: a listed script without a `default` export is a library, not a rule; files
+  under a `lib:` directory are never registered, even with a `default` export. A file given
+  directly with `--rules` must export a rule.
+- Load-time errors name the importing file and the specifier: a missing module, an import cycle
+  (with the cycle's path), a bare specifier (`lodash`, `node:fs`, absolute paths), a path outside
+  the rules directories (the rules file's directory, the `lib:` directories and the listed
+  scripts' directories; symlinks are resolved), a name the imported module does not export.
+  Scripts never read the network or files.
+- Evaluation: each module is compiled once per rules file and shared by all worker threads. An
+  engine evaluates a module the first time it is imported, so a library imported by several rules
+  runs once per engine and its top-level state is **shared by those rules**. Engines are per file,
+  so module state starts fresh for each file; still, keep per-file state in `ctx`, not in module
+  scope, so rules do not depend on evaluation order.
+- Imports are bound when the importing module starts (after the imported module ran); bindings
+  are snapshots of the exported values, while `ns.x` of `import * as ns` reads the live value.
+
+`ktrs:std` (pure functions): `camelToSnake("parseHTTPResponse")` → `parse_http_response`,
+`snakeToCamel("created_at")` → `createdAt` (`USER_ID` → `userId`, leading `_` kept),
+`isScreamingSnake("MAX_SIZE")`, `isCamel("displayName")`.
+
+Node helpers (syntax only, no types needed; `null`/`[]` on nodes they do not apply to):
+
+| Property | Meaning |
+|---|---|
+| `stringValue` | unescaped content of a `STRING_TEMPLATE` without `$x`/`${}` entries, else `null` |
+| `stringParts` | one part per template entry: `{ literal, raw, range, offset(i) }` for text and escapes (`literal` unescaped; `raw` and the byte `range` as written; `offset(raw.indexOf(s))` is the byte offset of `s` in the file, also for non-ASCII text, where JS string indices are UTF-16 units), `{ expr, range }` for `$x` / `${...}` |
+| `valueArguments` | parenthesized arguments of a call, annotation or supertype call: `[{ name, expr, node, spread }]` |
+| `trailingLambda` | the lambda after the parentheses (`LAMBDA_EXPRESSION`), or `null` |
+| `argument(nameOrIndex, index?)` | `argument("sep")`: the named argument; `argument(i)`: the i-th written argument, the trailing lambda last; `argument("sep", 0)`: named first, else the unnamed argument at position 0 |
+| `modifiers` | modifier keywords as written (`["private", "data"]`) |
+| `annotations` | `[{ shortName, name, useSiteTarget, text, arguments, node }]` from the modifier list, a file's annotation list or an annotated expression (`@field:[A B]` gives two entries) |
+| `supertypes` | written supertypes of a class/object: `[{ text, name, shortName, typeReference, node, isCall, arguments, delegate }]` |
+| `typeReference` | the declared type (property, parameter, function return type, `typealias` right-hand side) |
+| `defaultValue` | a parameter's default value expression |
+| `initializer` | a property's initializer expression |
+| `body` | function/accessor/constructor block or expression, class `CLASS_BODY`, lambda/`init` block, loop body |
+| `isExpressionBody` | a function or accessor declared with `= expression` |
+
+`ctx.option(name, default)`: the detekt.yml option or `default` when unset; with a list default, a
+string value is split on commas (`forbidden: 'a, b'` → `["a", "b"]`); keys that are not set (also `toString` and other `Object.prototype` names) give `default`. `ctx.options` keeps strings,
+numbers, lists and maps as JS values.
+
 Implementation notes:
 
-- Engine: goja (pure Go). It has no ES modules, so a rule module is rewritten to a script that
-  evaluates to its default export. No engine exists unless scripts are configured. (The former
+- Engine: goja (pure Go). It has no ES modules, so every module is rewritten to a factory
+  function whose imports call back into ktrs's loader (`internal/lint/script_modules.go`). No
+  engine exists unless scripts are configured. (The former
   Rust implementation embedded QuickJS; the API is the same.)
 - ktrs selects nodes from the kind index and calls JS once per subscribed kind and file with all
   node ids; files without such nodes never enter JS. Engines are pooled per script set (a goja
-  runtime is single-threaded); scripts are compiled once per engine, and every file sees fresh
+  runtime is single-threaded); modules are compiled once per rules file, and every file sees fresh
   module state.
 - `kind`, `parent`, `children`, `range` and `text` are read in JS from typed arrays of the file's
   tree (kinds, parents, subtree ends, byte and UTF-16 starts), handed to the engine once per
