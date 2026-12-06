@@ -6,6 +6,22 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Auto-fixable custom rules (2026-12-07)
+
+Custom rules can correct what they report, through the built-in rules' edit pipeline
+(`Finding.Edits`, `ApplyEdits`, `unmarkDiscardedCorrections`):
+- ktrs-rules.yml `fix:` (`replace` with `$X`/`$$$ARGS` interpolation, `delete`, `insertBefore`,
+  `insertAfter`, `addImport`), validated at load time (unknown keys, metavariables the matcher
+  does not bind on every match); such rules default to `autoCorrect: true`.
+- Scripts: `ctx.report(node, message, fix)` with `ctx.fix.replace/delete/insertBefore/
+  insertAfter/replaceRange/addImport`, one edit or an array; invalid ranges and overlapping
+  edits throw (the run exits 2).
+- A custom fix is atomic (`Issue.AtomicFix`): its edits apply all or none; equal edits of
+  several fixes (the same import) apply once. Built-in rules keep detekt's per-edit selection.
+- `ktrs check --auto-correct` is an alias of `--fix`.
+Tests: `internal/lint/custom_fix_test.go`, `internal/cli/fix_test.go`,
+`internal/check/customfix_test.go`. Docs: CUSTOM_RULES.md, "Fixes".
+
 ## CI readiness on large Gradle + detekt 2 projects (2026-12-06)
 
 Five generic blockers found while running ktrs next to Gradle detekt in CI, fixed:

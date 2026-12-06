@@ -111,6 +111,65 @@ node kinds and token texts must be equal; whitespace, comments and list commas a
   node positions.
 - Messages may reference metavariables: `"Thread.sleep($MS) ..."`.
 
+#### Fixes (`fix:`)
+
+A rule with `fix:` is auto-correctable: `ktrs lint --auto-correct` and `ktrs check --fix` (alias
+`--auto-correct`) write its fixes, through the same pipeline as detekt's and ktlint's
+corrections. Without the flag the findings are reported and no file changes.
+
+```yaml
+rules:
+  - id: NoSleepInSuspend
+    message: "Thread.sleep($MS) blocks the thread; use delay($MS)"
+    match: { pattern: Thread.sleep($MS), inside: { kind: FUN, modifier: suspend } }
+    fix:
+      replace: "delay($MS)"                    # `fix: "delay($MS)"` is the short form
+      addImport: kotlinx.coroutines.delay      # or a list
+
+  - id: NoPrintln
+    message: use the logger
+    match: { pattern: "println($$$ARGS)" }
+    fix: "logger.info($$$ARGS)"
+
+  - id: NoDebugCall
+    message: remove debug output
+    match: { pattern: "debug($$$)" }
+    fix: { delete: true }
+
+  - id: CheckedRisky
+    message: wrap in checked
+    match: { pattern: risky($X), not: { inside: { kind: LAMBDA_EXPRESSION } } }
+    fix: { insertBefore: "checked { ", insertAfter: " }" }
+```
+
+| Key | Effect |
+|---|---|
+| `replace: "<template>"` | replaces the matched node's text |
+| `delete: true` | removes the matched node; a node alone on its line takes the line with it |
+| `insertBefore` / `insertAfter: "<template>"` | inserts text around the matched node (together, not with `replace`/`delete`) |
+| `addImport: a.b.C` (or a list) | adds `import a.b.C` after the last import (or after the package directive) unless the file already sees `C` (same import, a star import of `a.b`, or package `a.b`); when another `C` is imported, the fix is not made |
+
+The matched node is the node the matcher matched: the root of the `pattern` (e.g. the whole
+`LocalDate.now()`), or the `CALL_EXPRESSION` (`now()`) of a bare `call:` matcher.
+
+Templates interpolate metavariables: `$X` is the bound node's text, `$$$ARGS` the source text
+from the first to the last bound node (separators and comments as written; empty for an empty
+sequence). Any other `$` is literal, so Kotlin string templates (`"$name"`, `"${x}"`) pass
+through. A template may only reference metavariables every match binds: those of a `pattern`
+of the rule (also inside `all` and `call.arguments`), and those bound by every `any`
+alternative; metavariables under `not`, `inside` and `has` and the anonymous `$_`/`$$$` are
+rejected when the file is loaded, as are unknown keys.
+
+Detekt settings apply: `@Suppress("Id")` and the other suppressions drop the finding with its
+fix, baselined findings are still corrected (as detekt does), and `autoCorrect: false` on the
+rule in detekt.yml turns the correction off (the rule's default is `true`). A corrected
+finding does not fail the build; a finding whose fix is not made does.
+
+All edits of one fix apply together or not at all. Fixes apply in one pass, in offset order;
+a fix that overlaps a fix applied before it (e.g. a match nested in another match) is not made
+and its finding stays (not auto-corrected): the next run makes it. Equal edits of several fixes
+(the same import) are made once.
+
 #### Call predicates (`call:`)
 
 | Key | Meaning |
@@ -173,7 +232,8 @@ API (all handles are lazy: properties call into ktrs when read):
 - `node`: `kind`, `text`, `range` (`[start, end]` offsets), `parent`, `children` (without
   whitespace/comments), `name` (declarations), `callee` (calls), `receiver`/`selector`
   (qualified expressions), `arguments` (call argument expressions), `is(kind)`, `equals(other)`.
-- `ctx.report(node, message)`; `ctx.options`: the rule's detekt.yml entry as an object;
+- `ctx.report(node, message, fix?)` (fixes: see below); `ctx.options`: the rule's detekt.yml
+  entry as an object;
   `ctx.semantic` (`null` unless `requiresTypes`), mirroring the resolver's semantic view (`internal/resolve/semantic`):
   - `call(node)` → `{ kind: "function" | "variable" | "reference", fqName, symbol,
     dispatchReceiver, extensionReceiver, returnType, arguments: [{ node, parameter }],
@@ -189,6 +249,35 @@ API (all handles are lazy: properties call into ktrs when read):
     transitively overridden, each once), `supertypes` (declared direct supertypes of a class-like
     symbol, `[]` otherwise), `isSubtypeOf(fqName)` (a class-like symbol that is `fqName` or
     extends/implements it, directly or transitively; `false` for other symbols).
+
+Fixes: `ctx.report(node, message, fix)` takes an edit built with `ctx.fix`, or an array of them
+applied together (all or nothing):
+
+```js
+CALL_EXPRESSION(node, ctx) {
+  if (ctx.semantic.call(node)?.fqName !== "java.time.LocalDate.now" || node.arguments.length > 0) return;
+  ctx.report(node, "pass the clock", [
+    ctx.fix.replaceRange(node.range[1] - 2, node.range[1], "(clock)"),
+    ctx.fix.addImport("java.time.Clock"),
+  ]);
+},
+```
+
+| Builder | Edit |
+|---|---|
+| `ctx.fix.replace(node, text)` | replace the node's text |
+| `ctx.fix.delete(node)` | remove the node's text |
+| `ctx.fix.insertBefore(node, text)` / `insertAfter(node, text)` | insert text before / after the node |
+| `ctx.fix.replaceRange(start, end, text)` | replace the bytes `[start, end)` of the file (offsets as `node.range` reports them) |
+| `ctx.fix.addImport(fqName)` | add `import fqName` as Tier 1 `addImport` does |
+
+Fixes are written only under `--auto-correct`/`--fix` and follow the Tier 1 rules above
+(suppressions, `autoCorrect`, overlaps, one pass). A fix with an invalid range (outside the
+file, `start > end`, not on a UTF-8 character boundary), with overlapping edits, with a value
+not built by `ctx.fix`, or with an `addImport` that is not a fully qualified name throws a
+`TypeError`: the run fails (exit 2) with the script's error before that lint's fixes are
+written. A fix that changes
+nothing is ignored (the finding is reported as not correctable).
 
 Script rules are configured, suppressed (`@Suppress("Id")`), path-filtered and reported like
 built-in rules. A script error stops the run with the script's message and stack.

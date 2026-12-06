@@ -26,7 +26,8 @@ const usageText = `usage:
       plugin ` + "`dev.ktrs`" + ` on the root project) runs the source generators (KSP, ...), exports
       the model and runs this; run ktrs check directly to re-check after edits. Custom rules:
       ktrs-rules.yml next to detekt.yml.
-      --fix            write detekt/ktlint auto-corrections to the files
+      --fix            write detekt/ktlint and custom rule auto-corrections to the files
+                       (alias --auto-correct)
       --types-only     kotlinc's diagnostics only: skip the lint (alias --no-lint); the exit code
                        is kotlinc's verdict
       --format json    one JSON document on stdout (diagnostics and lint issues with file, line,
@@ -119,7 +120,7 @@ func checkCommand(env Env, args []string) int {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--fix":
+		case a == "--fix" || a == "--auto-correct":
 			opts.fix = true
 		case a == "--types-only" || a == "--no-lint":
 			opts.typesOnly = true
