@@ -30,6 +30,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -74,6 +75,9 @@ type scriptSet struct {
 	modules []*scriptModule
 	// rules are the indices of the rule modules (the scripts with a default export).
 	rules []int
+	// twoPhase: the rule of rules[i] is a two-phase rule (`collect` and `finish` instead of
+	// `visit`).
+	twoPhase []bool
 	// timeout bounds each evaluation and dispatch (vm.Interrupt): a script that does not end
 	// is an error, not a hung run.
 	timeout time.Duration
@@ -101,11 +105,24 @@ var scriptPreludeProgram = sync.OnceValues(func() (*goja.Program, error) {
 })
 
 // guarded runs f with the set's timeout on vm: an endless script is interrupted.
-func (set *scriptSet) guarded(vm *goja.Runtime, f func() error) error {
+// JavaScript exceptions that goja raises as panics outside of a call (a throwing getter read with
+// Object.Get, a throwing Proxy trap) are returned as errors.
+func (set *scriptSet) guarded(vm *goja.Runtime, f func() error) (err error) {
 	t := time.AfterFunc(set.timeout, func() { vm.Interrupt(fmt.Sprintf("timed out after %v (KTRS_SCRIPT_TIMEOUT)", set.timeout)) })
 	defer func() {
 		t.Stop()
 		vm.ClearInterrupt()
+	}()
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case *goja.Exception:
+			err = r
+		case *goja.InterruptedError:
+			err = r
+		default:
+			panic(r)
+		}
 	}()
 	return f()
 }
@@ -146,99 +163,170 @@ func loadScriptRules(paths []string, ruleSet string, roots ...string) ([]CustomR
 		if err != nil {
 			return nil, topModuleError(path, err)
 		}
-		def := exports.Get("default")
-		if def == nil || goja.IsUndefined(def) {
-			continue
-		}
-		export, err := ruleExport(path, exports)
+		var rule CustomRule
+		var isRule bool
+		err = set.guarded(vm, func() error {
+			var err error
+			rule, isRule, err = scriptRuleOf(set, entry, path, ruleSet, exports)
+			return err
+		})
 		if err != nil {
-			return nil, err
+			return nil, withScriptPath(path, err)
 		}
-		script := len(set.rules)
-		set.rules = append(set.rules, entry)
-		str := func(k string) (string, bool, error) {
-			v := export.Get(k)
-			if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
-				return "", false, nil
-			}
-			s, ok := v.Export().(string)
-			if !ok {
-				return "", false, fmt.Errorf("%s: `%s`: not a string", path, k)
-			}
-			return s, true, nil
+		if isRule {
+			rules = append(rules, rule)
 		}
-		id, ok, err := str("id")
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, fmt.Errorf("%s: the default export needs an `id`", path)
-		}
-		if !validRuleID(id) {
-			return nil, fmt.Errorf("%s: rule id `%s` must be alphanumeric and start with a letter", path, id)
-		}
-		if _, _, err := str("description"); err != nil {
-			return nil, err
-		}
-		requiresTypes := false
-		if v := export.Get("requiresTypes"); v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) {
-			b, ok := v.Export().(bool)
-			if !ok {
-				return nil, fmt.Errorf("%s: `requiresTypes`: not a boolean", path)
-			}
-			requiresTypes = b
-		}
-		visit, ok := export.Get("visit").(*goja.Object)
-		if !ok {
-			return nil, fmt.Errorf("%s: the default export needs a `visit` object", path)
-		}
-		meta := &scriptMeta{script: script}
-		for _, key := range visit.Keys() {
-			kind, ok := nodeKindFromName(key)
-			if !ok {
-				return nil, fmt.Errorf("%s: unknown node kind `%s` in `visit`", path, key)
-			}
-			if _, ok := goja.AssertFunction(visit.Get(key)); !ok {
-				return nil, fmt.Errorf("%s: `visit.%s` must be a function", path, key)
-			}
-			meta.kinds = append(meta.kinds, kind)
-		}
-		if len(meta.kinds) == 0 {
-			return nil, fmt.Errorf("%s: `visit` subscribes to no node kind", path)
-		}
-		defaults := &YAML{Kind: YMap}
-		for _, key := range []string{"active", "severity"} {
-			v := export.Get(key)
-			if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
-				continue
-			}
-			switch x := v.Export().(type) {
-			case bool:
-				yamlPut(defaults, key, &YAML{Kind: YBool, Bool: x})
-			case string:
-				yamlPut(defaults, key, &YAML{Kind: YString, Str: x})
-			default:
-				return nil, fmt.Errorf("%s: `%s`: must be a boolean or a string", path, key)
-			}
-		}
-		// A script may report fixes: corrected under --auto-correct unless detekt.yml sets the
-		// rule's autoCorrect: false.
-		yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
-		m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes, Autocorrect: true}
-		create := func(set *scriptSet, meta *scriptMeta) func(cfg *Config) (Rule, error) {
-			return func(cfg *Config) (Rule, error) {
-				return &scriptRule{requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
-			}
-		}
-		// Another instance (`extends:`) evaluates the script in an engine of its own, so module
-		// state is never shared between instances.
-		instance := func() func(cfg *Config) (Rule, error) {
-			own := &scriptSet{modules: set.modules, rules: []int{entry}, timeout: set.timeout}
-			return create(own, &scriptMeta{script: 0, kinds: meta.kinds})
-		}
-		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: create(set, meta), instance: instance})
 	}
 	return rules, nil
+}
+
+// scriptRuleOf reads the rule of a rule module's exports (inside the set's guard: the export's
+// properties may run script code) and registers it in set. A module without a default export
+// is a library (false).
+func scriptRuleOf(set *scriptSet, entry int, path, ruleSet string, exports *goja.Object) (CustomRule, bool, error) {
+	def := exports.Get("default")
+	if def == nil || goja.IsUndefined(def) {
+		return CustomRule{}, false, nil
+	}
+	export, err := ruleExport(path, exports)
+	if err != nil {
+		return CustomRule{}, false, err
+	}
+	str := func(k string) (string, bool, error) {
+		v := export.Get(k)
+		if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+			return "", false, nil
+		}
+		s, ok := v.Export().(string)
+		if !ok {
+			return "", false, fmt.Errorf("%s: `%s`: not a string", path, k)
+		}
+		return s, true, nil
+	}
+	id, ok, err := str("id")
+	if err != nil {
+		return CustomRule{}, false, err
+	}
+	if !ok {
+		return CustomRule{}, false, fmt.Errorf("%s: the default export needs an `id`", path)
+	}
+	if !validRuleID(id) {
+		return CustomRule{}, false, fmt.Errorf("%s: rule id `%s` must be alphanumeric and start with a letter", path, id)
+	}
+	if _, _, err := str("description"); err != nil {
+		return CustomRule{}, false, err
+	}
+	requiresTypes := false
+	if v := export.Get("requiresTypes"); v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) {
+		b, ok := v.Export().(bool)
+		if !ok {
+			return CustomRule{}, false, fmt.Errorf("%s: `requiresTypes`: not a boolean", path)
+		}
+		requiresTypes = b
+	}
+	twoPhase, err := scriptShape(path, export)
+	if err != nil {
+		return CustomRule{}, false, err
+	}
+	visitKey := handlersKey(twoPhase)
+	visit := export.Get(visitKey).(*goja.Object)
+	// The rule's index in set.rules once registered (at the end).
+	meta := &scriptMeta{script: len(set.rules)}
+	for _, key := range visit.Keys() {
+		kind, ok := nodeKindFromName(key)
+		if !ok {
+			return CustomRule{}, false, fmt.Errorf("%s: unknown node kind `%s` in `%s`", path, key, visitKey)
+		}
+		if _, ok := goja.AssertFunction(visit.Get(key)); !ok {
+			return CustomRule{}, false, fmt.Errorf("%s: `%s.%s` must be a function", path, visitKey, key)
+		}
+		meta.kinds = append(meta.kinds, kind)
+	}
+	if len(meta.kinds) == 0 {
+		return CustomRule{}, false, fmt.Errorf("%s: `%s` subscribes to no node kind", path, visitKey)
+	}
+	defaults := &YAML{Kind: YMap}
+	for _, key := range []string{"active", "severity"} {
+		v := export.Get(key)
+		if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+			continue
+		}
+		switch x := v.Export().(type) {
+		case bool:
+			yamlPut(defaults, key, &YAML{Kind: YBool, Bool: x})
+		case string:
+			yamlPut(defaults, key, &YAML{Kind: YString, Str: x})
+		default:
+			return CustomRule{}, false, fmt.Errorf("%s: `%s`: must be a boolean or a string", path, key)
+		}
+	}
+	// A script may report fixes: corrected under --auto-correct unless detekt.yml sets the
+	// rule's autoCorrect: false.
+	yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
+	m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes, Autocorrect: true}
+	create := func(set *scriptSet, meta *scriptMeta) func(cfg *Config) (Rule, error) {
+		return func(cfg *Config) (Rule, error) {
+			r := &scriptRule{requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}
+			if twoPhase {
+				return &twoPhaseScriptRule{r}, nil
+			}
+			return r, nil
+		}
+	}
+	// Another instance (`extends:`) evaluates the script in an engine of its own, so module
+	// state is never shared between instances.
+	instance := func() func(cfg *Config) (Rule, error) {
+		own := &scriptSet{modules: set.modules, rules: []int{entry}, twoPhase: []bool{twoPhase}, timeout: set.timeout}
+		return create(own, &scriptMeta{script: 0, kinds: meta.kinds})
+	}
+	set.rules, set.twoPhase = append(set.rules, entry), append(set.twoPhase, twoPhase)
+	return CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: create(set, meta), instance: instance}, true, nil
+}
+
+// withScriptPath prefixes a JavaScript exception that escaped the guard with the script's path
+// (the other errors name it already).
+func withScriptPath(path string, err error) error {
+	var ex *goja.Exception
+	var interrupted *goja.InterruptedError
+	if errors.As(err, &ex) || errors.As(err, &interrupted) {
+		return fmt.Errorf("%s: %s", path, scriptError(err))
+	}
+	return err
+}
+
+// scriptShape checks the shape of a rule module's default export: a `visit` object (a
+// single-file rule), or a `collect` object and a `finish` function (twoPhase).
+func scriptShape(path string, export *goja.Object) (twoPhase bool, err error) {
+	present := func(k string) bool {
+		v := export.Get(k)
+		return v != nil && !goja.IsUndefined(v) && !goja.IsNull(v)
+	}
+	switch {
+	case present("visit") && present("collect"):
+		return false, fmt.Errorf("%s: the default export has both `visit` and `collect` (a rule is single-file or two-phase)", path)
+	case present("collect"):
+		if _, ok := export.Get("collect").(*goja.Object); !ok {
+			return false, fmt.Errorf("%s: `collect` must be an object", path)
+		}
+		if _, ok := goja.AssertFunction(export.Get("finish")); !ok {
+			return false, fmt.Errorf("%s: a two-phase rule (`collect`) needs a `finish` function", path)
+		}
+		return true, nil
+	case present("finish"):
+		return false, fmt.Errorf("%s: `finish` needs a `collect` object (a two-phase rule)", path)
+	}
+	if _, ok := export.Get("visit").(*goja.Object); !ok {
+		return false, fmt.Errorf("%s: the default export needs a `visit` object", path)
+	}
+	return false, nil
+}
+
+// handlersKey is the export key of a rule's node handlers.
+func handlersKey(twoPhase bool) string {
+	if twoPhase {
+		return "collect"
+	}
+	return "visit"
 }
 
 // topModuleError is the error of evaluating the module at path (an interrupt names the module).
@@ -436,6 +524,112 @@ func (e *scriptEngine) fixOf(editsV, importsV, removeV goja.Value) (customFix, e
 	return fix, nil
 }
 
+// twoPhaseScriptRule is a script rule with `collect` and `finish` (projectRule).
+type twoPhaseScriptRule struct{ *scriptRule }
+
+// finishIndexProgram builds the index and the ctx a script's finish receives (the entries are
+// IndexEntry JSON); reportAt takes an entry of the index, or an object with its file and range.
+var finishIndexProgram = sync.OnceValues(func() (*goja.Program, error) {
+	return goja.Compile("finish.js", `(function (entriesJSON, options, report) {
+  "use strict";
+  const entries = JSON.parse(entriesJSON);
+  const at = new Map(), byKey = new Map();
+  entries.forEach((e, i) => {
+    at.set(e, i);
+    let list = byKey.get(e.key);
+    if (!list) byKey.set(e.key, (list = []));
+    list.push(e);
+  });
+  const keys = [...byKey.keys()].sort();
+  const index = {
+    keys() { return keys.slice(); },
+    get(key) { const l = byKey.get(String(key)); return l ? l.slice() : []; },
+    entries() { return entries.slice(); },
+  };
+  const find = (entry) => {
+    let i = at.get(entry);
+    if (i === undefined && entry != null && Array.isArray(entry.range)) {
+      i = entries.findIndex((e) => e.file === entry.file && e.range[0] === entry.range[0] && e.range[1] === entry.range[1]);
+    }
+    if (i === undefined || i < 0) throw new TypeError("ctx.reportAt: the anchor is not an entry of the index");
+    return i;
+  };
+  const ctx = {
+    options,
+    semantic: null,
+    reportAt(entry, message) { report(find(entry), String(message)); },
+    // As ctx.option of the collect phase (node_helpers.js).
+    option(name, def) {
+      if (!Object.prototype.hasOwnProperty.call(options, name)) return def;
+      const v = options[name];
+      if (v === undefined || v === null) return def;
+      if (Array.isArray(def) && typeof v === "string") return v.split(",").map((s) => s.trim()).filter((s) => s !== "");
+      return v;
+    },
+  };
+  return [index, ctx];
+})`, true)
+})
+
+// finish runs the script's finish(index, ctx) in a fresh runtime with the script's modules
+// (guarded by the set's timeout).
+func (r *twoPhaseScriptRule) finish(entries string, report func(i int, message string) error) error {
+	idx, err := finishIndexProgram()
+	if err != nil {
+		return fmt.Errorf("finish prelude: %s", scriptError(err))
+	}
+	vm := goja.New()
+	entry := r.set.rules[r.script.script]
+	path := r.set.modules[entry].path
+	err = r.set.guarded(vm, func() error {
+		exports, err := newScriptModuleInstances(vm, r.set.modules).get(entry)
+		if err != nil {
+			return topModuleError(path, err)
+		}
+		export, err := ruleExport(path, exports)
+		if err != nil {
+			return err
+		}
+		fin, ok := goja.AssertFunction(export.Get("finish"))
+		if !ok {
+			return fmt.Errorf("%s: `finish` must be a function", path)
+		}
+		mv, err := vm.RunProgram(idx)
+		if err != nil {
+			return err
+		}
+		mk, ok := goja.AssertFunction(mv)
+		if !ok {
+			return errors.New("finish prelude is not a function")
+		}
+		options, err := vm.RunString("(" + r.options + ")")
+		if err != nil {
+			return err
+		}
+		reportAt := func(c goja.FunctionCall) goja.Value {
+			i := c.Argument(0).ToInteger()
+			if i < 0 || i > math.MaxInt32 {
+				panic(vm.NewTypeError("ctx.reportAt: invalid entry %d", i))
+			}
+			if err := report(int(i), c.Argument(1).String()); err != nil {
+				panic(vm.NewTypeError("ctx.reportAt: %v", err))
+			}
+			return goja.Undefined()
+		}
+		pair, err := mk(goja.Undefined(), vm.ToValue(entries), options, vm.ToValue(reportAt))
+		if err != nil {
+			return err
+		}
+		args := pair.ToObject(vm)
+		_, err = fin(export, args.Get("0"), args.Get("1"))
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("finish: %s", scriptError(err))
+	}
+	return nil
+}
+
 // scriptEngine is a goja runtime with all scripts of a set evaluated on one file's tree. Each
 // file gets a fresh engine (FileContext.scriptEngines): what a script keeps in module state
 // never depends on which files an engine saw before, so the results are deterministic.
@@ -451,6 +645,7 @@ type scriptEngine struct {
 	sem     semantic.Semantic
 	hasSem  bool
 	reports []scriptReport
+	emits   []emittedFact
 }
 
 type scriptHandler struct {
@@ -543,7 +738,7 @@ func (e *scriptEngine) init(set *scriptSet) error {
 		return fmt.Errorf("prelude: %s", scriptError(err))
 	}
 	modules := newScriptModuleInstances(vm, set.modules)
-	for _, entry := range set.rules {
+	for i, entry := range set.rules {
 		path := set.modules[entry].path
 		exports, err := modules.get(entry)
 		if err != nil {
@@ -553,9 +748,9 @@ func (e *scriptEngine) init(set *scriptSet) error {
 		if err != nil {
 			return err
 		}
-		visit, ok := export.Get("visit").(*goja.Object)
+		visit, ok := export.Get(handlersKey(set.twoPhase[i])).(*goja.Object)
 		if !ok {
-			return fmt.Errorf("%s: the default export needs a `visit` object", path)
+			return fmt.Errorf("%s: the default export needs a `%s` object", path, handlersKey(set.twoPhase[i]))
 		}
 		var per []scriptHandler
 		for _, key := range visit.Keys() {
@@ -602,14 +797,14 @@ func (r *scriptRule) Check(ctx *FileContext) {
 		}
 		ctx.scriptEngines[r.set] = e
 	}
-	e.reports = e.reports[:0]
+	e.reports, e.emits = e.reports[:0], e.emits[:0]
 	vm := e.vm
 	err := r.set.guarded(vm, func() error {
 		options, err := e.jsonParse(goja.Undefined(), vm.ToValue(r.options))
 		if err != nil {
 			return err
 		}
-		ruleCtx, err := e.makeCtx(goja.Undefined(), options, vm.ToValue(r.requiresTypes))
+		ruleCtx, err := e.makeCtx(goja.Undefined(), options, vm.ToValue(r.requiresTypes), vm.ToValue(r.set.twoPhase[r.script.script]))
 		if err != nil {
 			return err
 		}
@@ -634,6 +829,9 @@ func (r *scriptRule) Check(ctx *FileContext) {
 		} else {
 			ctx.Report(rep.node, rep.msg)
 		}
+	}
+	for _, em := range e.emits {
+		ctx.emitFact(em.anchor, em.key, em.data)
 	}
 }
 
@@ -892,6 +1090,11 @@ func (e *scriptEngine) natives() *goja.Object {
 			}
 		}
 		e.reports = append(e.reports, r)
+		return goja.Undefined()
+	})
+	// emit(anchor, key, data JSON) records a fact of a two-phase rule.
+	set("emit", func(c goja.FunctionCall) goja.Value {
+		e.emits = append(e.emits, emittedFact{anchor: node(c, 0), key: c.Argument(1).String(), data: c.Argument(2).String()})
 		return goja.Undefined()
 	})
 	edit := func(x Edit) goja.Value { return vm.NewArray(int64(x.Start), int64(x.End), x.Replacement) }

@@ -387,7 +387,7 @@ API (all handles are lazy: properties call into ktrs when read):
     `isData`, `isValue`, `isSealed`, `isCompanion`, `members(options)`, `enumEntries`,
     `sealedSubclasses` (below).
 
-#### Semantic helpers for typed rules (WS-5)
+#### Semantic helpers for typed rules
 
 Receivers, class shape and `when` cases, for rules that need more than the callee and types.
 
@@ -733,6 +733,116 @@ configured, suppressed (`@Suppress("ForbiddenImportTest")`) and reported under i
 `${options.name}` in the inherited `fix`); a script instance's `options:` are its own. Each script instance runs in a
 script engine of its own, so module state is never shared between instances; `ctx.file` is
 per rule. Built-in detekt rules cannot be extended.
+
+### Two-phase script rules (cross-file project index)
+
+A single-file rule cannot see other files. A two-phase script rule collects facts from every
+file, then checks them all at once. Typical rules: the same table name defined in two modules,
+a declaration that is never registered, an input class that only one other file uses.
+
+```js
+// rules/duplicateTableName.js
+const TABLE = new RegExp('^Table\\(\\s*"([^"]*)"\\s*\\)$');
+
+export default {
+  id: "DuplicateTableName",
+  // Phase 1, once per file (in parallel): same handlers as `visit`, but ctx.emit, no ctx.report.
+  collect: {
+    SUPER_TYPE_CALL_ENTRY(node, ctx) {             // object Users : Table("users")
+      const m = TABLE.exec(node.text);
+      if (!m) return;
+      let decl = node.parent;
+      while (decl && decl.kind !== "OBJECT_DECLARATION") decl = decl.parent;
+      if (decl) ctx.emit(m[1], { name: decl.name }, decl);   // key, data, anchor
+    },
+  },
+  // Phase 2, once per run, over the facts of all files.
+  finish(index, ctx) {
+    for (const key of index.keys()) {
+      const [first, ...rest] = index.get(key);
+      for (const e of rest) {
+        if (e.module !== first.module) {
+          ctx.reportAt(e, `"${key}" is already defined by ${first.data.name} in ${first.module}`);
+        }
+      }
+    }
+  },
+};
+```
+
+For `module-a/.../Users.kt` (`object Users : Table("users")`) and
+`module-b/.../FakeUsers.kt` (`object FakeUsers : Table("users")`), the rule reports
+`FakeUsers.kt:3:1: "users" is already defined by Users in module-a`.
+
+API:
+
+- `collect` takes the same node handlers as `visit`. A rule has either `visit` or `collect`
+  and `finish`, never both.
+- `ctx.emit(key, data, anchor?)` records a fact. `key` is converted to a string. `data` must be
+  JSON data: `null`, booleans, finite numbers, strings, and arrays and plain objects of those,
+  without cycles. Anything else (a function, a symbol, `undefined` inside an object or array,
+  `NaN`, a `BigInt`, a `Map`, a class instance) is a `TypeError` that names its position, such
+  as `data.items[2] is a function`. An omitted `data` is `null`. `anchor` is the node that
+  findings on this fact point to. It defaults to the visited node. `ctx.options`,
+  `ctx.option(name, default)`, `ctx.semantic` and `ctx.file` are the same as in `visit`;
+  `ctx.report` and `ctx.fix` are not available (findings come from `finish`). Two-phase rules
+  can import modules and `ktrs:std` like other scripts, and can be instantiated with `extends:`
+  (each instance collects and finishes on its own).
+- `finish(index, ctx)` runs once, after every file is collected, also when no file emitted a
+  fact (the index is then empty):
+  - `index.keys()` returns the distinct keys, sorted.
+  - `index.get(key)` returns the entries of a key (`[]` if there are none).
+  - `index.entries()` returns all entries.
+  - Each entry is `{ key, data, file, range, line, col, module }`:
+    - `file` is the path relative to the base directory (`--base`, or the project root under
+      `ktrs check`).
+    - `range` is the anchor's `[start, end]` byte offsets.
+    - `line` and `col` are the 1-based position of the anchor.
+    - `module` is the Gradle project path of the detekt task under `ktrs check` (`:module-a`).
+      Under `ktrs lint`, it is the top-level directory of `file` (`module-a`). It is `""` for a
+      file directly in the base directory or outside of it.
+  - `ctx.reportAt(entry, message)` reports a finding at the entry's anchor. An object with
+    the `file` and `range` of an entry is accepted too. Any other object is an error.
+  - `ctx.options` and `ctx.option(name, default)` are available. `ctx.semantic` is `null`:
+    there is no single file.
+- Determinism: entries are sorted by file path, then by anchor offset. Facts of one offset keep
+  the order they were emitted in. The findings do not depend on the number of worker threads or
+  on the order in which files are linted. A test checks `-j1` against `-j8` and shuffled files.
+- Suppression: `@Suppress("DuplicateTableName")` (and `ignoreAnnotated`/`ignoreFunction`) on the
+  anchor or around it drops the findings anchored there. The suppressed file is still
+  collected, so its facts still count for the findings of other files. This also applies to
+  `@file:Suppress`.
+- Path filters: `includes`/`excludes` of the rule or rule set limit the files that `collect`
+  visits. Excluded files contribute no facts.
+- Baselines: findings carry the anchor's signature, so detekt baselines list them like other
+  findings.
+- Scope: `ktrs lint` builds one index over all files of the run. `ktrs check` builds one index
+  per lint group (the detekt tasks with identical settings, linted by one engine). Two tasks
+  with different detekt configs therefore do not share an index.
+- Cache: under `ktrs check`, the facts of a file are stored with its cached lint result (the
+  `facts` of the file's entry in `build/ktrs/go-cache/lint.json`). The cache key covers the file
+  content and the rule scripts. An incremental run collects only the changed files, then
+  `finish` runs over cached and fresh facts.
+- Not in v1: auto-correct from `finish` (findings only), and `ctx.semantic` in `finish`.
+  Collect the type facts you need in `collect` instead.
+- Module rewriting limitation: the rule-module rewriter does not tokenize regular-expression
+  literals. A regex literal that contains a quote character fails to load ("unterminated
+  string"). Use `new RegExp('...')` for such patterns.
+
+More examples, all tested in `internal/lint/project_test.go`:
+
+- **Unregistered table.** `object Archive : Table("archive")` is not referenced from any
+  `Schema(tables = listOf(...))`. `collect` emits `declared` facts (anchored at the object) and
+  `registered` facts (the `listOf` arguments). `finish` reports the declared facts that are not
+  registered.
+- **Single-use input class.** `data class RenameFooInput(...)` in `Inputs.kt` is only used in
+  `FooMutation.kt`. `collect` emits the declaration and every `USER_TYPE` use under the class
+  name. `finish` reports a declaration whose uses are all in one other file.
+
+Implementation notes: Engine.lint returns the issues and the facts (`lint.Fact`) of a file.
+`Engine.Finish` sorts all facts, groups them by rule, and runs each rule's `finish` in a fresh
+goja runtime, bounded by the script timeout. `ktrs lint` (`Engine.LintFiles`) calls it after the
+parallel per-file pass. `ktrs check` calls it per lint group over the cached and fresh results.
 
 ### Tier 3 — compiled rules (removed)
 

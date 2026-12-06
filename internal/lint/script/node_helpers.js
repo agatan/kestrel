@@ -268,8 +268,8 @@ Node.prototype.argument = function (nameOrIndex, index) {
 
 {
   const makeCtx = globalThis.__makeCtx;
-  globalThis.__makeCtx = function (options, typed) {
-    const ctx = makeCtx(options, typed);
+  globalThis.__makeCtx = function (options, ...rest) {
+    const ctx = makeCtx(options, ...rest);
     /**
      * The option `name` of the rule's detekt.yml entry, or `def` when it is not set. With a list
      * default, a string value is split on commas (detekt's list-as-string form).

@@ -125,3 +125,64 @@ func mustConfig(t *testing.T, text string) *Config {
 	}
 	return cfg
 }
+
+// Two-phase rules with the other script features: modules imported by collect and finish,
+// ctx.file and ctx.option in collect, extends instances with their own index, empty indexes.
+func TestTwoPhaseWithModulesFileAndExtends(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"lib/names.js": `import { camelToSnake } from "ktrs:std";
+export const tableOf = (name) => camelToSnake(name);
+export const describe = (e) => e.data.file + ":" + e.data.name;`,
+		"rule.js": `import { tableOf, describe } from "./lib/names.js";
+export default {
+  id: "SameTable",
+  collect: {
+    OBJECT_DECLARATION(node, ctx) {
+      if (!node.name.startsWith(ctx.option("prefix", "X"))) return;
+      ctx.emit(tableOf(node.name), { name: node.name, file: ctx.file.name });
+    },
+  },
+  finish(index, ctx) {
+    for (const key of index.keys()) {
+      const [first, ...rest] = index.get(key);
+      for (const e of rest) ctx.reportAt(e, ctx.option("label", "dup") + " " + key + " of " + describe(first));
+    }
+  },
+};`,
+		"ktrs-rules.yml": "scripts: ['rule.js']\nrules:\n  - id: SameTableB\n    extends: SameTable\n    options: { prefix: B, label: again }\n",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := LoadCustomRules(filepath.Join(dir, "ktrs-rules.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := mustConfig(t, "custom:\n  SameTable:\n    prefix: A\n")
+	e, err := NewEngine(nil, cfg, "/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddCustomRules(rules, cfg); err != nil {
+		t.Fatal(err)
+	}
+	issues, err := e.LintFiles([]Source{
+		{Path: "/project/a/One.kt", Text: []byte("object AUsers\nobject BItems\n")},
+		{Path: "/project/b/Two.kt", Text: []byte("object AUsers\nobject BItems\n")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, renderIssues(issues), "1:1 SameTable dup a_users of One.kt:AUsers", "2:1 SameTableB again b_items of One.kt:BItems")
+	// No file emits: finish runs over an empty index.
+	issues, err = e.LintFiles([]Source{{Path: "/project/a/One.kt", Text: []byte("fun f() = 1\n")}})
+	if err != nil || len(issues) != 0 {
+		t.Errorf("%v %+v", err, issues)
+	}
+}

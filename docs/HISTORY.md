@@ -6,6 +6,17 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Two-phase cross-file script rules (2026-12-07)
+
+Script rules can now check facts across files (CUSTOM_RULES.md, "two-phase rules"): `collect`
+handlers `ctx.emit(key, data, anchor)` per file, and `finish(index, ctx)` runs once over all
+facts and reports with `ctx.reportAt(entry, message)`. Facts are sorted by file and offset, so
+`-j1` and `-j8` give the same findings. Suppression, `ignoreAnnotated` and baselines apply at the
+anchor; `includes`/`excludes` limit the collected files. Entries carry a module (the Gradle
+project under `ktrs check`, else the top-level directory). `ktrs check` caches the facts with
+each file's lint result, so an incremental run collects only the changed files. Auto-correct and
+`ctx.semantic` are not available in `finish`.
+
 ## Auto-fixable custom rules (2026-12-07)
 
 Custom rules can correct what they report, through the built-in rules' edit pipeline
