@@ -7,6 +7,7 @@ import (
 
 	"github.com/agatan/ktrs/internal/hir"
 	"github.com/agatan/ktrs/internal/resolve/body"
+	"github.com/agatan/ktrs/internal/resolve/firjava"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/sema"
 	api "github.com/agatan/ktrs/internal/semantic"
@@ -834,6 +835,9 @@ func (s *FileSemantic) SymbolInfo(h api.SymbolHandle) api.SymbolInfo {
 		if hasSt {
 			info.Visibility, info.Modality, info.Modifiers = visibility(st.Visibility), modality(st.Modality), modifiers(st)
 		}
+		if j := firjava.JavaClassInfo(c); j != nil {
+			info.IsNonAbstractSealed = j.IsNonAbstractSealed
+		}
 		return info
 	}
 	name := sema.TypeParamId(h.ID).Name().String()
@@ -1171,4 +1175,33 @@ func (s *FileSemantic) otherFile(file sema.FileId, tree *Tree) *FileSemantic {
 	o.others = s.others
 	s.others[file] = o
 	return o
+}
+
+func (s *FileSemantic) EnumEntries(h api.SymbolHandle) []api.SymbolHandle {
+	if h.Kind != api.HandleClass {
+		return nil
+	}
+	m, ok := sema.ClassSymbol(h.ID).Data().Members.Get()
+	if !ok || m == nil {
+		return nil
+	}
+	out := make([]api.SymbolHandle, len(m.EnumEntries))
+	for i, e := range m.EnumEntries {
+		out[i] = api.CallableHandle(uint32(e))
+	}
+	return out
+}
+
+func (s *FileSemantic) SealedInheritors(h api.SymbolHandle) []api.SymbolHandle {
+	if h.Kind != api.HandleClass {
+		return nil
+	}
+	ids, _ := sema.ClassSymbol(h.ID).Data().SealedInheritors.Get()
+	var out []api.SymbolHandle
+	for _, id := range ids {
+		if c, ok := s.classSymbol(id); ok {
+			out = append(out, api.ClassHandle(uint32(c)))
+		}
+	}
+	return out
 }

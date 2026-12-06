@@ -175,6 +175,7 @@ func TestInvalidCustomRules(t *testing.T) {
 		"rules:\n  - id: A\n    message: m\n    mtach: {}\n":                                                                 "unknown key `mtach`",
 		"rules:\n  - id: A\n    message: m\n    match: { kind: FUN }\n  - id: A\n    message: m\n    match: { kind: FUN }\n": "duplicate rule id",
 		"rules:\n  - id: A\n    message: m\n    match: { call: { calee: x } }\n":                                             "unknown call predicate `calee`",
+		"rules:\n  - id: A\n    message: m\n    match: { call: { receiver: implicitThis } }\n":                               "`receiver` must be explicit, implicit or none",
 		"rules:\n  - id: A\n    message: m\n    match: { kind: CLASS, subtypeOf: { is: a.B } }\n":                            "`subtypeOf` must be a string or a list of strings",
 	} {
 		_, err := ParseCustomRules(y)

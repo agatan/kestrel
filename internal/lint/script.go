@@ -984,6 +984,37 @@ func (e *scriptEngine) natives() *goja.Object {
 	}
 	set("symOverridden", symbols(semantic.Symbol.Overridden))
 	set("symAllOverridden", symbols(semantic.Symbol.AllOverridden))
+	set("typeClass", func(c goja.FunctionCall) goja.Value {
+		s, ok := sem()
+		if !ok {
+			return num(-1)
+		}
+		x, ok := s.Ty(ty(c)).ClassSymbol()
+		return num(symHandleNum(x.H, ok))
+	})
+	set("symMembers", symbols(func(x semantic.Symbol) []semantic.Symbol { return x.DeclaredMembers() }))
+	set("symAllMembers", symbols(func(x semantic.Symbol) []semantic.Symbol {
+		out := x.DeclaredMembers()
+		for _, m := range x.MemberScopeCallables() {
+			if !slices.ContainsFunc(out, func(d semantic.Symbol) bool { return d.H == m.H }) {
+				out = append(out, m)
+			}
+		}
+		return out
+	}))
+	set("symEnumEntries", symbols(semantic.Symbol.EnumEntries))
+	set("symSealedInheritors", symbols(semantic.Symbol.SealedInheritors))
+	set("whenInfo", func(c goja.FunctionCall) goja.Value {
+		s, ok := sem()
+		if !ok {
+			return goja.Undefined()
+		}
+		w, ok := s.When(e.tree, node(c, 0))
+		if !ok {
+			return goja.Undefined()
+		}
+		return str(whenInfoJSON(w))
+	})
 	set("symSupertypes", func(c goja.FunctionCall) goja.Value {
 		var out []any
 		if s, ok := sem(); ok {
@@ -1081,10 +1112,55 @@ func symInfoJSON(s semantic.Semantic, h semantic.SymbolHandle) string {
 			b.WriteString("null")
 		}
 	}
+	b.WriteString(`,"classKind":`)
+	if k, ok := classKindName(i.Kind); ok {
+		jsonString(&b, k)
+	} else {
+		b.WriteString("null")
+	}
 	m := &i.Modifiers
 	fmt.Fprintf(&b, `,"origin":"%s","visibility":"%s","modality":"%s","isExtension":%v,"isLocal":%v,"modifiers":{"override":%v,"suspend":%v,"inline":%v,"operator":%v,"infix":%v,"data":%v,"var":%v,"const":%v,"lateinit":%v,"inner":%v,"companion":%v,"external":%v,"expect":%v,"actual":%v,"value":%v,"funInterface":%v,"static":%v,"vararg":%v}}`,
 		i.Origin, i.Visibility, i.Modality, i.IsExtension, i.IsLocal, m.IsOverride, m.IsSuspend, m.IsInline, m.IsOperator, m.IsInfix, m.IsData, m.IsVar, m.IsConst,
 		m.IsLateinit, m.IsInner, m.IsCompanion, m.IsExternal, m.IsExpect, m.IsActual, m.IsValue, m.IsFunInterface, m.IsStatic, m.IsVararg)
+	return b.String()
+}
+
+// classKindName is the script name of a class-like symbol kind (an enum entry counts as one).
+func classKindName(k semantic.SymbolKind) (string, bool) {
+	switch k {
+	case semantic.KindClass:
+		return "class", true
+	case semantic.KindInterface:
+		return "interface", true
+	case semantic.KindEnumClass:
+		return "enum", true
+	case semantic.KindEnumEntry:
+		return "enumEntry", true
+	case semantic.KindObject, semantic.KindAnonymousObject:
+		return "object", true
+	case semantic.KindAnnotationClass:
+		return "annotation", true
+	}
+	return "", false
+}
+
+func whenInfoJSON(w semantic.WhenInfo) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `{"subjectType":%d,"subjectKind":"%s","hasElse":%v,"exhaustive":%v`, typeHandleNum(w.Subject.H, w.HasSubject), w.Kind, w.HasElse, w.Exhaustive)
+	for _, l := range []struct {
+		k  string
+		xs []string
+	}{{"entries", w.Entries}, {"coveredEntries", w.Covered}, {"missingEntries", w.Missing}} {
+		fmt.Fprintf(&b, `,"%s":[`, l.k)
+		for i, x := range l.xs {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			jsonString(&b, x)
+		}
+		b.WriteByte(']')
+	}
+	b.WriteByte('}')
 	return b.String()
 }
 
@@ -1181,9 +1257,10 @@ func callJSON(c semantic.Call) string {
 	}
 	b.WriteString(`,"fqName":`)
 	jsonString(&b, c.FqName())
-	fmt.Fprintf(&b, `,"symbol":%d,"dispatch":%d,"extension":%d,"returnType":%d,"implicitInvoke":%v,"arguments":[`,
+	owner := c.ImplicitReceiver()
+	fmt.Fprintf(&b, `,"symbol":%d,"dispatch":%d,"extension":%d,"dispatchKind":"%s","extensionKind":"%s","implicitReceiver":%d,"returnType":%d,"implicitInvoke":%v,"arguments":[`,
 		symHandleNum(i.Symbol, true), typeHandleNum(i.DispatchReceiver, i.HasDispatchReceiver), typeHandleNum(i.ExtensionReceiver, i.HasExtensionRecv),
-		typeHandleNum(i.ReturnType, i.HasReturnType), i.IsImplicitInvoke)
+		c.DispatchReceiverKind(), c.ExtensionReceiverKind(), symHandleNum(owner.Symbol, owner.Kind != 0), typeHandleNum(i.ReturnType, i.HasReturnType), i.IsImplicitInvoke)
 	for n, a := range i.Arguments {
 		if n > 0 {
 			b.WriteByte(',')
