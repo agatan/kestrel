@@ -93,7 +93,7 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | `argument: { name, index, named, value }` | some written value argument matches | no |
 | `directlyInside: m` / `child: m` | the parent / a child matches, looking through wrapper nodes | — |
 | `insideLoop: true` | inside a loop or the lambda of a loop function (`forEach`, `map`, ...) | no (types refine) |
-| `supertype: "..."` | a written supertype of a class or object matches (whole text) | no |
+| `supertype: "..."` | a written supertype of a class or object matches (whole type text, without constructor arguments) | no |
 | `comment: "<regex>"` / `comment: {...}` | the node has an attached comment whose content matches (see [Comments, KDoc and files](#comments-kdoc-and-files)) | no |
 | `kdoc: true \| false \| {...}` | the node has (no) KDoc, or a matching one | no |
 | `file: { path, notPath, name, package }` | the linted file's path, name or package | no |
@@ -198,6 +198,10 @@ a fix that overlaps a fix applied before it (e.g. a match nested in another matc
 and its finding stays (not auto-corrected): the next run makes it. Equal edits of several fixes
 (the same import) are made once.
 
+A fix that makes a line longer than `max_line_length` leaves the wrapping to ktlint's built-in
+rules, and they may need more than one run to converge: run `--auto-correct` (or `--fix`) again
+until it reports nothing new to correct.
+
 #### Call predicates (`call:`)
 
 | Key | Meaning |
@@ -247,7 +251,7 @@ literals); inside an `all`, a `kind` or `pattern` decides over the call default 
 | `directlyInside: m` | any | the parent matches. Wrapper nodes are looked through: each ancestor up to and including the first one that is not a wrapper is tried |
 | `child: m` | any | a child matches, looking through wrapper children (the inverse of `directlyInside`) |
 | `insideLoop: true` / `false` / `{ functions, callees }` | any | inside the body or condition of `for`/`while`/`do-while` (not the iterated expression of `for`), or inside a lambda or anonymous function passed to a loop function, without crossing a named function, class or object declaration |
-| `supertype: <regex>` | `CLASS`, `OBJECT_DECLARATION` | some entry of the written supertype list matches (the PSI-only counterpart of `subtypeOf`) |
+| `supertype: <regex>` | `CLASS`, `OBJECT_DECLARATION` | the type text of some entry of the written supertype list matches, without the constructor call's arguments (the PSI-only counterpart of `subtypeOf`) |
 
 Wrapper nodes are `BLOCK`, `CLASS_BODY`, `PRIMARY_CONSTRUCTOR`, `VALUE_PARAMETER_LIST`,
 `VALUE_ARGUMENT_LIST`, `VALUE_ARGUMENT`, `LAMBDA_ARGUMENT`, `FUNCTION_LITERAL`, `THEN`, `ELSE`,
@@ -260,7 +264,11 @@ Written types (`returnType`, `parameterType`, `propertyType`, `supertype` regexe
 **whole** type text, so `returnType: Boolean` does not match `Boolean?` or `List<Boolean>`. The
 text drops comments and annotations and normalizes whitespace: `Map<String, Int>`, `String?`,
 `(Int) -> Unit`, `suspend () -> Unit`. Type arguments are part of the text: a supertype written
-`Repository<User>` matches `supertype: 'Repository<.*>'`, not `supertype: Repository`.
+`Repository<User>` matches `supertype: 'Repository<.*>'`, not `supertype: Repository`. A supertype
+is matched by its type only, never by the constructor invocation: `object Orders : Table("orders")`
+matches `supertype: Table` (or `com.example.Table` when written qualified), not
+`supertype: 'Table\("orders"\)'`; match the arguments with `has:` and `argument:` (on the
+supertype's constructor call).
 
 `insideLoop` loop functions are, by default, `forEach`, `forEachIndexed`, `onEach`, `map`,
 `mapNotNull`, `flatMap`, `filter`, `associate*`, `groupBy`, `sumOf`, `fold`, `reduce`, `any`,
@@ -346,7 +354,8 @@ export default {
   id: "NoSecretInLogs",                 // rule id (detekt.yml key, @Suppress name)
   description: "Secrets must not be logged",
   requiresTypes: true,                  // needs ctx.semantic: runs only with type resolution
-  // optional: active (default true), severity
+  // optional: active (default true), severity, aliases (a name or a list: more @Suppress names,
+  // as detekt's `aliases`); any other key is a load error
   visit: {
     // Called for each node of the kind (ktrs or PSI kind names: CALL_EXPRESSION, FUN/FUNCTION, ...).
     CALL_EXPRESSION(node, ctx) {
