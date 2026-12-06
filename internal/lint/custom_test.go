@@ -147,6 +147,26 @@ func TestCustomRulesWithTypePredicatesNeedTypes(t *testing.T) {
 	eq(t, customSyntax(t, rulesYAML, "", "fun f() = java.time.LocalDate.now()"))
 }
 
+// subtypeOf/notSubtypeOf matcher keys are type predicates: the rule needs types and does not
+// match without them.
+func TestCustomSubtypeOfMatcherNeedsTypes(t *testing.T) {
+	for _, match := range []string{
+		"{ kind: CLASS, subtypeOf: a.Base }",
+		"{ kind: CLASS, notSubtypeOf: [a.Base, a.Other] }",
+		"{ kind: FUN, inside: { kind: CLASS, subtypeOf: a.Base } }",
+	} {
+		rulesYAML := "rules:\n  - id: A\n    message: m\n    match: " + match + "\n"
+		rules, err := ParseCustomRules(rulesYAML)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !rules[0].Meta.RequiresTypes {
+			t.Errorf("%s: requires types", match)
+		}
+		eq(t, customSyntax(t, rulesYAML, "", "package a\nopen class Base\nclass C : Base() { fun f() {} }"))
+	}
+}
+
 func TestInvalidCustomRules(t *testing.T) {
 	for y, want := range map[string]string{
 		"rules:\n  - id: A\n    message: m\n    match: { kind: NOPE }\n":                                                     "unknown node kind `NOPE`",
@@ -155,6 +175,7 @@ func TestInvalidCustomRules(t *testing.T) {
 		"rules:\n  - id: A\n    message: m\n    mtach: {}\n":                                                                 "unknown key `mtach`",
 		"rules:\n  - id: A\n    message: m\n    match: { kind: FUN }\n  - id: A\n    message: m\n    match: { kind: FUN }\n": "duplicate rule id",
 		"rules:\n  - id: A\n    message: m\n    match: { call: { calee: x } }\n":                                             "unknown call predicate `calee`",
+		"rules:\n  - id: A\n    message: m\n    match: { kind: CLASS, subtypeOf: { is: a.B } }\n":                            "`subtypeOf` must be a string or a list of strings",
 	} {
 		_, err := ParseCustomRules(y)
 		if err == nil || !strings.Contains(err.Error(), want) {

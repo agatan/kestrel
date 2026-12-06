@@ -215,6 +215,58 @@ export default {
 	})
 }
 
+// Class declarations match type predicates by their declared class: the class itself and its
+// direct and transitive superclasses and interfaces.
+func TestCustomRuleClassSubtypeOf(t *testing.T) {
+	rules := `
+rules:
+  - id: NoIoInRepository
+    message: no io in a repository
+    match:
+      call: { callee: com.example.io }
+      inside: { kind: CLASS, subtypeOf: com.example.BaseRepository }
+  - id: PlainRepository
+    message: Repository without BaseRepository
+    match:
+      kind: CLASS
+      subtypeOf: com.example.Repository
+      notSubtypeOf: com.example.BaseRepository
+  - id: ExactlyBase
+    message: the base class
+    match: { kind: CLASS, type: { is: com.example.BaseRepository } }
+  - id: RepositoryObject
+    message: repository object
+    match: { kind: OBJECT_DECLARATION, type: com.example.Repository }
+`
+	code := `package com.example
+
+interface Repository
+abstract class BaseRepository : Repository
+class UserRepository : BaseRepository() {
+    fun load() = io()
+}
+open class CachedRepository : BaseRepository()
+class CachedUserRepository : CachedRepository() {
+    fun load() = io()
+}
+class AuditLog : Repository {
+    fun write() = io()
+}
+class Service {
+    fun run() = io()
+}
+object Registry : Repository
+fun io() = 1`
+	assertLines(t, lintTyped(t, rules, "", code), []string{
+		"3:1 PlainRepository Repository without BaseRepository",
+		"4:1 ExactlyBase the base class",
+		"6:18 NoIoInRepository no io in a repository",
+		"10:18 NoIoInRepository no io in a repository",
+		"12:1 PlainRepository Repository without BaseRepository",
+		"18:1 RepositoryObject repository object",
+	})
+}
+
 // Script symbols expose supertypes, isSubtypeOf and the transitive overridden declarations.
 func TestScriptClassSupertypesAndOverrides(t *testing.T) {
 	script := `export default {

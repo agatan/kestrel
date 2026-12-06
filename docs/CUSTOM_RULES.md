@@ -84,7 +84,8 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | `name: "..."` | the declaration's name contains a match (`{ kind: CLASS, name: Repository }`) | no |
 | `modifier: suspend` | the declaration has the modifier keyword | no |
 | `call: {...}` | the resolved call of the node (see below) | yes |
-| `type: <type>` | the expression's type | yes |
+| `type: <type>` | the expression's type; on a class or object declaration, the declared class | yes |
+| `subtypeOf: a.B` / `notSubtypeOf: a.B` | shorthands of `type: { subtypeOf: ... }` / `type: { notSubtypeOf: ... }` (`inside: { kind: CLASS, subtypeOf: a.BaseRepository }`) | yes |
 | `annotatedWith: a.b.Ann` | the declared symbol, or the called/referenced declaration, is annotated | yes |
 | `all: [m...]`, `any: [m...]`, `not: m` | combinators | — |
 | `inside: m` / `has: m` | some ancestor / descendant matches | — |
@@ -128,6 +129,11 @@ node kinds and token texts must be equal; whitespace, comments and list commas a
 arguments (`kotlin.collections.List` matches `List<String>?` and `MutableList<Int>`). The mapping
 form combines: `is` (exact class), `subtypeOf`, `notSubtypeOf`, `nullable` (`canBeNull`: marked
 nullable, platform, nullable bounds) and `platform` (Java platform type).
+
+On a class-like declaration (`CLASS`, `OBJECT_DECLARATION`) the predicates apply to the declared
+class: `is` is the class itself; `subtypeOf`/`notSubtypeOf` match the class itself and every
+direct or transitive superclass and interface (as `type.isSubtypeOf`); the class type is neither
+nullable nor a platform type.
 
 ### Tier 2 — script rules (JavaScript / TypeScript) — implemented
 

@@ -258,7 +258,7 @@ const (
 	mName
 	mModifier
 	mCall
-	// mType: expression type.
+	// mType: expression type, or the declared class of a class-like declaration.
 	mType
 	// mAnnotatedWith: the declared symbol or the resolved callee/reference has an annotation
 	// (FQ name).
@@ -539,6 +539,19 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 				return nil, err
 			}
 			m = &customMatcher{kind: mType, ty: ty}
+		case "subtypeOf", "notSubtypeOf":
+			// Shorthands of type: { subtypeOf: ... } / type: { notSubtypeOf: ... }.
+			names, err := yamlStringList(v, key)
+			if err != nil {
+				return nil, err
+			}
+			ty := &typeMatcher{nullable: -1, platform: -1}
+			if key == "subtypeOf" {
+				ty.subtypeOf = names
+			} else {
+				ty.notSubtypeOf = names
+			}
+			m = &customMatcher{kind: mType, ty: ty}
 		case "annotatedWith":
 			if s, err = yamlStr(v, "`annotatedWith` must be a FQ annotation name"); err != nil {
 				return nil, err
@@ -579,7 +592,7 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 			where = w
 			continue
 		default:
-			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, annotatedWith, all, any, not, inside, has, where)", key)
+			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, all, any, not, inside, has, where)", key)
 		}
 		parts = append(parts, m)
 	}
@@ -696,6 +709,9 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 		if !cx.hasSem {
 			return false
 		}
+		if s, ok := cx.sem.Declaration(n); ok && s.Kind().IsClassLike() {
+			return m.ty.matchesClass(s)
+		}
 		ty, ok := cx.sem.ExpressionType(n)
 		return ok && m.ty.matches(ty)
 	case mAnnotatedWith:
@@ -781,6 +797,22 @@ func (m *typeMatcher) matches(ty semantic.Type) bool {
 		return false
 	}
 	return m.platform < 0 || ty.IsFlexible() == (m.platform == 1)
+}
+
+// matchesClass matches the type of a declared class: `is` is the class itself, `subtypeOf` and
+// `notSubtypeOf` also see its direct and transitive superclasses and interfaces, and the type
+// is neither nullable nor a platform type.
+func (m *typeMatcher) matchesClass(class semantic.Symbol) bool {
+	if len(m.is) > 0 && !slices.Contains(m.is, class.FqName()) {
+		return false
+	}
+	if len(m.subtypeOf) > 0 && !slices.ContainsFunc(m.subtypeOf, class.IsSubtypeOf) {
+		return false
+	}
+	if slices.ContainsFunc(m.notSubtypeOf, class.IsSubtypeOf) {
+		return false
+	}
+	return m.nullable != 1 && m.platform != 1
 }
 
 // customCallExpression is the call expression with the syntactic arguments of a call-like node.
