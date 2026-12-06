@@ -272,6 +272,23 @@ const (
 	mHas
 	// mWhere: constraints on metavariables bound by the matchers before it.
 	mWhere
+	// mDeclType: returnType, parameterType, propertyType.
+	mDeclType
+	// mDefaultValue: the default value of a parameter matches subs[0].
+	mDefaultValue
+	// mHasDefault: a parameter has a default value (flag 1) or not (flag 0).
+	mHasDefault
+	// mStringValue: the content of a string literal without templates matches (unanchored).
+	mStringValue
+	// mArgument: some written value argument matches.
+	mArgument
+	// mDirectlyInside: the parent, looking through wrapper nodes, matches.
+	mDirectlyInside
+	// mChild: some child, looking through wrapper nodes, matches.
+	mChild
+	mInsideLoop
+	// mSupertype: some written supertype of a class or object matches (whole text).
+	mSupertype
 )
 
 // customMatcher is a compiled node predicate.
@@ -286,6 +303,10 @@ type customMatcher struct {
 	subs     []*customMatcher
 	// where: metavariable names of subs.
 	names []string
+	flag  int8
+	decl  *declTypeMatcher
+	arg   *argumentMatcher
+	loop  *loopMatcher
 }
 
 type argumentKey struct {
@@ -514,7 +535,7 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 			if s, err = yamlStr(v, "`"+key+"` must be a string"); err != nil {
 				return nil, err
 			}
-			re, err := regexp.Compile(s)
+			re, err := compileCustomRegex(key, s)
 			if err != nil {
 				return nil, err
 			}
@@ -572,6 +593,61 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 				return nil, err
 			}
 			m = &customMatcher{kind: map[string]matcherKind{"not": mNot, "inside": mInside, "has": mHas}[key], subs: []*customMatcher{sub}}
+		case "returnType", "parameterType", "propertyType":
+			which := map[string]declTypeKind{"returnType": declReturnType, "parameterType": declParameterType, "propertyType": declPropertyType}[key]
+			d, err := compileDeclType(key, which, v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mDeclType, decl: d}
+		case "defaultValue", "directlyInside", "child":
+			sub, err := compileMatcher(v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: map[string]matcherKind{"defaultValue": mDefaultValue, "directlyInside": mDirectlyInside, "child": mChild}[key], subs: []*customMatcher{sub}}
+		case "hasDefault":
+			flag, err := yamlBool(v, key)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mHasDefault, flag: flag}
+		case "stringValue":
+			if v.Kind == YMap {
+				if len(v.Keys) != 1 || yamlKey(v.Keys[0]) != "regex" {
+					return nil, errors.New("`stringValue` must be a regex or `{ regex: ... }`")
+				}
+				v = v.Values[0]
+			}
+			if s, err = yamlStr(v, "`stringValue` must be a regex or `{ regex: ... }`"); err != nil {
+				return nil, err
+			}
+			re, err := compileCustomRegex(key, s)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mStringValue, regex: re}
+		case "argument":
+			a, err := compileArgument(v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mArgument, arg: a}
+		case "insideLoop":
+			l, err := compileInsideLoop(v)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mInsideLoop, loop: l}
+		case "supertype":
+			if s, err = yamlStr(v, "`supertype` must be a regex over the written supertype"); err != nil {
+				return nil, err
+			}
+			re, err := compileFullRegex(key, s)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mSupertype, regex: re}
 		case "where":
 			if v.Kind != YMap {
 				return nil, errors.New("`where` must map metavariables to matchers")
@@ -592,7 +668,7 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 			where = w
 			continue
 		default:
-			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, all, any, not, inside, has, where)", key)
+			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, returnType, parameterType, propertyType, defaultValue, hasDefault, stringValue, argument, directlyInside, child, insideLoop, supertype, all, any, not, inside, has, where)", key)
 		}
 		parts = append(parts, m)
 	}
@@ -618,6 +694,14 @@ func (m *customMatcher) anchors() ([]Kind, bool) {
 			return []Kind{k}, true
 		}
 		return nil, false
+	case mDeclType:
+		return m.decl.anchors(), true
+	case mDefaultValue, mHasDefault:
+		return []Kind{VALUE_PARAMETER}, true
+	case mStringValue:
+		return []Kind{STRING_TEMPLATE}, true
+	case mSupertype:
+		return []Kind{CLASS, OBJECT_DECLARATION}, true
 	case mAll:
 		var acc []Kind
 		set := false
@@ -655,7 +739,7 @@ func (m *customMatcher) anchors() ([]Kind, bool) {
 
 func (m *customMatcher) usesCall() bool {
 	switch m.kind {
-	case mCall:
+	case mCall, mArgument:
 		return true
 	case mAll, mAny:
 		return slices.ContainsFunc(m.subs, (*customMatcher).usesCall)
@@ -667,7 +751,11 @@ func (m *customMatcher) requiresTypes() bool {
 	switch m.kind {
 	case mCall, mType, mAnnotatedWith:
 		return true
-	case mAll, mAny, mNot, mInside, mHas, mWhere:
+	case mDeclType:
+		return m.decl.ty != nil
+	case mArgument:
+		return m.arg.value != nil && m.arg.value.requiresTypes()
+	case mAll, mAny, mNot, mInside, mHas, mWhere, mDefaultValue, mDirectlyInside, mChild:
 		return slices.ContainsFunc(m.subs, (*customMatcher).requiresTypes)
 	}
 	return false
@@ -761,6 +849,32 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 			}
 		}
 		return false
+	case mDeclType:
+		return m.decl.matches(cx, n)
+	case mDefaultValue:
+		if t.Kind(n) != VALUE_PARAMETER {
+			return false
+		}
+		d := defaultValue(t, n)
+		return d != none && m.subs[0].matches(cx, d, env)
+	case mHasDefault:
+		return t.Kind(n) == VALUE_PARAMETER && (defaultValue(t, n) != none) == (m.flag == 1)
+	case mStringValue:
+		if t.Kind(n) != STRING_TEMPLATE {
+			return false
+		}
+		s, ok := stringValue(t, n)
+		return ok && m.regex.MatchString(s)
+	case mArgument:
+		return m.arg.matches(cx, n, env)
+	case mDirectlyInside:
+		return directlyInside(cx, m.subs[0], n, env)
+	case mChild:
+		return hasChild(cx, m.subs[0], n, env)
+	case mInsideLoop:
+		return m.loop.matches(cx, n)
+	case mSupertype:
+		return supertypeMatches(t, m.regex, n)
 	case mWhere:
 		for i, name := range m.names {
 			if x, ok := env.get(name); ok {
