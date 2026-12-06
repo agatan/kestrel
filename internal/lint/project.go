@@ -8,6 +8,7 @@ package lint
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -44,7 +45,7 @@ type projectRule interface {
 	Rule
 	// finish runs over the rule's index (entries as a JSON array of IndexEntry, sorted by file
 	// and offset); report anchors a finding at entries[i].
-	finish(entries string, report func(i int, message string)) error
+	finish(entries string, report func(i int, message string) error) error
 }
 
 // IndexEntry is an index entry as the finish phase of a script rule reads it.
@@ -61,13 +62,11 @@ type IndexEntry struct {
 	Module string `json:"module"`
 }
 
-// Finish runs the finish phase of the two-phase rules over the facts of every linted file (in
-// any order: they are sorted by path and offset first, so the findings do not depend on the
-// order or concurrency of the collection). Findings anchored at suppressed facts are dropped.
+// Finish runs the finish phase of each two-phase rule once, over the facts of every linted file
+// (possibly none). The facts may come in any order: they are sorted by path and offset first, so
+// the findings do not depend on the order or concurrency of the collection. Findings anchored at
+// suppressed facts are dropped.
 func (e *Engine) Finish(facts []Fact) ([]Issue, error) {
-	if len(facts) == 0 {
-		return nil, nil
-	}
 	sorted := slices.Clone(facts)
 	// Stable: facts at one offset of a file keep their emission order.
 	slices.SortStableFunc(sorted, func(a, b Fact) int {
@@ -95,23 +94,24 @@ func (e *Engine) Finish(facts []Fact) ([]Issue, error) {
 				Line: f.Line, Col: f.Column, Module: e.moduleOf(f.Path),
 			})
 		}
-		if len(own) == 0 {
-			continue
-		}
 		js, err := json.Marshal(entries)
 		if err != nil {
 			return nil, err
 		}
-		err = pr.finish(string(js), func(i int, message string) {
+		err = pr.finish(string(js), func(i int, message string) error {
+			if i < 0 || i >= len(own) {
+				return fmt.Errorf("entry %d is not in the index of %d entries", i, len(own))
+			}
 			f := &own[i]
 			if f.Suppressed {
-				return
+				return nil
 			}
 			issues = append(issues, Issue{
 				Rule: r.meta.ID, RuleSet: r.meta.RuleSet, Path: f.Path, Start: f.Start,
 				Line: f.Line, Column: f.Column, EndLine: f.EndLine, EndColumn: f.EndColumn,
 				Message: message, Severity: r.severity, Signature: f.Signature,
 			})
+			return nil
 		})
 		if err != nil {
 			return nil, err

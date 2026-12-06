@@ -264,11 +264,14 @@ API:
 - `collect` takes the same node handlers as `visit`. A rule has either `visit` or `collect`
   and `finish`, never both.
 - `ctx.emit(key, data, anchor?)` records a fact. `key` is converted to a string. `data` must be
-  JSON-serializable. A top-level value JSON cannot represent, such as `undefined` or a
-  function, becomes `null`; a `BigInt` is an error. `anchor` is the node that findings on this
-  fact point to. It defaults to the visited node. `ctx.options` and `ctx.semantic` are the same
-  as in `visit`.
-- `finish(index, ctx)` runs once, after every file is collected:
+  JSON data: `null`, booleans, finite numbers, strings, and arrays and plain objects of those,
+  without cycles. Anything else (a function, a symbol, `undefined` inside an object or array,
+  `NaN`, a `BigInt`, a `Map`, a class instance) is a `TypeError` that names its position, such
+  as `data.items[2] is a function`. An omitted `data` is `null`. `anchor` is the node that
+  findings on this fact point to. It defaults to the visited node. `ctx.options` and
+  `ctx.semantic` are the same as in `visit`.
+- `finish(index, ctx)` runs once, after every file is collected, also when no file emitted a
+  fact (the index is then empty):
   - `index.keys()` returns the distinct keys, sorted.
   - `index.get(key)` returns the entries of a key (`[]` if there are none).
   - `index.entries()` returns all entries.

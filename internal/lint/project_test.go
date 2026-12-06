@@ -338,10 +338,102 @@ func TestTwoPhaseErrors(t *testing.T) {
 	}
 }
 
-// Data JSON cannot represent is null, as JSON.stringify drops it in objects.
-func TestTwoPhaseUnrepresentableData(t *testing.T) {
-	js := `export default { id: "X", collect: { FUN(n, ctx) { ctx.emit("k", () => 1); ctx.emit("u", undefined); } },
+// ctx.emit takes JSON data only: anything JSON.stringify would drop or change is a TypeError.
+func TestTwoPhaseEmitRejectsNonJSON(t *testing.T) {
+	for data, want := range map[string]string{
+		"() => 1":          "data is a function",
+		"Symbol('s')":      "data is a symbol",
+		"{ a: undefined }": "data.a is undefined",
+		"[1, () => 1]":     "data[1] is a function",
+		"{ n: NaN }":       "data.n is NaN",
+		"[Infinity]":       "data[0] is Infinity",
+		"new Map()":        "data is not a plain object or array",
+		"1n":               "data is a bigint",
+		"(() => { const o = {}; o.self = o; return o; })()": "data.self is circular",
+		"{ [Symbol('k')]: 1 }":                              "data has symbol keys",
+	} {
+		js := "export default { id: \"X\", collect: { FUN(n, ctx) { ctx.emit(\"k\", " + data + "); } }, finish() {} };"
+		_, paths := writeScripts(t, [2]string{"x.js", js})
+		rules, err := loadScriptRules(paths, "custom")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lintWithCustomErr(t, rules, "fun f() = 1"); err == nil || !strings.Contains(err.Error(), "ctx.emit: "+want) {
+			t.Errorf("%s: %v", data, err)
+		}
+	}
+	// Omitted data is null; shared (non-circular) references and null prototypes are JSON.
+	js := `export default { id: "X", collect: { FUN(n, ctx) {
+    const shared = { s: 1 };
+    const bare = Object.create(null); bare.b = [true, null, "x", 1.5];
+    ctx.emit("u"); ctx.emit("d", { a: shared, b: shared, c: bare });
+  } },
   finish(index, ctx) { for (const e of index.entries()) ctx.reportAt(e, e.key + "=" + JSON.stringify(e.data)); } };`
 	e := projectEngine(t, "", [2]string{"x.js", js})
-	eq(t, lintProjectFiles(t, e, sources(map[string]string{"A.kt": "fun f() = 1\n"})), "A.kt:1:1 X k=null", "A.kt:1:1 X u=null")
+	eq(t, lintProjectFiles(t, e, sources(map[string]string{"A.kt": "fun f() = 1\n"})),
+		`A.kt:1:1 X u=null`, `A.kt:1:1 X d={"a":{"s":1},"b":{"s":1},"c":{"b":[true,null,"x",1.5]}}`)
+}
+
+// A getter or Proxy trap of the rule's export that throws is an error, at load time and when the
+// per-file engine reads the handlers, not a panic.
+func TestScriptExportGettersThatThrow(t *testing.T) {
+	for name, js := range map[string]string{
+		"id":      `export default { get id() { throw new Error("boom-id"); }, visit: { FUN() {} } };`,
+		"visit":   `export default { id: "X", get visit() { throw new Error("boom-visit"); } };`,
+		"collect": `export default { id: "X", get collect() { throw new Error("boom-collect"); }, finish() {} };`,
+		"finish":  `export default { id: "X", collect: { FUN() {} }, get finish() { throw new Error("boom-finish"); } };`,
+		"handler": `export default { id: "X", visit: { get FUN() { throw new Error("boom-handler"); } } };`,
+		"proxy":   `export default new Proxy({}, { get() { throw new Error("boom-proxy"); } });`,
+	} {
+		_, paths := writeScripts(t, [2]string{"x.js", js})
+		if _, err := loadScriptRules(paths, "custom"); err == nil || !strings.Contains(err.Error(), "boom-"+name) || !strings.Contains(err.Error(), "x.js") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Loads, then throws in the per-file engine (which has the native bridge __k).
+	for name, js := range map[string]string{
+		"visit":   `export default { id: "X", get visit() { if (globalThis.__k) throw new Error("boom-run"); return { FUN() {} }; } };`,
+		"collect": `export default { id: "X", get collect() { if (globalThis.__k) throw new Error("boom-run"); return { FUN() {} }; }, finish() {} };`,
+	} {
+		_, paths := writeScripts(t, [2]string{"x.js", js})
+		rules, err := loadScriptRules(paths, "custom")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lintWithCustomErr(t, rules, "fun f() = 1"); err == nil || !strings.Contains(err.Error(), "boom-run") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// An entry index that is not in the index (a script tampering with the index's lookup) is a
+// TypeError of the script, not a Go panic.
+func TestTwoPhaseReportAtOutOfRange(t *testing.T) {
+	for _, i := range []string{"99", "1e12", "2 ** 31"} {
+		js := `export default { id: "X", collect: { FUN(n, ctx) { ctx.emit("k", 1); } },
+  finish(index, ctx) { const e = index.entries()[0]; Map.prototype.get = () => ` + i + `; ctx.reportAt(e, "m"); } };`
+		_, paths := writeScripts(t, [2]string{"x.js", js})
+		rules, err := loadScriptRules(paths, "custom")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lintWithCustomErr(t, rules, "fun f() = 1"); err == nil || !strings.Contains(err.Error(), "ctx.reportAt:") {
+			t.Errorf("%s: %v", i, err)
+		}
+	}
+}
+
+// finish runs once per run even when no file emitted a fact (or no file was linted).
+func TestTwoPhaseFinishRunsOnEmptyIndex(t *testing.T) {
+	js := `export default { id: "X", collect: { CLASS(n, ctx) { ctx.emit("k", 1); } },
+  finish(index) { throw new Error("finish ran with " + index.entries().length + " entries and " + index.keys().length + " keys"); } };`
+	e := projectEngine(t, "", [2]string{"x.js", js})
+	for _, files := range [][]Source{nil, sources(map[string]string{"A.kt": "fun f() = 1\n"})} {
+		if _, err := e.LintFiles(files); err == nil || !strings.Contains(err.Error(), "finish ran with 0 entries and 0 keys") {
+			t.Errorf("%d files: %v", len(files), err)
+		}
+	}
+	if _, err := e.Finish(nil); err == nil || !strings.Contains(err.Error(), "finish ran with 0") {
+		t.Errorf("Finish(nil): %v", err)
+	}
 }

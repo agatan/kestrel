@@ -124,14 +124,44 @@ const semantic = {
 // The node being dispatched: the default anchor of ctx.emit.
 let CURRENT = -1;
 
+// checkJSON throws a TypeError unless v is JSON data that JSON.stringify keeps as is: null,
+// booleans, finite numbers, strings, arrays and plain objects of those, without cycles.
+function checkJSON(v, path, seen) {
+  switch (typeof v) {
+    case "string": case "boolean": return;
+    case "number":
+      if (!Number.isFinite(v)) throw new TypeError(`ctx.emit: ${path} is ${v}, not JSON`);
+      return;
+    case "object":
+      if (v === null) return;
+      if (seen.includes(v)) throw new TypeError(`ctx.emit: ${path} is circular`);
+      const proto = Object.getPrototypeOf(v);
+      if (Array.isArray(v)) {
+        seen.push(v);
+        for (let i = 0; i < v.length; i++) checkJSON(v[i], `${path}[${i}]`, seen);
+      } else if (proto === Object.prototype || proto === null) {
+        seen.push(v);
+        for (const k of Object.keys(v)) checkJSON(v[k], `${path}.${k}`, seen);
+        if (Object.getOwnPropertySymbols(v).length > 0) throw new TypeError(`ctx.emit: ${path} has symbol keys, not JSON`);
+      } else {
+        throw new TypeError(`ctx.emit: ${path} is not a plain object or array, not JSON`);
+      }
+      seen.pop();
+      return;
+  }
+  throw new TypeError(`ctx.emit: ${path} is ${v === undefined ? "undefined" : `a ${typeof v}`}, not JSON`);
+}
+
 globalThis.__makeCtx = function (options, typed, twoPhase) {
   const ctx = { options, semantic: typed ? semantic : null };
   if (twoPhase) {
     /** Records a fact for `finish`: `data` must be JSON-serializable; `anchor` defaults to the visited node. */
     ctx.emit = function (key, data, anchor) {
-      const json = JSON.stringify(data);
       if (anchor != null && !(anchor instanceof Node)) throw new TypeError("ctx.emit: the anchor must be a node");
-      K.emit(anchor == null ? CURRENT : anchor.id, String(key), json === undefined ? "null" : json);
+      // An omitted data is null; anything else must be JSON data (nothing is dropped silently).
+      if (data === undefined) data = null;
+      checkJSON(data, "data", []);
+      K.emit(anchor == null ? CURRENT : anchor.id, String(key), JSON.stringify(data));
     };
   } else {
     ctx.report = function (node, message) { K.report(node.id, String(message)); };
