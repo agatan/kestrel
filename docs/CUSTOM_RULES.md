@@ -810,8 +810,11 @@ API:
     - `range` is the anchor's `[start, end]` byte offsets.
     - `line` and `col` are the 1-based position of the anchor.
     - `module` is the Gradle project path of the detekt task under `ktrs check` (`:module-a`).
-      Under `ktrs lint`, it is the top-level directory of `file` (`module-a`). It is `""` for a
-      file directly in the base directory or outside of it.
+      Under `ktrs lint`, it is the nearest directory of `file` below the base with a
+      `build.gradle.kts`, `build.gradle` or `pom.xml` (`services/orders`), else the directory
+      that holds its `src` directory, else its top-level directory (`module-a`); paths are
+      relative to the base, with `/`. It is `""` for a file directly in the base directory or
+      outside of it.
   - `ctx.reportAt(entry, message)` reports a finding at the entry's anchor. An object with
     the `file` and `range` of an entry is accepted too. Any other object is an error.
   - `ctx.options` and `ctx.option(name, default)` are available. `ctx.semantic` is `null`:

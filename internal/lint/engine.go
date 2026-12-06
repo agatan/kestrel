@@ -169,9 +169,12 @@ type Engine struct {
 	// typeResolution is detekt's --analysis-mode full: rules requiring types are instantiated.
 	typeResolution bool
 	// Modules are the modules of linted files by path (`ktrs check`: the Gradle project of the
-	// detekt task that lints the file); a file without one is in the module of its top-level
-	// directory under the base (Fact.module).
+	// detekt task that lints the file); a file without one is in the module of its build
+	// directory under the base (moduleOf).
 	Modules map[string]string
+	// moduleDirs caches the build module of each directory (buildModuleOf).
+	moduleDirsMu sync.Mutex
+	moduleDirs   map[string]string
 }
 
 // NewEngine instantiates the active rules of providers (detekt RuleDescriptor.getRules: a

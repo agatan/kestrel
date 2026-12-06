@@ -2,6 +2,7 @@ package lint
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"runtime"
@@ -436,4 +437,76 @@ func TestTwoPhaseFinishRunsOnEmptyIndex(t *testing.T) {
 	if _, err := e.Finish(nil); err == nil || !strings.Contains(err.Error(), "finish ran with 0") {
 		t.Errorf("Finish(nil): %v", err)
 	}
+}
+
+// Under ktrs lint (no Gradle model) an entry's module is the nearest directory with a build
+// file, else the directory holding `src`, else the top-level directory: nested modules of one
+// top-level directory stay apart.
+func TestTwoPhaseModuleOfNestedModules(t *testing.T) {
+	js := `
+export default {
+  id: "Modules",
+  collect: { OBJECT_DECLARATION(node, ctx) { ctx.emit(node.name, {}); } },
+  finish(index, ctx) {
+    for (const e of index.entries()) ctx.reportAt(e, e.module);
+  },
+};
+`
+	obj := "package com.example\n\nobject O\n"
+	files := map[string]string{
+		// Build files: the nearest wins (a nested module inside another module's directory).
+		"services/orders/build.gradle.kts":                     "",
+		"services/orders/src/main/kotlin/com/example/O.kt":     obj,
+		"services/orders/api/build.gradle":                     "",
+		"services/orders/api/src/main/kotlin/com/example/O.kt": obj,
+		"services/billing/pom.xml":                             "",
+		"services/billing/src/test/kotlin/com/example/O.kt":    obj,
+		// No build file: the directory holding src.
+		"libs/shared/src/main/kotlin/com/example/src/O.kt": obj,
+		"libs/other/src/main/kotlin/com/example/O.kt":      obj,
+		// Neither: the top-level directory; src at the top keeps it.
+		"scripts/tools/O.kt":               obj,
+		"src/main/kotlin/com/example/O.kt": obj,
+		"Top.kt":                           obj,
+	}
+	dir := writeTree(t, files)
+	_, paths := writeScripts(t, [2]string{"modules.js", js})
+	rules, err := loadScriptRules(paths, "custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := ParseConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := NewEngine(nil, cfg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddCustomRules(rules, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var srcs []Source
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		if strings.HasSuffix(p, ".kt") {
+			srcs = append(srcs, Source{Path: dir + "/" + p, Text: []byte(obj)})
+		}
+	}
+	issues, err := e.LintFiles(srcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, i := range issues {
+		got = append(got, strings.TrimPrefix(i.Path, dir+"/")+" "+i.Message)
+	}
+	eq(t, got,
+		"Top.kt ",
+		"libs/other/src/main/kotlin/com/example/O.kt libs/other",
+		"libs/shared/src/main/kotlin/com/example/src/O.kt libs/shared",
+		"scripts/tools/O.kt scripts",
+		"services/billing/src/test/kotlin/com/example/O.kt services/billing",
+		"services/orders/api/src/main/kotlin/com/example/O.kt services/orders/api",
+		"services/orders/src/main/kotlin/com/example/O.kt services/orders",
+		"src/main/kotlin/com/example/O.kt src")
 }

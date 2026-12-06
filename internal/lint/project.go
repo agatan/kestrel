@@ -9,6 +9,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -57,8 +60,8 @@ type IndexEntry struct {
 	Range [2]uint32 `json:"range"`
 	Line  uint32    `json:"line"`
 	Col   uint32    `json:"col"`
-	// Module is the file's module (Engine.Modules, else its top-level directory under the base;
-	// "" for files directly in the base or outside of it).
+	// Module is the file's module (Engine.moduleOf: Engine.Modules, else its build directory
+	// under the base; "" for files directly in the base or outside of it).
 	Module string `json:"module"`
 }
 
@@ -128,18 +131,57 @@ func (e *Engine) fileOf(path string) string {
 	return path
 }
 
-// moduleOf is the module of a linted file: Engine.Modules, else the top-level directory of the
-// file under the base ("" directly in the base or outside of it).
-func (e *Engine) moduleOf(path string) string {
-	if m, ok := e.Modules[path]; ok {
+// moduleOf is the module of a linted file: Engine.Modules, else (ktrs lint, no Gradle model)
+// the nearest directory under the base, below it, with a build file (build.gradle.kts,
+// build.gradle, pom.xml), else the directory holding the file's `src` directory, else the
+// file's top-level directory ("" directly in the base or outside of it). Paths are relative
+// to the base, `/`-separated.
+func (e *Engine) moduleOf(file string) string {
+	if m, ok := e.Modules[file]; ok {
 		return m
 	}
-	rel := e.fileOf(path)
-	if rel == path && e.base != "" {
+	rel := e.fileOf(file)
+	if rel == file && e.base != "" {
 		return ""
 	}
-	if dir, _, ok := strings.Cut(rel, "/"); ok {
-		return dir
+	dir := path.Dir(rel)
+	if dir == "." || dir == "/" {
+		return ""
 	}
-	return ""
+	if m := e.buildModuleOf(dir); m != "" {
+		return m
+	}
+	parts := strings.Split(dir, "/")
+	if i := slices.Index(parts, "src"); i > 0 {
+		return strings.Join(parts[:i], "/")
+	}
+	return parts[0]
+}
+
+// buildModuleOf is the nearest of dir and its parents below the base that has a build file
+// ("": none), cached per directory: one lookup per directory of the linted files.
+func (e *Engine) buildModuleOf(dir string) string {
+	if dir == "." || dir == "/" || dir == "" {
+		return ""
+	}
+	e.moduleDirsMu.Lock()
+	m, ok := e.moduleDirs[dir]
+	e.moduleDirsMu.Unlock()
+	if ok {
+		return m
+	}
+	m = e.buildModuleOf(path.Dir(dir))
+	for _, name := range []string{"build.gradle.kts", "build.gradle", "pom.xml"} {
+		if info, err := os.Stat(filepath.Join(e.base, filepath.FromSlash(dir), name)); err == nil && info.Mode().IsRegular() {
+			m = dir
+			break
+		}
+	}
+	e.moduleDirsMu.Lock()
+	if e.moduleDirs == nil {
+		e.moduleDirs = map[string]string{}
+	}
+	e.moduleDirs[dir] = m
+	e.moduleDirsMu.Unlock()
+	return m
 }
