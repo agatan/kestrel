@@ -83,6 +83,8 @@ type Finding struct {
 	Edits      []Edit
 	// Correctable: the rule can autocorrect this finding (ktlint canBeAutoCorrected).
 	Correctable bool
+	// Atomic: Edits apply all together or not at all (Issue.AtomicFix).
+	Atomic bool
 }
 
 // FileContext is given to rules for one file.

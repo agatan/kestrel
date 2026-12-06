@@ -207,7 +207,7 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 	}
 	for _, k := range y.Keys {
 		switch key := yamlKey(k); key {
-		case "id", "message", "description", "severity", "active", "includes", "excludes", "aliases", "match":
+		case "id", "message", "description", "severity", "active", "includes", "excludes", "aliases", "match", "fix":
 		default:
 			return fail("unknown key `%s`", key)
 		}
@@ -242,6 +242,14 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 	}
 	meta := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: matcher.requiresTypes()}
 	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str)}
+	if f := y.Get("fix"); f != nil {
+		if rule.fix, err = compileFix(f, matcher.boundMetavars()); err != nil {
+			return fail("%s", err)
+		}
+		// Corrected under --auto-correct unless detekt.yml sets the rule's autoCorrect: false.
+		meta.Autocorrect = true
+		yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
+	}
 	return CustomRule{Meta: meta, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(*Config) (Rule, error) { return rule, nil }}, nil
 }
 
@@ -968,6 +976,8 @@ type patternRule struct {
 	matcher *customMatcher
 	anchors []Kind
 	message customMessage
+	// fix: the rule's `fix:` (nil: none).
+	fix *patternFix
 }
 
 func (r *patternRule) Check(ctx *FileContext) {
@@ -975,19 +985,28 @@ func (r *patternRule) Check(ctx *FileContext) {
 	cx.sem, cx.hasSem = ctx.Semantic()
 	env := &patternEnv{}
 	type found struct {
-		n   NodeID
-		msg string
+		n     NodeID
+		msg   string
+		edits []Edit
 	}
 	var all []found
 	for _, k := range r.anchors {
 		for _, n := range ctx.Nodes(k) {
 			env.clear()
 			if r.matcher.matches(cx, n, env) {
-				all = append(all, found{n, r.message.render(cx.tree, env)})
+				f := found{n: n, msg: r.message.render(cx.tree, env)}
+				if r.fix != nil {
+					f.edits = r.fix.edits(cx.tree, n, env)
+				}
+				all = append(all, f)
 			}
 		}
 	}
 	for _, f := range all {
-		ctx.Report(f.n, f.msg)
+		if r.fix != nil {
+			ctx.reportCustomFix(f.n, f.msg, f.edits, r.fix.imports)
+		} else {
+			ctx.Report(f.n, f.msg)
+		}
 	}
 }

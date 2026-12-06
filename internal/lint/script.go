@@ -213,7 +213,10 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 				return nil, fmt.Errorf("%s: `%s`: must be a boolean or a string", path, key)
 			}
 		}
-		m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes}
+		// A script may report fixes: corrected under --auto-correct unless detekt.yml sets the
+		// rule's autoCorrect: false.
+		yamlPut(defaults, "autoCorrect", &YAML{Kind: YBool, Bool: true})
+		m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes, Autocorrect: true}
 		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(cfg *Config) (Rule, error) {
 			return &scriptRule{id: id, requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
 		}})
@@ -341,6 +344,67 @@ type scriptRule struct {
 type scriptReport struct {
 	node NodeID
 	msg  string
+	// fix: reported with a fix (edits validated, imports valid names).
+	fix     bool
+	edits   []Edit
+	imports []string
+}
+
+// fixOf reads the fix the prelude's ctx.report passes: edits as a flat [start, end, text, ...]
+// array and the imports to add.
+func (e *scriptEngine) fixOf(editsV, importsV goja.Value) ([]Edit, []string, error) {
+	flat, ok := editsV.Export().([]any)
+	if !ok || len(flat)%3 != 0 {
+		return nil, nil, errors.New("malformed fix")
+	}
+	offset := func(v any) (uint32, error) {
+		var f float64
+		switch x := v.(type) {
+		case int64:
+			f = float64(x)
+		case float64:
+			f = x
+		default:
+			return 0, fmt.Errorf("a fix offset must be a number, got %v", v)
+		}
+		if f != float64(int64(f)) || f < 0 || f > float64(len(e.tree.Text())) {
+			return 0, fmt.Errorf("invalid fix offset %v: the file has %d bytes", v, len(e.tree.Text()))
+		}
+		return uint32(f), nil
+	}
+	var edits []Edit
+	for i := 0; i < len(flat); i += 3 {
+		start, err := offset(flat[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		end, err := offset(flat[i+1])
+		if err != nil {
+			return nil, nil, err
+		}
+		text, ok := flat[i+2].(string)
+		if !ok {
+			return nil, nil, errors.New("malformed fix")
+		}
+		edits = append(edits, Edit{Start: start, End: end, Replacement: text})
+	}
+	edits, err := validateFixEdits(e.tree.Text(), edits)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, ok := importsV.Export().([]any)
+	if !ok {
+		return nil, nil, errors.New("malformed fix")
+	}
+	var imports []string
+	for _, v := range list {
+		fq, ok := v.(string)
+		if !ok || !validImportName(fq) {
+			return nil, nil, fmt.Errorf("ctx.fix.addImport: `%v` is not a fully qualified name", v)
+		}
+		imports = append(imports, fq)
+	}
+	return edits, imports, nil
 }
 
 // scriptEngine is a goja runtime with all scripts of a set evaluated on one file's tree. Each
@@ -529,7 +593,11 @@ func (r *scriptRule) Check(ctx *FileContext) {
 		return
 	}
 	for _, rep := range e.reports {
-		ctx.Report(rep.node, rep.msg)
+		if rep.fix {
+			ctx.reportCustomFix(rep.node, rep.msg, rep.edits, rep.imports)
+		} else {
+			ctx.Report(rep.node, rep.msg)
+		}
 	}
 }
 
@@ -700,7 +768,15 @@ func (e *scriptEngine) natives() *goja.Object {
 		return vm.NewArray(out...)
 	})
 	set("report", func(c goja.FunctionCall) goja.Value {
-		e.reports = append(e.reports, scriptReport{node(c, 0), c.Argument(1).String()})
+		r := scriptReport{node: node(c, 0), msg: c.Argument(1).String()}
+		if len(c.Arguments) > 2 {
+			r.fix = true
+			var err error
+			if r.edits, r.imports, err = e.fixOf(c.Argument(2), c.Argument(3)); err != nil {
+				panic(vm.NewTypeError("ctx.report: %v", err))
+			}
+		}
+		e.reports = append(e.reports, r)
 		return goja.Undefined()
 	})
 	sem := func() (semantic.Semantic, bool) { return e.sem, e.hasSem }

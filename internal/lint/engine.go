@@ -57,6 +57,9 @@ type Issue struct {
 	Severity                         Severity
 	// AutoCorrected: suppressed with reason "Auto correct" (does not fail the build).
 	AutoCorrected bool
+	// AtomicFix: Edits apply all together or not at all (custom rule fixes); the edits of other
+	// issues apply one by one.
+	AtomicFix bool
 	// Signature is detekt's Entity.signature of the finding's element (baseline ids).
 	Signature string
 }
@@ -391,7 +394,7 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 			issues = append(issues, Issue{
 				Rule: r.meta.ID, RuleSet: r.meta.RuleSet, Path: path, Start: f.Start,
 				Line: line, Column: col, EndLine: endLine, EndColumn: endCol,
-				Message: f.Message, Edits: f.Edits, Severity: r.severity,
+				Message: f.Message, Edits: f.Edits, AtomicFix: f.Atomic, Severity: r.severity,
 				// KtlintRule.emitFinding: correctable findings of an autocorrecting rule carry
 				// the suppress reason "Auto correct".
 				AutoCorrected: f.Correctable && ctx.Autocorrect,
@@ -482,18 +485,16 @@ func NormalizeLineSeparators(text []byte) []byte {
 }
 
 // ApplyEdits applies the autocorrect edits of one file's issues to its normalized text in
-// offset order, skipping an edit that overlaps an applied one (nil: nothing changes).
+// offset order, skipping an edit that overlaps an applied one, and all edits of an atomic fix
+// when one of them would be skipped (nil: nothing changes).
 func ApplyEdits(normalized []byte, issues []*Issue) []byte {
-	edits := orderedEdits(issues)
+	edits, _ := selectEdits(issues)
 	if len(edits) == 0 {
 		return nil
 	}
 	var out []byte
 	pos := uint32(0)
 	for _, e := range edits {
-		if e.Start < pos {
-			continue
-		}
 		out = append(out, normalized[pos:e.Start]...)
 		out = append(out, e.Replacement...)
 		pos = e.End
@@ -528,17 +529,92 @@ func orderedEdits(issues []*Issue) []ownedEdit {
 	return edits
 }
 
+// editsOverlap: a and b change a common byte, or one inserts strictly inside the other.
+func editsOverlap(a, b Edit) bool { return a.Start < b.End && b.Start < a.End }
+
+// selectEdits decides which edits of issues (of one file, in report order) apply, in offset
+// order: an edit applies unless it starts before the end of an applied one. The edits of an
+// atomic issue (AtomicFix) are decided together at its first edit: all apply, or none when one
+// of them overlaps an applied edit or a pending edit of an atomic issue accepted before; an
+// edit of an atomic issue equal to an applied edit is applied once (e.g. the same import added
+// by two fixes). discarded marks the issues with an edit that does not apply. Without atomic
+// issues this is the greedy selection detekt's autocorrection makes.
+func selectEdits(issues []*Issue) (applied []ownedEdit, discarded []bool) {
+	edits := orderedEdits(issues)
+	discarded = make([]bool, len(issues))
+	// own are the edits of each atomic issue, in order.
+	own := make([][]ownedEdit, len(issues))
+	for _, e := range edits {
+		if issues[e.issue].AtomicFix {
+			own[e.issue] = append(own[e.issue], e)
+		}
+	}
+	// accepted: the atomic issues whose edits apply; pending: their edits not reached yet.
+	accepted := make([]bool, len(issues))
+	var pending []ownedEdit
+	pos := uint32(0)
+	isApplied := func(e Edit) bool {
+		for i := len(applied) - 1; i >= 0 && applied[i].Start == e.Start; i-- {
+			if applied[i].Edit == e {
+				return true
+			}
+		}
+		return false
+	}
+	conflictsPending := func(e ownedEdit) bool {
+		return slices.ContainsFunc(pending, func(p ownedEdit) bool {
+			return p.issue != e.issue && p.Edit != e.Edit && editsOverlap(p.Edit, e.Edit)
+		})
+	}
+	for _, e := range edits {
+		if !issues[e.issue].AtomicFix {
+			if e.Start < pos || conflictsPending(e) {
+				discarded[e.issue] = true
+				continue
+			}
+			applied, pos = append(applied, e), e.End
+			continue
+		}
+		if discarded[e.issue] {
+			continue
+		}
+		if !accepted[e.issue] {
+			mine := own[e.issue]
+			fits := true
+			for j, f := range mine {
+				if isApplied(f.Edit) {
+					continue
+				}
+				if f.Start < pos || conflictsPending(f) || (j > 0 && f.Start < mine[j-1].End) {
+					fits = false
+					break
+				}
+			}
+			if !fits {
+				discarded[e.issue] = true
+				continue
+			}
+			accepted[e.issue] = true
+			pending = append(pending, mine...)
+		}
+		pending = slices.DeleteFunc(pending, func(p ownedEdit) bool { return p == e })
+		if isApplied(e.Edit) {
+			continue
+		}
+		applied, pos = append(applied, e), e.End
+	}
+	return applied, discarded
+}
+
 // unmarkDiscardedCorrections clears AutoCorrected of the issues (of one file, in report order)
 // whose edits ApplyEdits would not all apply (an overlapping edit came first): their fix is not
 // made, so they are not auto-corrected.
 func unmarkDiscardedCorrections(issues []*Issue) {
-	pos := uint32(0)
-	for _, e := range orderedEdits(issues) {
-		if e.Start < pos {
-			issues[e.issue].AutoCorrected = false
-			continue
+	_, discarded := selectEdits(issues)
+	for i, d := range discarded {
+		if d {
+			issues[i].AutoCorrected = false
 		}
-		pos = e.End
 	}
 }
 

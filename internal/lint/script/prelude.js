@@ -121,11 +121,48 @@ const semantic = {
   diagnostics(node) { return JSON.parse(K.diagnostics(node.id)); },
 };
 
+// Fixes: ctx.fix builds edits, ctx.report(node, message, fix) takes one or an array of them.
+// Offsets are byte offsets, as node.range reports them; ktrs validates them.
+class FixEdit {
+  constructor(start, end, text) { this.start = start; this.end = end; this.text = String(text); Object.freeze(this); }
+}
+class ImportFix {
+  constructor(fqName) { this.fqName = String(fqName); Object.freeze(this); }
+}
+const rangeOf = (node, what) => {
+  if (!(node instanceof Node)) throw new TypeError(`ctx.fix.${what}: expected a node`);
+  return node.range;
+};
+const fix = Object.freeze({
+  /** Replaces the node's text. */
+  replace(node, text) { const [s, e] = rangeOf(node, "replace"); return new FixEdit(s, e, text); },
+  /** Removes the node's text. */
+  delete(node) { const [s, e] = rangeOf(node, "delete"); return new FixEdit(s, e, ""); },
+  /** Inserts text right before the node. */
+  insertBefore(node, text) { const [s] = rangeOf(node, "insertBefore"); return new FixEdit(s, s, text); },
+  /** Inserts text right after the node. */
+  insertAfter(node, text) { const [, e] = rangeOf(node, "insertAfter"); return new FixEdit(e, e, text); },
+  /** Replaces the bytes [start, end) of the file. */
+  replaceRange(start, end, text) { return new FixEdit(start, end, text); },
+  /** Adds `import fqName` unless the file already sees it by its simple name. */
+  addImport(fqName) { return new ImportFix(fqName); },
+});
+
 globalThis.__makeCtx = function (options, typed) {
   return {
     options,
     semantic: typed ? semantic : null,
-    report(node, message) { K.report(node.id, String(message)); },
+    fix,
+    report(node, message, f) {
+      if (f === undefined || f === null) { K.report(node.id, String(message)); return; }
+      const edits = [], imports = [];
+      for (const part of Array.isArray(f) ? f : [f]) {
+        if (part instanceof FixEdit) edits.push(part.start, part.end, part.text);
+        else if (part instanceof ImportFix) imports.push(part.fqName);
+        else throw new TypeError("ctx.report: a fix is an edit of ctx.fix (replace, delete, insertBefore, insertAfter, replaceRange, addImport) or an array of them");
+      }
+      K.report(node.id, String(message), edits, imports);
+    },
   };
 };
 
