@@ -186,3 +186,59 @@ export default {
 		t.Errorf("%v %+v", err, issues)
 	}
 }
+
+// --base-ref with the other features: new:/changed: under WS-4 structure matchers and with a
+// fix (auto-correct), ctx.base next to ctx.file and a fix in a script, ctx.isNew in a two-phase
+// collect.
+func TestBaseRefWithFixesFileAndMatchers(t *testing.T) {
+	base := "package com.example\n\nfun old(a: Int = 1) = a\n"
+	code := "package com.example\n\nfun old(a: Int = 1) = a\nfun added(b: Int = 2) = b\n"
+	rules := yamlRules(t, `
+rules:
+  - id: NewDefault
+    message: "new parameter default $D"
+    match: { kind: VALUE_PARAMETER, defaultValue: { pattern: $D }, directlyInside: { kind: FUN, new: true } }
+    fix: { replace: "b: Int" }
+`)
+	cfg := mustConfig(t, "")
+	e, err := NewEngine(nil, cfg, "/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddCustomRules(rules, cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.BaseRevision, e.Autocorrect = baseOf(base), true
+	issues, err := e.LintFiles([]Source{{Path: basePath, Text: []byte(code)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 1 || !issues[0].AutoCorrected || issues[0].Message != "new parameter default 2" {
+		t.Fatalf("%+v", issues)
+	}
+	textEq(t, string(ApplyEdits([]byte(code), []*Issue{&issues[0]})), "package com.example\n\nfun old(a: Int = 1) = a\nfun added(b: Int) = b\n")
+	// Without --base-ref the rule reports nothing (also with new: nested under directlyInside).
+	if out := mustLintWithBase(t, rules, nil, code); len(out) != 0 {
+		t.Errorf("without a base: %v", out)
+	}
+
+	scripts := scriptRulesOf(t, `export default {
+  id: "ChangedFun",
+  visit: {
+    FUN(node, ctx) {
+      if (!ctx.isChanged(node)) return;
+      const was = ctx.base?.find(node);
+      ctx.report(node, ctx.file.name + ": " + node.name + (was ? " changed" : " added"), ctx.fix.insertBefore(node, "@Reviewed "));
+    },
+  },
+};`)
+	out := mustLintWithBase(t, scripts, baseOf(base), "package com.example\n\nfun old(a: Int = 3) = a\n")
+	eq(t, out, "3:1 ChangedFun Test.kt: old changed")
+
+	twoPhase := scriptRulesOf(t, `export default {
+  id: "NewFuns",
+  collect: { FUN(node, ctx) { if (ctx.isNew(node)) ctx.emit("new", node.name); } },
+  finish(index, ctx) { for (const e of index.get("new")) ctx.reportAt(e, "new " + e.data); },
+};`)
+	eq(t, mustLintWithBase(t, twoPhase, baseOf(base), code), "4:1 NewFuns new added")
+}

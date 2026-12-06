@@ -1242,6 +1242,7 @@ func (e *scriptEngine) natives() *goja.Object {
 		}
 		return str(callJSON(call))
 	})
+	e.baseNatives(set, node)
 	set("diagnostics", jsonOr("[]", func(s semantic.Semantic, c goja.FunctionCall) string {
 		var b strings.Builder
 		b.WriteByte('[')

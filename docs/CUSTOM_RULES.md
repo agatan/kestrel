@@ -97,6 +97,8 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | `comment: "<regex>"` / `comment: {...}` | the node has an attached comment whose content matches (see [Comments, KDoc and files](#comments-kdoc-and-files)) | no |
 | `kdoc: true \| false \| {...}` | the node has (no) KDoc, or a matching one | no |
 | `file: { path, notPath, name, package }` | the linted file's path, name or package | no |
+| `new: true` / `new: false` | the declaration is absent from / present in the base revision (`--base-ref`, see [Base revision](#base-revision---base-ref-git-ref)) | no |
+| `changed: true` / `changed: false` | the declaration is new or its text differs from the base revision / is unchanged | no |
 | `all: [m...]`, `any: [m...]`, `not: m` | combinators | — |
 | `inside: m` / `has: m` | some ancestor / descendant matches | — |
 | `where: { $X: m }` | constraints on metavariables bound by the matcher's pattern(s) | — |
@@ -843,6 +845,94 @@ Implementation notes: Engine.lint returns the issues and the facts (`lint.Fact`)
 `Engine.Finish` sorts all facts, groups them by rule, and runs each rule's `finish` in a fresh
 goja runtime, bounded by the script timeout. `ktrs lint` (`Engine.LintFiles`) calls it after the
 parallel per-file pass. `ktrs check` calls it per lint group over the cached and fresh results.
+
+### Base revision (`--base-ref <git-ref>`)
+
+Some rules are about a change, not about the code as it is: removing a parameter's default
+breaks callers that omit the argument (invisible in a generated schema diff), and a convention
+can apply to new API only. `--base-ref` gives custom rules each file's version in a git revision:
+
+```sh
+ktrs lint --base-ref origin/main src/          # --base <dir> stays the project directory
+ktrs check --base-ref origin/main              # the lint half; not with --types-only
+./gradlew ktrsCheck -Pktrs.baseRef=origin/main # the same through the Gradle plugin
+```
+
+- The base version of a file is read with `git cat-file` at `<git-ref>`, by the file's path
+  relative to the repository's top level (no rename detection: a moved file is new). The
+  repository is the one containing the `--base` directory (`ktrs lint`, default: the working
+  directory) or the project directory (`ktrs check`). An invalid ref, a directory outside a git
+  repository or a failing read is an error (exit 2), never a silent pass.
+- A file the base does not have (new, or outside the repository) is entirely new.
+- Declarations of the two versions are matched by a stable key: the containing declarations'
+  keys from the package, plus the declaration's name; functions and constructors add their
+  parameter names (and functions their receiver type), parameters are the function's key plus
+  their name. Examples: `com.example.api.FooQuery.search(q,limit)`,
+  `com.example.api.FooQuery.search(q,limit)#limit`, `com.example.api.FooQuery.constructor(id)`,
+  `com.example.api.FooQuery.Companion.create()`. Classes, objects (a companion without a name is
+  `Companion`), enum entries, type aliases, properties, functions, constructors and their
+  parameters have keys; declarations in lambdas, object literals, initializers, accessors and
+  anonymous functions do not (they are never new or changed, `find` returns `null`). Renaming a
+  parameter or adding one makes the function (and all its parameters) a new declaration; a
+  changed parameter type is a change of the same function. Overloads with the same parameter
+  names (`fun f(x: Int)`, `fun f(x: String)`, in either revision) are told apart by their
+  parameter types: such an overload with a changed parameter type is new.
+- "Changed" compares the declaration's text without comments and with whitespace between tokens
+  normalized; KDoc and layout edits are no change, a trailing comma or an annotation is.
+- Without `--base-ref`, a Tier 1 rule that uses `new:` or `changed:` anywhere (also under
+  `not:`) does not run, `ctx.base` is `null` and `ctx.isNew`/`ctx.isChanged` are `false`: the
+  rules report nothing and never fail. An empty `--base-ref ""` is an error.
+- Only files with candidate nodes of such a rule read their base version (once per file). The
+  resolved commit is part of `ktrs check`'s lint cache keys.
+
+Tier 1: `new:` and `changed:` constrain a matcher like any other key; they need a `kind` or
+`pattern` to anchor the rule. New API may only use `= null` defaults:
+
+```yaml
+rules:
+  - id: NewApiNullDefaults
+    message: "new API: parameter defaults must be null"
+    match:
+      kind: VALUE_PARAMETER
+      new: true            # also true for a new parameter of an existing function
+      regex: '='
+      not:
+        regex: '=\s*null$'
+```
+
+`fun listBars(page: Int = 1)` added to a class is reported; `fun listFoos(page: Int = 1)`, which
+the base has, is not.
+
+Tier 2: `ctx.base` is `null` without `--base-ref` or for a file the base does not have; else
+`{ file, find(node) }`:
+
+- `file`: `path` (relative to the repository, `/` separators), `packageName`, `text`, `root`
+  (the base file's `KT_FILE` node);
+- `find(node)`: the base declaration with the key of `node` (a node of the linted file), or
+  `null`. Base nodes have `kind`, `text`, `range`, `parent`, `children`, `name`, `is(kind)`,
+  `equals(other)`, `toString()` (no semantic model: the base is not type-checked).
+- `ctx.isNew(node)`: the declaration is absent from the base; `ctx.isChanged(node)`: new, or
+  its normalized text differs.
+
+A default removed from a parameter:
+
+```js
+export default {
+  id: "RemovedParameterDefault",
+  visit: {
+    VALUE_PARAMETER(node, ctx) {
+      const before = ctx.base?.find(node);
+      if (before && hasDefault(before) && !hasDefault(node)) {
+        ctx.report(node, `default removed from '${node.name}': callers that omit it break`);
+      }
+    },
+  },
+};
+const hasDefault = (p) => p.children.some((c) => c.kind === "EQ");
+```
+
+With `fun search(q: String, limit: Int? = null)` in the base and `fun search(q: String, limit:
+Int?)` in the working tree, `limit` is reported.
 
 ### Tier 3 — compiled rules (removed)
 

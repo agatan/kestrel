@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agatan/ktrs/internal/gitbase"
 	"github.com/agatan/ktrs/internal/project"
 	"github.com/agatan/ktrs/internal/resolve/body"
 	"github.com/agatan/ktrs/internal/syntax"
@@ -23,6 +24,9 @@ type Options struct {
 	// DetektTasks selects the detekt tasks to lint by name or path (--detekt-task; empty: the
 	// `detektTasks` of ktrs.yml, else the default, lintTasks).
 	DetektTasks []string
+	// BaseRef is the git revision custom rules compare the files with (--base-ref; empty:
+	// none).
+	BaseRef string
 	// Version is the ktrs version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
@@ -80,7 +84,7 @@ func warnUnsupported(p *project.Project, stderr io.Writer) {
 	}
 }
 
-func run(dir string, o Options, out *Output, stderr io.Writer) int {
+func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	t0 := time.Now()
 	modelPath := filepath.Join(dir, "build", "ktrs", "model.json")
 	model, err := project.LoadModel(modelPath)
@@ -128,6 +132,26 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 			break
 		}
 		groups, nTasks, groupsOK = prepareLint(model.Detekt, selection, model.RootDir, o.Fix, stderr)
+		if !groupsOK || o.BaseRef == "" {
+			break
+		}
+		rev, err := gitbase.Open(model.RootDir, o.BaseRef)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			groupsOK = false
+			break
+		}
+		defer func() {
+			if err := rev.Close(); err != nil {
+				fmt.Fprintf(stderr, "error: --base-ref %s: %v\n", o.BaseRef, err)
+				code = 2
+			}
+		}()
+		for _, g := range groups {
+			g.engine.BaseRevision = rev
+			// The base versions of the files are part of the results: the commit keys them.
+			g.key = newHasher("base-ref").key(g.key).str(rev.Commit).finish()
+		}
 	}
 	warn := func(msg string) { fmt.Fprintf(stderr, "warning: %s\n", msg) }
 	st := loadStore(dir, warn)

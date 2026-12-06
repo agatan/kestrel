@@ -463,7 +463,7 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 		}
 	}
 	meta := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: matcher.requiresTypes(), UsesTypes: matcher.usesTypes()}
-	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str)}
+	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str), usesBase: matcher.usesBase()}
 	// options: the rule's own option defaults (${options.name} in `fix`), below detekt.yml.
 	if o := y.Get("options"); o != nil {
 		if o.Kind != YMap {
@@ -550,6 +550,11 @@ const (
 	mInsideLoop
 	// mSupertype: some written supertype of a class or object matches (whole text).
 	mSupertype
+	// mNew: the declaration is (want) / is not (!want) absent in the base revision.
+	mNew
+	// mChanged: the declaration is new or its normalized text differs from the base revision
+	// (want), or it is unchanged (!want).
+	mChanged
 )
 
 // customMatcher is a compiled node predicate.
@@ -571,6 +576,8 @@ type customMatcher struct {
 	decl    *declTypeMatcher
 	arg     *argumentMatcher
 	loop    *loopMatcher
+	// want: the value of new: / changed:.
+	want bool
 }
 
 type commentPosition uint8
@@ -969,6 +976,15 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 				return nil, err
 			}
 			m = &customMatcher{kind: mSupertype, regex: re}
+		case "new", "changed":
+			want, err := yamlBool(v, key)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mNew, want: want == 1}
+			if key == "changed" {
+				m.kind = mChanged
+			}
 		case "where":
 			if v.Kind != YMap {
 				return nil, errors.New("`where` must map metavariables to matchers")
@@ -1007,7 +1023,7 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 			}
 			m = &customMatcher{kind: mFile, file: f}
 		default:
-			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, returnType, parameterType, propertyType, defaultValue, hasDefault, stringValue, argument, directlyInside, child, insideLoop, supertype, comment, kdoc, file, all, any, not, inside, has, where)", key)
+			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, returnType, parameterType, propertyType, defaultValue, hasDefault, stringValue, argument, directlyInside, child, insideLoop, supertype, comment, kdoc, file, new, changed, all, any, not, inside, has, where)", key)
 		}
 		parts = append(parts, m)
 	}
@@ -1228,6 +1244,21 @@ func (m *customMatcher) usesCall() bool {
 	return false
 }
 
+// usesBase: the matcher compares with the base revision (new:, changed:).
+func (m *customMatcher) usesBase() bool {
+	switch m.kind {
+	case mNew, mChanged:
+		return true
+	case mArgument:
+		return m.arg.value != nil && m.arg.value.usesBase()
+	case mCall:
+		return slices.ContainsFunc(m.call.argMatchers, (*customMatcher).usesBase)
+	case mAll, mAny, mNot, mInside, mHas, mWhere, mDefaultValue, mDirectlyInside, mChild:
+		return slices.ContainsFunc(m.subs, (*customMatcher).usesBase)
+	}
+	return false
+}
+
 func (m *customMatcher) requiresTypes() bool {
 	switch m.kind {
 	case mCall, mType, mAnnotatedWith:
@@ -1256,6 +1287,7 @@ func (m *customMatcher) usesTypes() bool {
 
 // customCx is what matchers see of a file.
 type customCx struct {
+	// ctx is the linted file (its base revision for new: and changed:).
 	ctx    *FileContext
 	tree   *Tree
 	sem    semantic.Semantic
@@ -1322,6 +1354,22 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 			}
 		}
 		return ok && s.HasAnnotation(m.text)
+	case mNew, mChanged:
+		_, _, status, err := cx.ctx.baseDeclaration(n)
+		if err != nil {
+			cx.ctx.Fail(err)
+			return false
+		}
+		switch status {
+		case declNew:
+			return m.want
+		case declChanged:
+			return m.want == (m.kind == mChanged)
+		case declUnchanged:
+			return !m.want
+		}
+		// No base revision, or not a keyed declaration: neither true nor false matches.
+		return false
 	case mAll:
 		for _, s := range m.subs {
 			if !s.matches(cx, n, env) {
@@ -1662,9 +1710,15 @@ type patternRule struct {
 	message customMessage
 	// fix: the rule's `fix:` (nil: none).
 	fix *patternFix
+	// usesBase: the rule compares with the base revision; without one it reports nothing
+	// (also through `not:`).
+	usesBase bool
 }
 
 func (r *patternRule) Check(ctx *FileContext) {
+	if r.usesBase && ctx.baseRev == nil {
+		return
+	}
 	cx := &customCx{ctx: ctx, tree: ctx.Tree, file: fileInfoOf(ctx)}
 	cx.sem, cx.hasSem = ctx.Semantic()
 	env := &patternEnv{}

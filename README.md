@@ -21,8 +21,8 @@ diagnostics match kotlinc's; it is not yet a replacement for `compileKotlin` as 
 | Command | What it does |
 |---|---|
 | `./gradlew ktrsCheck` | Gradle task of the `dev.ktrs` plugin: runs the source generators (KSP, ...), exports the project model to `build/ktrs/model.json`, runs `ktrs check` |
-| `ktrs check [project-dir]` | Type check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--detekt-task NAME` lints only the named detekt tasks |
-| `ktrs lint <paths...>` | Lint files without a Gradle project (detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules ktrs-rules.yml`, `--baseline baseline.xml` (detekt baseline), `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: the 2.0.0-alpha.6 defaults) |
+| `ktrs check [project-dir]` | Type check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--detekt-task NAME` lints only the named detekt tasks, `--base-ref origin/main` lets custom rules compare with a git revision ([CUSTOM_RULES.md](docs/CUSTOM_RULES.md#base-revision---base-ref-git-ref)) |
+| `ktrs lint <paths...>` | Lint files without a Gradle project (detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules ktrs-rules.yml`, `--baseline baseline.xml` (detekt baseline), `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: the 2.0.0-alpha.6 defaults), `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules) |
 
 Exit codes: 0 clean, 1 findings, 2 ktrs could not give a verdict (internal error, missing build
 output, unchecked session). A ktrs failure is never a silent pass.

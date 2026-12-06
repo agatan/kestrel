@@ -69,6 +69,8 @@ former crates to these packages.)
   tasks and detekt tasks) → sessions; the language feature table (`project/data`).
 - `internal/lint` — lint engine (detekt config/suppression/reporting semantics), rule ports of
   detekt rule sets and the ktlint wrapper, custom YAML/JS rules.
+- `internal/gitbase` — reads files of a git revision (`--base-ref`) for custom rules that
+  compare declarations with the base (`lint/base.go`: declaration keys, `new:`/`changed:`).
 - `internal/conformance` — reader for upstream diagnostic test data and the conformance runner.
 - `internal/check`, `internal/cli` — `check [project-dir]` (type check + lint of the exported
   model, incremental cache) and `lint <paths>` (no project). The model comes from the Gradle task

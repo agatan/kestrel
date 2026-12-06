@@ -24,6 +24,8 @@ abstract class KtrsCheckTask extends DefaultTask {
     @Internal abstract Property<Boolean> getFix()
     /** `-Pktrs.typesOnly`: kotlinc's diagnostics only, the lint is skipped (`--types-only`). */
     @Internal abstract Property<Boolean> getTypesOnly()
+    /** `-Pktrs.baseRef=origin/main`: custom rules compare with this git revision (`--base-ref`). */
+    @Internal abstract Property<String> getBaseRef()
     /** Download credentials in precedence order (see [KtrsInstaller#token]). */
     @Internal abstract Property<String> getGithubToken()
     @Internal abstract Property<String> getGprKey()
@@ -40,6 +42,7 @@ abstract class KtrsCheckTask extends DefaultTask {
         def args = [bin.toString(), 'check', rootDir.get()]
         if (fix.get()) args << '--fix'
         if (typesOnly.get()) args << '--types-only'
+        if (baseRef.orNull) args.addAll(['--base-ref', baseRef.get()])
         execOperations.exec { it.commandLine(args) }
     }
 }

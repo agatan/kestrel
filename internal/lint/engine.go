@@ -163,6 +163,9 @@ type Engine struct {
 	// Warnings are rules skipped by configuration problems that do not fail the run: a regex
 	// setting that neither RE2 nor the backtracking engine compiles (InvalidRegexError).
 	Warnings []string
+	// BaseRevision is the revision custom rules compare the files with (--base-ref; nil:
+	// none, the comparisons match nothing).
+	BaseRevision BaseRevision
 	// typeResolution is detekt's --analysis-mode full: rules requiring types are instantiated.
 	typeResolution bool
 	// Modules are the modules of linted files by path (`ktrs check`: the Gradle project of the
@@ -343,7 +346,7 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 	suppressions := BuildSuppressions(tree, kinds)
 	ctx := &s.ctx
 	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], emits: ctx.emits[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1,
-		serial: fileSerials.Add(1), scriptEngines: ctx.scriptEngines}
+		serial: fileSerials.Add(1), scriptEngines: ctx.scriptEngines, baseRev: e.BaseRevision}
 	clear(ctx.scriptEngines)
 	if backend != nil {
 		ctx.semantic, ctx.hasSemantic = semantic.Semantic{B: backend}, true

@@ -20,7 +20,7 @@ const usageText = `usage:
   ktrs --version
 
   ktrs check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
-             [--detekt-task NAME[,NAME...]]
+             [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF]
       Type-check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) a
       Gradle project from its model (build/ktrs/model.json). ` + "`./gradlew ktrsCheck`" + ` (Gradle
       plugin ` + "`dev.ktrs`" + ` on the root project) runs the source generators (KSP, ...), exports
@@ -37,11 +37,16 @@ const usageText = `usage:
                        or path (:app:detektMain), repeatable, to match what CI runs; the plain
                        detekt task lints without type resolution. Default: detektTasks of
                        ktrs.yml, else every task with a classpath (or every task if none has one)
+      --base-ref       compare with this git revision (origin/main, a commit): custom rules'
+                       new:/changed: matchers and ctx.base see each file's version there
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
             [--base dir] [--baseline baseline.xml] [--format text|checkstyle] [--auto-correct]
-            [--detekt-version 1.23.8] <paths...>
+            [--detekt-version 1.23.8] [--base-ref GIT-REF] <paths...>
       Lint files without a Gradle project (detekt's default config unless --config).
+      --base dir is the project directory (path filters are relative to it; detekt.yml and
+      ktrs-rules.yml are looked up there);
+      --base-ref compares with a git revision (custom rules' new:/changed:, ctx.base).
       --baseline reads a detekt baseline: its findings are not reported.
       --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does;
       2.0.0-alpha.7 (and later 2.x) uses that release's defaults and rule sets (default:
@@ -108,6 +113,8 @@ type checkOptions struct {
 	fix         bool
 	typesOnly   bool
 	detektTasks []string
+	// baseRef is --base-ref (nil: not given).
+	baseRef *string
 }
 
 func checkCommand(env Env, args []string) int {
@@ -143,6 +150,17 @@ func checkCommand(env Env, args []string) int {
 				continue
 			}
 			opts.detektTasks = append(opts.detektTasks, tasks...)
+		case a == "--base-ref" || strings.HasPrefix(a, "--base-ref="):
+			v, ok := strings.CutPrefix(a, "--base-ref=")
+			if !ok {
+				if i+1 >= len(args) {
+					bad = true
+					continue
+				}
+				i++
+				v = args[i]
+			}
+			opts.baseRef = &v
 		case a == "--format":
 			f, ok := formatType(args, &i)
 			if ok {
@@ -184,6 +202,15 @@ func checkCommand(env Env, args []string) int {
 		fmt.Fprintln(env.Stderr, "error: --detekt-task selects what to lint: it cannot be combined with --types-only")
 		return notChecked(2)
 	}
+	if opts.baseRef != nil && *opts.baseRef == "" {
+		// As ktrs lint: an empty revision is an error, not "no base".
+		fmt.Fprintln(env.Stderr, `error: --base-ref "": not a git revision`)
+		return notChecked(2)
+	}
+	if opts.typesOnly && opts.baseRef != nil {
+		fmt.Fprintln(env.Stderr, "error: --base-ref is for the lint's custom rules: it cannot be combined with --types-only")
+		return notChecked(2)
+	}
 	if opts.typesOnly && opts.format == formatCheckstyle {
 		fmt.Fprintln(env.Stderr, "error: the checkstyle format reports lint issues only: it cannot be combined with --types-only")
 		return notChecked(2)
@@ -200,7 +227,11 @@ func checkCommand(env Env, args []string) int {
 			"(runs the source generators, writes the model and runs ktrs check)\n", model)
 		return notChecked(2)
 	}
-	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, Version: Version}, env.Stdout, env.Stderr)
+	baseRef := ""
+	if opts.baseRef != nil {
+		baseRef = *opts.baseRef
+	}
+	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, Version: Version}, env.Stdout, env.Stderr)
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,
