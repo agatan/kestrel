@@ -14,8 +14,9 @@ package lint
 //	  },
 //	};
 //
-// The Rust ktrs embeds QuickJS; the Go port embeds goja (pure Go), which has no ES modules, so a
-// rule module is rewritten to a script that evaluates to its default export (moduleToScript).
+// The Rust ktrs embeds QuickJS; the Go port embeds goja (pure Go), which has no ES modules, so
+// every module is rewritten to a factory function and imports are resolved by ktrs
+// (script_modules.go).
 // No engine exists unless scripts are configured: loading the rules creates the first runtime.
 //
 // Execution: Go filters nodes by kind with the kind index and calls JS once per subscribed kind
@@ -52,6 +53,12 @@ import (
 //go:embed script/prelude.js
 var scriptPrelude string
 
+// Node and ctx helpers on top of the prelude (string literals, arguments, declarations,
+// ctx.option).
+//
+//go:embed script/node_helpers.js
+var scriptNodeHelpers string
+
 // scriptPreludeGo installs a file's tree from array buffers (the Rust ktrs passes typed arrays
 // directly).
 const scriptPreludeGo = `
@@ -63,9 +70,10 @@ globalThis.__setTreeBuffers = function (kinds, parents, subtreeEnds, starts, sta
 // scriptSet are the loaded scripts of one rules file (or --rules argument), shared by all their
 // rules.
 type scriptSet struct {
-	// paths of the rule modules and their programs (rewritten to scripts, compiled once).
-	paths    []string
-	programs []*goja.Program
+	// modules are the rule scripts and the modules they import, compiled once (script_modules.go).
+	modules []*scriptModule
+	// rules are the indices of the rule modules (the scripts with a default export).
+	rules []int
 	// timeout bounds each evaluation and dispatch (vm.Interrupt): a script that does not end
 	// is an error, not a hung run.
 	timeout time.Duration
@@ -89,7 +97,7 @@ func scriptTimeout() (time.Duration, error) {
 
 // scriptPreludeProgram is the prelude, compiled once.
 var scriptPreludeProgram = sync.OnceValues(func() (*goja.Program, error) {
-	return goja.Compile("prelude.js", scriptPrelude+scriptPreludeGo, true)
+	return goja.Compile("prelude.js", scriptPrelude+scriptNodeHelpers+scriptPreludeGo, true)
 })
 
 // guarded runs f with the set's timeout on vm: an endless script is interrupted.
@@ -107,47 +115,50 @@ type scriptMeta struct {
 	kinds  []Kind
 }
 
-// loadScriptRules loads paths (.js, or .ts stripped of type syntax) and returns their rules.
-func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
+// loadScriptRules loads the rule scripts paths (.js, or .ts stripped of type syntax) and the
+// modules they import, and returns their rules. A script without a default export is a library,
+// not a rule. Imports may name files under roots and the scripts' own directories.
+func loadScriptRules(paths []string, ruleSet string, roots ...string) ([]CustomRule, error) {
 	timeout, err := scriptTimeout()
 	if err != nil {
 		return nil, err
 	}
-	set := &scriptSet{timeout: timeout}
 	for _, p := range paths {
-		text, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
-		}
-		src := string(text)
-		if ext := filepath.Ext(p); ext == ".ts" || ext == ".mts" {
-			if src, err = stripTypeScript(src); err != nil {
-				return nil, fmt.Errorf("%s: %w", p, err)
-			}
-		}
-		js, err := moduleToScript(src)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", p, err)
-		}
-		prog, err := goja.Compile(p, js, true)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %s", p, scriptError(err))
-		}
-		set.paths, set.programs = append(set.paths, p), append(set.programs, prog)
+		roots = append(roots, filepath.Dir(p))
 	}
+	graph, err := buildScriptModuleGraph(paths, roots)
+	if err != nil {
+		return nil, err
+	}
+	if err := graph.compile(); err != nil {
+		return nil, err
+	}
+	set := &scriptSet{modules: graph.modules, timeout: timeout}
 	// Read the rules' metadata in a throwaway engine.
 	vm := goja.New()
+	modules := newScriptModuleInstances(vm, set.modules)
 	var rules []CustomRule
-	for i, path := range set.paths {
-		var export *goja.Object
+	for _, entry := range graph.entries {
+		path := set.modules[entry].path
+		var exports *goja.Object
 		err := set.guarded(vm, func() error {
 			var err error
-			export, err = evaluateScript(vm, path, set.programs[i])
+			exports, err = modules.get(entry)
 			return err
 		})
 		if err != nil {
+			return nil, topModuleError(path, err)
+		}
+		def := exports.Get("default")
+		if def == nil || goja.IsUndefined(def) {
+			continue
+		}
+		export, err := ruleExport(path, exports)
+		if err != nil {
 			return nil, err
 		}
+		script := len(set.rules)
+		set.rules = append(set.rules, entry)
 		str := func(k string) (string, bool, error) {
 			v := export.Get(k)
 			if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
@@ -184,7 +195,7 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: the default export needs a `visit` object", path)
 		}
-		meta := &scriptMeta{script: i}
+		meta := &scriptMeta{script: script}
 		for _, key := range visit.Keys() {
 			kind, ok := nodeKindFromName(key)
 			if !ok {
@@ -221,13 +232,18 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 	return rules, nil
 }
 
-// evaluateScript evaluates a rewritten rule module: its default export.
-func evaluateScript(vm *goja.Runtime, path string, prog *goja.Program) (*goja.Object, error) {
-	v, err := vm.RunProgram(prog)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %s", path, scriptError(err))
+// topModuleError is the error of evaluating the module at path (an interrupt names the module).
+func topModuleError(path string, err error) error {
+	var interrupted *goja.InterruptedError
+	if errors.As(err, &interrupted) {
+		return fmt.Errorf("%s: %s", path, scriptError(err))
 	}
-	o, ok := v.(*goja.Object)
+	return err
+}
+
+// ruleExport is the default export of a rule module.
+func ruleExport(path string, exports *goja.Object) (*goja.Object, error) {
+	o, ok := exports.Get("default").(*goja.Object)
 	if !ok {
 		return nil, fmt.Errorf("%s: the module must `export default` a rule object", path)
 	}
@@ -448,8 +464,14 @@ func (e *scriptEngine) init(set *scriptSet) error {
 	if err := e.installTree(setTree, e.tree); err != nil {
 		return fmt.Errorf("prelude: %s", scriptError(err))
 	}
-	for i, path := range set.paths {
-		export, err := evaluateScript(vm, path, set.programs[i])
+	modules := newScriptModuleInstances(vm, set.modules)
+	for _, entry := range set.rules {
+		path := set.modules[entry].path
+		exports, err := modules.get(entry)
+		if err != nil {
+			return topModuleError(path, err)
+		}
+		export, err := ruleExport(path, exports)
 		if err != nil {
 			return err
 		}
