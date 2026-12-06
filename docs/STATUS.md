@@ -1,6 +1,6 @@
 # ktrs status (single snapshot)
 
-Last updated: 2026-12-07 (custom-rule extensions merged: auto-fixes `fix:`/`ctx.fix`, script modules and `ktrs:std`, comments/KDoc/`ctx.file`/`extends:`, declaration and literal predicates, typed API (receiver kinds, class shape, `whenInfo`), two-phase cross-file rules, `--base-ref` with `new:`/`changed:`/`ctx.base`; CUSTOM_RULES.md, HISTORY.md "2026-12-07"). 2026-12-06: CI readiness (HISTORY.md). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
+Last updated: 2026-12-07 (CLI polish: `ktrs lint` rejects unknown options and missing paths, `ktrs check` exits 2 without a JDK (`--jdk-home`), script rules take `aliases`, `ktrs lint` two-phase `entry.module` is the nearest build directory; custom-rule extensions merged: auto-fixes `fix:`/`ctx.fix`, script modules and `ktrs:std`, comments/KDoc/`ctx.file`/`extends:`, declaration and literal predicates, typed API (receiver kinds, class shape, `whenInfo`), two-phase cross-file rules, `--base-ref` with `new:`/`changed:`/`ctx.base`; CUSTOM_RULES.md, HISTORY.md "2026-12-07"). 2026-12-06: CI readiness (HISTORY.md). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).
