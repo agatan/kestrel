@@ -214,3 +214,45 @@ export default {
 		"6:23 NowWithoutClock java.time.Instant.now() reads the system clock; pass a java.time.Clock.",
 	})
 }
+
+// Script symbols expose supertypes, isSubtypeOf and the transitive overridden declarations.
+func TestScriptClassSupertypesAndOverrides(t *testing.T) {
+	script := `export default {
+  id: "Hierarchy",
+  requiresTypes: true,
+  visit: {
+    CLASS(node, ctx) {
+      const s = ctx.semantic.declaration(node);
+      const sup = s.supertypes.map((t) => t.fqName).join(",");
+      ctx.report(node, s.name + " [" + sup + "] repo=" + s.isSubtypeOf("com.example.Repository"));
+    },
+    CALL_EXPRESSION(node, ctx) {
+      const call = ctx.semantic.call(node);
+      if (!call || call.symbol.name !== "load") return;
+      const names = (xs) => xs.map((x) => x.fqName).join(",");
+      ctx.report(node, "direct=" + names(call.symbol.overridden) + " all=" + names(call.symbol.allOverridden) +
+        " fn=" + call.symbol.isSubtypeOf("com.example.Repository") + " fnSup=" + call.symbol.supertypes.length);
+    },
+  },
+};
+`
+	code := `package com.example
+
+interface Repository { fun load(): Int }
+abstract class BaseRepository : Repository
+open class UserRepository : BaseRepository() { override fun load() = 1 }
+class CachedRepository : UserRepository(), Comparable<CachedRepository> {
+    override fun load() = 2
+    override fun compareTo(other: CachedRepository) = 0
+}
+class Plain
+fun f(c: CachedRepository) = c.load()`
+	assertLines(t, lintTyped(t, "scripts: ['rule.js']\n", script, code), []string{
+		"3:1 Hierarchy Repository [kotlin.Any] repo=true",
+		"4:1 Hierarchy BaseRepository [com.example.Repository] repo=true",
+		"5:1 Hierarchy UserRepository [com.example.BaseRepository] repo=true",
+		"6:1 Hierarchy CachedRepository [com.example.UserRepository,kotlin.Comparable] repo=true",
+		"10:1 Hierarchy Plain [kotlin.Any] repo=false",
+		"11:32 Hierarchy direct=com.example.UserRepository.load all=com.example.UserRepository.load,com.example.Repository.load fn=false fnSup=0",
+	})
+}

@@ -688,6 +688,18 @@ func (s Symbol) Supertypes() []Type {
 	return out
 }
 
+// IsSubtypeOf: the class-like symbol is fqName or extends/implements it, directly or
+// transitively (Type.IsSubtypeOf of its type); false for other symbols.
+func (s Symbol) IsSubtypeOf(fqName string) bool {
+	if !s.Kind().IsClassLike() {
+		return false
+	}
+	if s.FqName() == fqName {
+		return true
+	}
+	return slices.ContainsFunc(s.Supertypes(), func(t Type) bool { return t.IsSubtypeOf(fqName) })
+}
+
 func (s Symbol) DeclarationNode() (syntax.NodeID, bool) { return s.S.B.DeclarationNode(s.H) }
 
 // InspectDeclaration gives the declaration's source tree, node and semantic view (also of

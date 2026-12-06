@@ -179,7 +179,10 @@ API (all handles are lazy: properties call into ktrs when read):
   - symbols: `kind`, `name`, `fqName`, `id`, `containingClass`, `origin`, `visibility`,
     `modality`, `modifiers`, `isExtension`, `annotations` (`[{ fqName, arguments }]`),
     `hasAnnotation(fq)`, `parameters` (`[{ name, type, hasDefaultValue, vararg }]`),
-    `returnType`, `overridden`.
+    `returnType`, `overridden` (directly overridden declarations), `allOverridden` (directly or
+    transitively overridden, each once), `supertypes` (declared direct supertypes of a class-like
+    symbol, `[]` otherwise), `isSubtypeOf(fqName)` (a class-like symbol that is `fqName` or
+    extends/implements it, directly or transitively; `false` for other symbols).
 
 Script rules are configured, suppressed (`@Suppress("Id")`), path-filtered and reported like
 built-in rules. A script error stops the run with the script's message and stack.

@@ -755,14 +755,31 @@ func (e *scriptEngine) natives() *goja.Object {
 		r, ok := s.Symbol(sym(c)).ReturnType()
 		return num(typeHandleNum(r.H, ok))
 	})
-	set("symOverridden", func(c goja.FunctionCall) goja.Value {
+	symbols := func(f func(semantic.Symbol) []semantic.Symbol) func(goja.FunctionCall) goja.Value {
+		return func(c goja.FunctionCall) goja.Value {
+			var out []any
+			if s, ok := sem(); ok {
+				for _, o := range f(s.Symbol(sym(c))) {
+					out = append(out, symHandleNum(o.H, true))
+				}
+			}
+			return vm.NewArray(out...)
+		}
+	}
+	set("symOverridden", symbols(semantic.Symbol.Overridden))
+	set("symAllOverridden", symbols(semantic.Symbol.AllOverridden))
+	set("symSupertypes", func(c goja.FunctionCall) goja.Value {
 		var out []any
 		if s, ok := sem(); ok {
-			for _, o := range s.Symbol(sym(c)).Overridden() {
-				out = append(out, symHandleNum(o.H, true))
+			for _, t := range s.Symbol(sym(c)).Supertypes() {
+				out = append(out, typeHandleNum(t.H, true))
 			}
 		}
 		return vm.NewArray(out...)
+	})
+	set("symSubtype", func(c goja.FunctionCall) goja.Value {
+		s, ok := sem()
+		return vm.ToValue(ok && s.Symbol(sym(c)).IsSubtypeOf(c.Argument(1).String()))
 	})
 	set("call", func(c goja.FunctionCall) goja.Value {
 		s, ok := sem()

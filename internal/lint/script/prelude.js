@@ -84,7 +84,14 @@ class Sym {
   hasAnnotation(fqName) { return this.annotations.some((a) => a.fqName === fqName); }
   get parameters() { return JSON.parse(K.symParams(this.handle)).map((p) => ({ ...p, type: type(p.type) })); }
   get returnType() { return type(K.symReturn(this.handle)); }
+  /** The declarations this one overrides directly. */
   get overridden() { return K.symOverridden(this.handle).map(symbol); }
+  /** The declarations this one overrides directly or transitively, each once. */
+  get allOverridden() { return K.symAllOverridden(this.handle).map(symbol); }
+  /** The declared direct supertypes of a class-like symbol (`[]` for other symbols). */
+  get supertypes() { return K.symSupertypes(this.handle).map(type); }
+  /** A class-like symbol that is `fqName` or extends/implements it, directly or transitively. */
+  isSubtypeOf(fqName) { return K.symSubtype(this.handle, String(fqName)); }
   equals(other) { return other instanceof Sym && other.handle === this.handle; }
 }
 
