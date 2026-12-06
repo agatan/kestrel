@@ -521,6 +521,13 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			}
 		}
 		g.engine.Autocorrect = k.autoCorrect
+		// The modules of the two-phase rules' facts: the Gradle project of the task.
+		g.engine.Modules = map[string]string{}
+		for _, t := range kg.tasks {
+			for _, f := range t.Sources {
+				g.engine.Modules[f] = t.Project
+			}
+		}
 		// Baseline ids need the issues' signatures (part of the cached results).
 		g.engine.Signatures = slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
 		// The custom rules' files (customRules loads the ktrs-rules.yml next to each config).
@@ -607,6 +614,9 @@ func customRules(configs []string) ([]lint.CustomRule, error) {
 type fileLint struct {
 	// Issues are in the engine's order (before the group's sort).
 	Issues []lint.Issue `json:"issues"`
+	// Facts are what the two-phase rules collected from the file: cached with its issues, so
+	// that an incremental run collects only the changed files before the group's Finish.
+	Facts []lint.Fact `json:"facts,omitempty"`
 	// Skipped is why the file was linted without type resolution in a type-resolution group.
 	Skipped string `json:"skipped,omitempty"`
 	// changed: the text linted is not the content fingerprinted (changed during the run); the
@@ -705,6 +715,7 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 		sources, fresh := sourcesOf[gi], freshOf[gi]
 		groupResults := make([]*fileLint, len(g.files))
 		var issues []lint.Issue
+		var facts []lint.Fact
 		next := 0
 		for i := range g.files {
 			r := cached[gi][i]
@@ -720,8 +731,16 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 				}
 			}
 			issues = append(issues, r.Issues...)
+			facts = append(facts, r.Facts...)
 			groupResults[i] = r
 		}
+		// The two-phase rules finish over the facts of the whole group, cached or not.
+		finished, err := g.engine.Finish(facts)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2, nil
+		}
+		issues = append(issues, finished...)
 		lint.SortIssues(issues)
 		if g.autoCorrect && write {
 			// Only uncached files are in sources: --fix uses no cached results.
@@ -921,11 +940,11 @@ func lintFile(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source) (
 
 func lintFileOf(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source) (*fileLint, error) {
 	plain := func(reason unavailable) (*fileLint, error) {
-		issues, err := w.LintText(s.path, s.text)
+		issues, facts, err := w.LintText(s.path, s.text)
 		if err != nil {
 			return nil, err
 		}
-		return &fileLint{Issues: nonNil(issues), Skipped: string(reason)}, nil
+		return &fileLint{Issues: nonNil(issues), Facts: facts, Skipped: string(reason)}, nil
 	}
 	if !typedGroup {
 		return plain("")
@@ -951,11 +970,11 @@ func lintFileOf(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source)
 		sem = typed.semantic(f)
 		defer sem.Release()
 	}
-	issues, err := w.LintTree(s.path, typed.tree(f), sem)
+	issues, facts, err := w.LintTree(s.path, typed.tree(f), sem)
 	if err != nil {
 		return nil, err
 	}
-	return &fileLint{Issues: nonNil(issues)}, nil
+	return &fileLint{Issues: nonNil(issues), Facts: facts}, nil
 }
 
 // nonNil keeps an empty result an empty list in the cache JSON (the issue slices are fresh per

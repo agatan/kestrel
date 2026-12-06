@@ -121,14 +121,27 @@ const semantic = {
   diagnostics(node) { return JSON.parse(K.diagnostics(node.id)); },
 };
 
-globalThis.__makeCtx = function (options, typed) {
-  return {
-    options,
-    semantic: typed ? semantic : null,
-    report(node, message) { K.report(node.id, String(message)); },
-  };
+// The node being dispatched: the default anchor of ctx.emit.
+let CURRENT = -1;
+
+globalThis.__makeCtx = function (options, typed, twoPhase) {
+  const ctx = { options, semantic: typed ? semantic : null };
+  if (twoPhase) {
+    /** Records a fact for `finish`: `data` must be JSON-serializable; `anchor` defaults to the visited node. */
+    ctx.emit = function (key, data, anchor) {
+      const json = JSON.stringify(data);
+      if (anchor != null && !(anchor instanceof Node)) throw new TypeError("ctx.emit: the anchor must be a node");
+      K.emit(anchor == null ? CURRENT : anchor.id, String(key), json === undefined ? "null" : json);
+    };
+  } else {
+    ctx.report = function (node, message) { K.report(node.id, String(message)); };
+  }
+  return ctx;
 };
 
 globalThis.__dispatch = function (handler, ids, ctx) {
-  for (let i = 0; i < ids.length; i++) handler(new Node(ids[i]), ctx);
+  for (let i = 0; i < ids.length; i++) {
+    CURRENT = ids[i];
+    handler(new Node(ids[i]), ctx);
+  }
 };

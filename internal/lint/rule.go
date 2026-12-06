@@ -89,10 +89,12 @@ type Finding struct {
 type FileContext struct {
 	Path string
 	// RelPath is the path relative to the project base, "./"-prefixed (detekt filters).
-	RelPath     string
-	Tree        *syntax.Tree
-	kinds       *KindIndex
-	findings    []Finding
+	RelPath  string
+	Tree     *syntax.Tree
+	kinds    *KindIndex
+	findings []Finding
+	// emits are the facts the current two-phase rule emitted on this file.
+	emits       []emittedFact
 	current     *RuleMeta
 	Autocorrect bool
 	// kdocs memoizes the parsed KDoc of DOC_COMMENT nodes for the rules of a file.
@@ -179,6 +181,11 @@ func (c *FileContext) Report(element syntax.NodeID, message string) {
 // ReportRange reports a finding on element at a custom range.
 func (c *FileContext) ReportRange(element syntax.NodeID, start, end uint32, message string) {
 	c.findings = append(c.findings, Finding{Meta: c.current, Element: element, Start: start, End: end, Message: message})
+}
+
+// emitFact records a fact of the current two-phase rule anchored at anchor.
+func (c *FileContext) emitFact(anchor syntax.NodeID, key, data string) {
+	c.emits = append(c.emits, emittedFact{anchor: anchor, key: key, data: data})
 }
 
 // ReportWithFix reports a correctable finding; edits are kept when autocorrecting.

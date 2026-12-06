@@ -11,7 +11,7 @@ Rules: [CUSTOM_RULES.md](CUSTOM_RULES.md), [EXTENSIBILITY.md](EXTENSIBILITY.md).
 
 A Go reimplementation of the Kotlin K2 frontend (diagnostics only, no code generation) plus a
 detekt/ktlint-compatible linter with type resolution and custom rules (YAML patterns, JS/TS
-scripts, no build). Until 2026-12-02 it was a Rust workspace; the Go port replaced it. kotlinc still builds the artifacts; ktrs is the fast answer to "does
+scripts incl. two-phase cross-file rules, no build). Until 2026-12-02 it was a Rust workspace; the Go port replaced it. kotlinc still builds the artifacts; ktrs is the fast answer to "does
 this change compile and lint cleanly?" for the inner loop (people and coding agents) and CI.
 
 **Contract.** On a large real Gradle project the verdict of `ktrs check` equals the verdict of

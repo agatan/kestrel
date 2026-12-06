@@ -158,6 +158,10 @@ type Engine struct {
 	Warnings []string
 	// typeResolution is detekt's --analysis-mode full: rules requiring types are instantiated.
 	typeResolution bool
+	// Modules are the modules of linted files by path (`ktrs check`: the Gradle project of the
+	// detekt task that lints the file); a file without one is in the module of its top-level
+	// directory under the base (Fact.module).
+	Modules map[string]string
 }
 
 // NewEngine instantiates the active rules of providers (detekt RuleDescriptor.getRules: a
@@ -297,25 +301,39 @@ type scratch struct {
 	ctx     FileContext
 }
 
-// Lint lints one parsed file.
+// Lint lints one parsed file (the two-phase rules finish over the facts of this file alone).
 func (e *Engine) Lint(path string, tree *syntax.Tree) ([]Issue, error) {
-	return e.lint(new(scratch), path, tree, nil)
+	return e.lintAlone(path, tree, nil)
 }
 
 // LintWithSemantic lints one parsed file with its semantic model (tree must be the tree the
 // model was built on; nil: rules requiring types are skipped for this file).
 func (e *Engine) LintWithSemantic(path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
-	return e.lint(new(scratch), path, tree, backend)
+	return e.lintAlone(path, tree, backend)
 }
 
-func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
+func (e *Engine) lintAlone(path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
+	issues, facts, err := e.lint(new(scratch), path, tree, backend)
+	if err != nil {
+		return nil, err
+	}
+	finished, err := e.Finish(facts)
+	if err != nil {
+		return nil, err
+	}
+	return append(issues, finished...), nil
+}
+
+// lint runs the rules over one file: the issues of the single-file rules and the facts the
+// two-phase rules collected (Finish turns those into issues once every file is collected).
+func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, []Fact, error) {
 	rel := e.relative(path)
 	text := tree.Text()
 	s.kinds.build(tree)
 	kinds := &s.kinds
 	suppressions := BuildSuppressions(tree, kinds)
 	ctx := &s.ctx
-	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1,
+	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], emits: ctx.emits[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1,
 		serial: fileSerials.Add(1), scriptEngines: ctx.scriptEngines}
 	clear(ctx.scriptEngines)
 	if backend != nil {
@@ -328,7 +346,15 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 	}
 	s.ignored = ignored
 	linesBuilt := false
+	lineCol := func(offset uint32) (uint32, uint32) {
+		if !linesBuilt {
+			s.lines.build(text)
+			linesBuilt = true
+		}
+		return s.lines.LineCol(text, offset)
+	}
 	var issues []Issue
+	var facts []Fact
 	for i := range e.rules {
 		r := &e.rules[i]
 		if (r.setFilter >= 0 && ignored[r.setFilter]) || (r.filter >= 0 && ignored[r.filter]) {
@@ -337,23 +363,21 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 		if r.meta.RequiresTypes && backend == nil {
 			continue
 		}
-		if suppressions.IsSuppressed(tree, syntax.RootNode, r.meta.ID, r.meta.RuleSet, r.aliases) {
+		// A two-phase rule collects suppressed files too: other files' findings can depend on
+		// their facts; suppression drops the findings anchored in them (Fact.Suppressed).
+		_, twoPhase := r.rule.(projectRule)
+		if !twoPhase && suppressions.IsSuppressed(tree, syntax.RootNode, r.meta.ID, r.meta.RuleSet, r.aliases) {
 			continue
 		}
 		// Built on the first finding of a rule with ignoreAnnotated (it reads the imports).
 		var excluder *annotationExcluder
-		ctx.current = r.meta
-		// --auto-correct off wraps the config in detekt's DisabledAutoCorrectConfig.
-		ctx.Autocorrect = e.Autocorrect && r.autocorrect
-		ctx.findings = ctx.findings[:0]
-		r.rule.Check(ctx)
-		for _, f := range ctx.findings {
-			if suppressions.IsSuppressed(tree, f.Element, r.meta.ID, r.meta.RuleSet, r.aliases) {
-				continue
+		// excluded: a finding on n is dropped (@Suppress, detekt buildSuppressors: n or an
+		// element around it is annotated with an ignoreAnnotated annotation, or lies in the
+		// definition of an ignoreFunction function).
+		excluded := func(n syntax.NodeID) bool {
+			if suppressions.IsSuppressed(tree, n, r.meta.ID, r.meta.RuleSet, r.aliases) {
+				return true
 			}
-			// detekt buildSuppressors: the finding's element or an element around it is annotated
-			// with an ignoreAnnotated annotation, or lies in the definition of an ignoreFunction
-			// function.
 			if len(r.ignoreAnnotated) > 0 {
 				if excluder == nil {
 					excluder = newAnnotationExcluder(tree, func(name string) bool {
@@ -365,11 +389,11 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 						return false
 					})
 				}
-				if aroundElement(tree, f.Element, func(n syntax.NodeID) bool { return excluder.shouldExclude(tree, ctx.semantic, ctx.hasSemantic, n) }) {
-					continue
+				if aroundElement(tree, n, func(n syntax.NodeID) bool { return excluder.shouldExclude(tree, ctx.semantic, ctx.hasSemantic, n) }) {
+					return true
 				}
 			}
-			if len(r.ignoreFunction) > 0 && aroundElement(tree, f.Element, func(n syntax.NodeID) bool {
+			return len(r.ignoreFunction) > 0 && aroundElement(tree, n, func(n syntax.NodeID) bool {
 				if tree.Kind(n) != syntax.FUN {
 					return false
 				}
@@ -379,15 +403,20 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 					}
 				}
 				return false
-			}) {
+			})
+		}
+		ctx.current = r.meta
+		// --auto-correct off wraps the config in detekt's DisabledAutoCorrectConfig.
+		ctx.Autocorrect = e.Autocorrect && r.autocorrect
+		ctx.findings = ctx.findings[:0]
+		ctx.emits = ctx.emits[:0]
+		r.rule.Check(ctx)
+		for _, f := range ctx.findings {
+			if excluded(f.Element) {
 				continue
 			}
-			if !linesBuilt {
-				s.lines.build(text)
-				linesBuilt = true
-			}
-			line, col := s.lines.LineCol(text, f.Start)
-			endLine, endCol := s.lines.LineCol(text, f.End)
+			line, col := lineCol(f.Start)
+			endLine, endCol := lineCol(f.End)
 			issues = append(issues, Issue{
 				Rule: r.meta.ID, RuleSet: r.meta.RuleSet, Path: path, Start: f.Start,
 				Line: line, Column: col, EndLine: endLine, EndColumn: endCol,
@@ -400,9 +429,23 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 				issues[len(issues)-1].Signature = fullSignature(tree, f.Element, filepath.Base(path))
 			}
 		}
+		for _, em := range ctx.emits {
+			start, end := tree.Start(em.anchor), tree.End(em.anchor)
+			line, col := lineCol(start)
+			endLine, endCol := lineCol(end)
+			f := Fact{
+				Rule: r.meta.ID, RuleSet: r.meta.RuleSet, Key: em.key, Data: em.data, Path: path,
+				Start: start, End: end, Line: line, Column: col, EndLine: endLine, EndColumn: endCol,
+				Suppressed: excluded(em.anchor),
+			}
+			if e.Signatures {
+				f.Signature = fullSignature(tree, em.anchor, filepath.Base(path))
+			}
+			facts = append(facts, f)
+		}
 	}
 	if ctx.err != nil {
-		return nil, fmt.Errorf("%s: %w", path, ctx.err)
+		return nil, nil, fmt.Errorf("%s: %w", path, ctx.err)
 	}
 	if ctx.Autocorrect || e.Autocorrect {
 		// In the order the file's issues are reported and corrected (SortIssues is stable).
@@ -420,7 +463,7 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 		})
 		unmarkDiscardedCorrections(ordered)
 	}
-	return issues, nil
+	return issues, facts, nil
 }
 
 // fileSerials numbers the linted files (FileContext.serial).
@@ -432,9 +475,11 @@ type Source struct {
 	Text []byte
 }
 
-// LintFiles parses and lints files in parallel; issues are sorted by (path, offset, rule).
+// LintFiles parses and lints files in parallel, then finishes the two-phase rules over the
+// facts of all files; issues are sorted by (path, offset, rule).
 func (e *Engine) LintFiles(files []Source) ([]Issue, error) {
 	results := make([][]Issue, len(files))
+	facts := make([][]Fact, len(files))
 	errs := make([]error, len(files))
 	var next atomic.Int64
 	var wg sync.WaitGroup
@@ -456,18 +501,25 @@ func (e *Engine) LintFiles(files []Source) ([]Issue, error) {
 					errs[n] = fmt.Errorf("%s: %w", f.Path, err)
 					continue
 				}
-				results[n], errs[n] = e.lint(s, f.Path, &s.tree, nil)
+				results[n], facts[n], errs[n] = e.lint(s, f.Path, &s.tree, nil)
 			}
 		}()
 	}
 	wg.Wait()
 	var issues []Issue
+	var all []Fact
 	for n := range files {
 		if errs[n] != nil {
 			return nil, errs[n]
 		}
 		issues = append(issues, results[n]...)
+		all = append(all, facts[n]...)
 	}
+	finished, err := e.Finish(all)
+	if err != nil {
+		return nil, err
+	}
+	issues = append(issues, finished...)
 	SortIssues(issues)
 	return issues, nil
 }
@@ -591,16 +643,17 @@ func (e *Engine) NewWorker() *Worker {
 }
 
 // LintText parses text (line separators normalized, a script for .kts) and lints it without a
-// semantic model.
-func (w *Worker) LintText(path string, text []byte) ([]Issue, error) {
+// semantic model: the file's issues and the facts of the two-phase rules (Engine.Finish).
+func (w *Worker) LintText(path string, text []byte) ([]Issue, []Fact, error) {
 	if err := w.s.parser.ParseInto(&w.s.tree, NormalizeLineSeparators(text), syntax.EntryFor(path)); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w.e.lint(&w.s, path, &w.s.tree, nil)
 }
 
-// LintTree lints a parsed file with its semantic model (nil: rules requiring types are skipped).
-func (w *Worker) LintTree(path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
+// LintTree lints a parsed file with its semantic model (nil: rules requiring types are skipped):
+// the file's issues and the facts of the two-phase rules (Engine.Finish).
+func (w *Worker) LintTree(path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, []Fact, error) {
 	return w.e.lint(&w.s, path, tree, backend)
 }
 

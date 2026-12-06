@@ -66,6 +66,9 @@ type scriptSet struct {
 	// paths of the rule modules and their programs (rewritten to scripts, compiled once).
 	paths    []string
 	programs []*goja.Program
+	// twoPhase: the rule of the script is a two-phase rule (`collect` and `finish` instead of
+	// `visit`).
+	twoPhase []bool
 	// timeout bounds each evaluation and dispatch (vm.Interrupt): a script that does not end
 	// is an error, not a hung run.
 	timeout time.Duration
@@ -180,23 +183,26 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 			}
 			requiresTypes = b
 		}
-		visit, ok := export.Get("visit").(*goja.Object)
-		if !ok {
-			return nil, fmt.Errorf("%s: the default export needs a `visit` object", path)
+		twoPhase, err := scriptShape(path, export)
+		if err != nil {
+			return nil, err
 		}
+		set.twoPhase = append(set.twoPhase, twoPhase)
+		visitKey := handlersKey(twoPhase)
+		visit := export.Get(visitKey).(*goja.Object)
 		meta := &scriptMeta{script: i}
 		for _, key := range visit.Keys() {
 			kind, ok := nodeKindFromName(key)
 			if !ok {
-				return nil, fmt.Errorf("%s: unknown node kind `%s` in `visit`", path, key)
+				return nil, fmt.Errorf("%s: unknown node kind `%s` in `%s`", path, key, visitKey)
 			}
 			if _, ok := goja.AssertFunction(visit.Get(key)); !ok {
-				return nil, fmt.Errorf("%s: `visit.%s` must be a function", path, key)
+				return nil, fmt.Errorf("%s: `%s.%s` must be a function", path, visitKey, key)
 			}
 			meta.kinds = append(meta.kinds, kind)
 		}
 		if len(meta.kinds) == 0 {
-			return nil, fmt.Errorf("%s: `visit` subscribes to no node kind", path)
+			return nil, fmt.Errorf("%s: `%s` subscribes to no node kind", path, visitKey)
 		}
 		defaults := &YAML{Kind: YMap}
 		for _, key := range []string{"active", "severity"} {
@@ -215,10 +221,49 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 		}
 		m := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: requiresTypes}
 		rules = append(rules, CustomRule{Meta: m, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(cfg *Config) (Rule, error) {
-			return &scriptRule{id: id, requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}, nil
+			r := &scriptRule{id: id, requiresTypes: requiresTypes, set: set, script: meta, options: optionsJSON(cfg)}
+			if twoPhase {
+				return &twoPhaseScriptRule{r}, nil
+			}
+			return r, nil
 		}})
 	}
 	return rules, nil
+}
+
+// scriptShape checks the shape of a rule module's default export: a `visit` object (a
+// single-file rule), or a `collect` object and a `finish` function (twoPhase).
+func scriptShape(path string, export *goja.Object) (twoPhase bool, err error) {
+	present := func(k string) bool {
+		v := export.Get(k)
+		return v != nil && !goja.IsUndefined(v) && !goja.IsNull(v)
+	}
+	switch {
+	case present("visit") && present("collect"):
+		return false, fmt.Errorf("%s: the default export has both `visit` and `collect` (a rule is single-file or two-phase)", path)
+	case present("collect"):
+		if _, ok := export.Get("collect").(*goja.Object); !ok {
+			return false, fmt.Errorf("%s: `collect` must be an object", path)
+		}
+		if _, ok := goja.AssertFunction(export.Get("finish")); !ok {
+			return false, fmt.Errorf("%s: a two-phase rule (`collect`) needs a `finish` function", path)
+		}
+		return true, nil
+	case present("finish"):
+		return false, fmt.Errorf("%s: `finish` needs a `collect` object (a two-phase rule)", path)
+	}
+	if _, ok := export.Get("visit").(*goja.Object); !ok {
+		return false, fmt.Errorf("%s: the default export needs a `visit` object", path)
+	}
+	return false, nil
+}
+
+// handlersKey is the export key of a rule's node handlers.
+func handlersKey(twoPhase bool) string {
+	if twoPhase {
+		return "collect"
+	}
+	return "visit"
 }
 
 // evaluateScript evaluates a rewritten rule module: its default export.
@@ -343,6 +388,88 @@ type scriptReport struct {
 	msg  string
 }
 
+// twoPhaseScriptRule is a script rule with `collect` and `finish` (projectRule).
+type twoPhaseScriptRule struct{ *scriptRule }
+
+// finishIndexProgram builds the index and the ctx a script's finish receives (the entries are
+// IndexEntry JSON); reportAt takes an entry of the index, or an object with its file and range.
+var finishIndexProgram = sync.OnceValues(func() (*goja.Program, error) {
+	return goja.Compile("finish.js", `(function (entriesJSON, options, report) {
+  "use strict";
+  const entries = JSON.parse(entriesJSON);
+  const at = new Map(), byKey = new Map();
+  entries.forEach((e, i) => {
+    at.set(e, i);
+    let list = byKey.get(e.key);
+    if (!list) byKey.set(e.key, (list = []));
+    list.push(e);
+  });
+  const keys = [...byKey.keys()].sort();
+  const index = {
+    keys() { return keys.slice(); },
+    get(key) { const l = byKey.get(String(key)); return l ? l.slice() : []; },
+    entries() { return entries.slice(); },
+  };
+  const find = (entry) => {
+    let i = at.get(entry);
+    if (i === undefined && entry != null && Array.isArray(entry.range)) {
+      i = entries.findIndex((e) => e.file === entry.file && e.range[0] === entry.range[0] && e.range[1] === entry.range[1]);
+    }
+    if (i === undefined || i < 0) throw new TypeError("ctx.reportAt: the anchor is not an entry of the index");
+    return i;
+  };
+  const ctx = { options, semantic: null, reportAt(entry, message) { report(find(entry), String(message)); } };
+  return [index, ctx];
+})`, true)
+})
+
+// finish runs the script's finish(index, ctx) in a fresh runtime (guarded by the set's timeout).
+func (r *twoPhaseScriptRule) finish(entries string, report func(i int, message string)) error {
+	idx, err := finishIndexProgram()
+	if err != nil {
+		return fmt.Errorf("finish prelude: %s", scriptError(err))
+	}
+	vm := goja.New()
+	err = r.set.guarded(vm, func() error {
+		path := r.set.paths[r.script.script]
+		export, err := evaluateScript(vm, path, r.set.programs[r.script.script])
+		if err != nil {
+			return err
+		}
+		fin, ok := goja.AssertFunction(export.Get("finish"))
+		if !ok {
+			return fmt.Errorf("%s: `finish` must be a function", path)
+		}
+		mv, err := vm.RunProgram(idx)
+		if err != nil {
+			return err
+		}
+		mk, ok := goja.AssertFunction(mv)
+		if !ok {
+			return errors.New("finish prelude is not a function")
+		}
+		options, err := vm.RunString("(" + r.options + ")")
+		if err != nil {
+			return err
+		}
+		reportAt := func(c goja.FunctionCall) goja.Value {
+			report(int(c.Argument(0).ToInteger()), c.Argument(1).String())
+			return goja.Undefined()
+		}
+		pair, err := mk(goja.Undefined(), vm.ToValue(entries), options, vm.ToValue(reportAt))
+		if err != nil {
+			return err
+		}
+		args := pair.ToObject(vm)
+		_, err = fin(export, args.Get("0"), args.Get("1"))
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("script rule %s: finish: %s", r.id, scriptError(err))
+	}
+	return nil
+}
+
 // scriptEngine is a goja runtime with all scripts of a set evaluated on one file's tree. Each
 // file gets a fresh engine (FileContext.scriptEngines): what a script keeps in module state
 // never depends on which files an engine saw before, so the results are deterministic.
@@ -357,6 +484,7 @@ type scriptEngine struct {
 	sem     semantic.Semantic
 	hasSem  bool
 	reports []scriptReport
+	emits   []emittedFact
 }
 
 type scriptHandler struct {
@@ -453,9 +581,9 @@ func (e *scriptEngine) init(set *scriptSet) error {
 		if err != nil {
 			return err
 		}
-		visit, ok := export.Get("visit").(*goja.Object)
+		visit, ok := export.Get(handlersKey(set.twoPhase[i])).(*goja.Object)
 		if !ok {
-			return fmt.Errorf("%s: the default export needs a `visit` object", path)
+			return fmt.Errorf("%s: the default export needs a `%s` object", path, handlersKey(set.twoPhase[i]))
 		}
 		var per []scriptHandler
 		for _, key := range visit.Keys() {
@@ -502,14 +630,14 @@ func (r *scriptRule) Check(ctx *FileContext) {
 		}
 		ctx.scriptEngines[r.set] = e
 	}
-	e.reports = e.reports[:0]
+	e.reports, e.emits = e.reports[:0], e.emits[:0]
 	vm := e.vm
 	err := r.set.guarded(vm, func() error {
 		options, err := e.jsonParse(goja.Undefined(), vm.ToValue(r.options))
 		if err != nil {
 			return err
 		}
-		ruleCtx, err := e.makeCtx(goja.Undefined(), options, vm.ToValue(r.requiresTypes))
+		ruleCtx, err := e.makeCtx(goja.Undefined(), options, vm.ToValue(r.requiresTypes), vm.ToValue(r.set.twoPhase[r.script.script]))
 		if err != nil {
 			return err
 		}
@@ -530,6 +658,9 @@ func (r *scriptRule) Check(ctx *FileContext) {
 	}
 	for _, rep := range e.reports {
 		ctx.Report(rep.node, rep.msg)
+	}
+	for _, em := range e.emits {
+		ctx.emitFact(em.anchor, em.key, em.data)
 	}
 }
 
@@ -701,6 +832,11 @@ func (e *scriptEngine) natives() *goja.Object {
 	})
 	set("report", func(c goja.FunctionCall) goja.Value {
 		e.reports = append(e.reports, scriptReport{node(c, 0), c.Argument(1).String()})
+		return goja.Undefined()
+	})
+	// emit(anchor, key, data JSON) records a fact of a two-phase rule.
+	set("emit", func(c goja.FunctionCall) goja.Value {
+		e.emits = append(e.emits, emittedFact{anchor: node(c, 0), key: c.Argument(1).String(), data: c.Argument(2).String()})
 		return goja.Undefined()
 	})
 	sem := func() (semantic.Semantic, bool) { return e.sem, e.hasSem }
