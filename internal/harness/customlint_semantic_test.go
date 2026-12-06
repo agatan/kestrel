@@ -1,6 +1,10 @@
 package harness
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/agatan/ktrs/internal/resolve/resolver"
+)
 
 // Calls tell how their dispatch and extension receivers are passed, and whose implicit `this`
 // was used.
@@ -266,4 +270,78 @@ enum class Kind { A, B }
 class Search { fun find(filter: Filter): List<Foo> = TODO() }
 class Search2 { fun find(filter: FilterInput, kind: Kind, limit: Int) = 1 }`
 	assertLines(t, lintTyped(t, "scripts: ['rule.js']\n", script, code), []string{"7:16 ApiInput filter: Filter is a source class, not *Input"})
+}
+
+const whenInfoScript = `export default {
+  id: "When",
+  requiresTypes: true,
+  visit: {
+    WHEN(node, ctx) {
+      const w = ctx.semantic.whenInfo(node);
+      ctx.report(node, "covered=" + w.coveredEntries.join(",") + " missing=" + w.missingEntries.join(",") + " exhaustive=" + w.exhaustive);
+    },
+  },
+};
+`
+
+// A nullable object-typed value may be null: comparing with it covers neither the object nor
+// null.
+func TestScriptWhenInfoNullableObjectValue(t *testing.T) {
+	code := `package com.example
+
+sealed interface State
+object Idle : State
+object Busy : State
+fun f(s: State, maybe: Idle?, sure: Idle) = when (s) { maybe -> 1; Busy -> 2; else -> 3 }
+fun g(s: State, sure: Idle) = when (s) { sure -> 1; Busy -> 2 }`
+	assertLines(t, lintTyped(t, "scripts: ['rule.js']\n", whenInfoScript, code), []string{
+		"6:45 When covered=com.example.Busy missing=com.example.Idle exhaustive=true",
+		"7:31 When covered=com.example.Idle,com.example.Busy missing= exhaustive=true",
+	})
+}
+
+// A sealed Java class that is not abstract has instances of its own: its subclasses do not
+// exhaust it, `is` of the class itself does. An abstract one is exhausted by its subclasses.
+func TestScriptWhenInfoNonAbstractSealedJavaClass(t *testing.T) {
+	java := []resolver.MemoryFile{
+		{Name: "com/example/j/Shape.java", Text: "package com.example.j;\npublic sealed class Shape permits Circle, Polygon {}\n"},
+		{Name: "com/example/j/Circle.java", Text: "package com.example.j;\npublic final class Circle extends Shape {}\n"},
+		{Name: "com/example/j/Polygon.java", Text: "package com.example.j;\npublic sealed class Polygon extends Shape permits Square {}\n"},
+		{Name: "com/example/j/Square.java", Text: "package com.example.j;\npublic final class Square extends Polygon {}\n"},
+		{Name: "com/example/j/Node.java", Text: "package com.example.j;\npublic abstract sealed class Node permits Leaf {}\n"},
+		{Name: "com/example/j/Leaf.java", Text: "package com.example.j;\npublic final class Leaf extends Node {}\n"},
+	}
+	code := `package com.example
+
+import com.example.j.*
+
+fun a(s: Shape) = when (s) { is Circle -> 1; is Square -> 2; else -> 3 }
+fun b(s: Shape) = when (s) { is Circle -> 1; is Polygon -> 2; else -> 3 }
+fun c(n: Node) = when (n) { is Leaf -> 1 }`
+	assertLines(t, lintTypedWith(t, "scripts: ['rule.js']\n", whenInfoScript, code, java), []string{
+		"5:19 When covered=com.example.j.Circle missing=com.example.j.Shape,com.example.j.Polygon exhaustive=true",
+		"6:19 When covered=com.example.j.Circle,com.example.j.Polygon missing=com.example.j.Shape exhaustive=true",
+		"7:18 When covered=com.example.j.Leaf missing= exhaustive=true",
+	})
+}
+
+// An enum implementing a sealed interface is covered by all of its entries or by `is` of it.
+func TestScriptWhenInfoEnumInSealedHierarchy(t *testing.T) {
+	code := `package com.example
+
+sealed interface Token
+enum class Op : Token { PLUS, MINUS }
+enum class Other { PLUS, MINUS }
+data class Num(val v: Int) : Token
+fun a(t: Token) = when (t) { Op.PLUS -> 1; Op.MINUS -> 2; is Num -> 3 }
+fun b(t: Token) = when (t) { is Op -> 1; is Num -> 3 }
+fun c(t: Token) = when (t) { Op.PLUS -> 1; is Num -> 3; else -> 4 }
+fun d(t: Token, o: Other) = when (t) { Op.PLUS -> when (o) { Other.MINUS -> 1; else -> 2 }; is Num -> 3; else -> 4 }`
+	assertLines(t, lintTyped(t, "scripts: ['rule.js']\n", whenInfoScript, code), []string{
+		"7:19 When covered=com.example.Op,com.example.Num missing= exhaustive=true",
+		"8:19 When covered=com.example.Op,com.example.Num missing= exhaustive=true",
+		"9:19 When covered=com.example.Num missing=com.example.Op exhaustive=true",
+		"10:29 When covered=com.example.Num missing=com.example.Op exhaustive=true",
+		"10:51 When covered=MINUS missing=PLUS exhaustive=true",
+	})
 }

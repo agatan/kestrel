@@ -141,6 +141,8 @@ type whenCases struct {
 	isTypes []string
 	// values: enum entry names, "true"/"false", FQ names of objects compared with `==`.
 	values []string
+	// enumEntries are the compared enum entries as "<enum FQ name>.<entry>".
+	enumEntries []string
 }
 
 func (s Semantic) whenEntries(t *syntax.Tree, info *WhenInfo, conditions []syntax.NodeID) {
@@ -158,6 +160,10 @@ func (s Semantic) whenEntries(t *syntax.Tree, info *WhenInfo, conditions []synta
 		}
 	case hasClass && class.Kind().IsClassLike() && class.Info().Modality == Sealed:
 		info.Kind, inheritors = WhenSealed, class.SealedInheritors()
+		if class.Info().IsNonAbstractSealed {
+			// Instances of the class itself are a case of their own.
+			inheritors = append([]Symbol{class}, inheritors...)
+		}
 		for _, i := range inheritors {
 			entries = append(entries, i.FqName())
 		}
@@ -176,6 +182,8 @@ func (s Semantic) whenEntries(t *syntax.Tree, info *WhenInfo, conditions []synta
 			return cases.null
 		case cases.all:
 			return true
+		case info.Kind == WhenSealed && inheritors[i].H == class.H:
+			return slices.Contains(cases.values, e)
 		case info.Kind == WhenSealed:
 			return s.sealedCovered(inheritors[i], &cases, 0)
 		}
@@ -239,10 +247,13 @@ func (s Semantic) whenCases(t *syntax.Tree, conditions []syntax.NodeID, subjectC
 			continue
 		}
 		if e, ok := s.enumEntryReference(t, expr); ok {
-			cases.values = append(cases.values, e.Info().Name)
+			i := e.Info()
+			cases.values = append(cases.values, i.Name)
+			cases.enumEntries = append(cases.enumEntries, i.ContainingClass+"."+i.Name)
 			continue
 		}
-		if ty, ok := s.ExpressionType(expr); ok {
+		// A nullable object-typed value (`val o: Obj?`) may be null: it does not match Obj.
+		if ty, ok := s.ExpressionType(expr); ok && !ty.CanBeNull() {
 			if c, ok := ty.ClassSymbol(); ok && c.Kind() == KindObject {
 				cases.values = append(cases.values, c.FqName())
 			}
@@ -266,13 +277,18 @@ func (s Semantic) enumEntryReference(t *syntax.Tree, expr syntax.NodeID) (Symbol
 }
 
 // sealedCovered: the conditions cover the sealed inheritor: an `is` of it or of a supertype, a
-// comparison with the object, or (a sealed inheritor) all of its own inheritors covered.
+// comparison with the object, (an enum) all of its entries compared, or (a sealed inheritor
+// that is abstract) all of its own inheritors covered.
 func (s Semantic) sealedCovered(class Symbol, cases *whenCases, depth int) bool {
 	fq := class.FqName()
 	if slices.Contains(cases.values, fq) || slices.ContainsFunc(cases.isTypes, class.IsSubtypeOf) {
 		return true
 	}
-	if depth > 16 || class.Info().Modality != Sealed {
+	if class.Kind() == KindEnumClass {
+		entries := class.EnumEntries()
+		return len(entries) > 0 && !slices.ContainsFunc(entries, func(e Symbol) bool { return !slices.Contains(cases.enumEntries, fq+"."+e.Info().Name) })
+	}
+	if i := class.Info(); depth > 16 || i.Modality != Sealed || i.IsNonAbstractSealed {
 		return false
 	}
 	inheritors := class.SealedInheritors()

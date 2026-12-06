@@ -21,6 +21,13 @@ import (
 // "line:column rule message", in source order.
 func lintTyped(t *testing.T, rulesYAML, script, code string) []string {
 	t.Helper()
+	return lintTypedWith(t, rulesYAML, script, code, nil)
+}
+
+// lintTypedWith is lintTyped with more source files (Kotlin or Java) in the module; only
+// Test.kt is linted.
+func lintTypedWith(t *testing.T, rulesYAML, script, code string, more []resolver.MemoryFile) []string {
+	t.Helper()
 	jars, jdk := KotlinLibraryJars(), jdkImage()
 	if len(jars) == 0 || jdk == "" {
 		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
@@ -49,7 +56,7 @@ func lintTyped(t *testing.T, rulesYAML, script, code string) []string {
 	if err := engine.AddCustomRules(rules, config); err != nil {
 		t.Fatal(err)
 	}
-	m := resolver.MemoryModule{Name: "main", Files: []resolver.MemoryFile{{Name: "Test.kt", Text: code}}, Language: resolver.DefaultLanguageVersionSettings()}
+	m := resolver.MemoryModule{Name: "main", Files: append([]resolver.MemoryFile{{Name: "Test.kt", Text: code}}, more...), Language: resolver.DefaultLanguageVersionSettings()}
 	p, err := resolver.BuildMemoryProject([]resolver.MemoryModule{m}, []string{jars[0], jdk}, resolver.HarnessOptions{Compiler: metadata.Kotlinc2421})
 	if err != nil {
 		t.Fatal(err)

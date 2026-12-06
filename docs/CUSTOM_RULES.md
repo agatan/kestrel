@@ -202,7 +202,8 @@ Receivers, class shape and `when` cases, for rules that need more than the calle
 **Receiver kinds.** `call.dispatchReceiverKind` and `call.extensionReceiverKind` are each one
 of `"explicit"` (written at the call site: `b.get()`, `Orders.id`, `1.plusV()`),
 `"implicitThis"` (the implicit `this` of a class, object or extension function),
-`"implicitLambdaReceiver"` (the implicit `this` of a lambda with receiver: `with(b) { get() }`)
+`"implicitLambdaReceiver"` (the implicit `this` of a lambda or anonymous function with receiver:
+`with(b) { get() }`, `fun Box.() { get() }`)
 or `"none"` (the call has no such receiver). `call.implicitReceiverSymbol` is the symbol whose
 implicit `this` was used — the class or object, the extension function, or the lambda (kind
 `AnonymousFunction`); the dispatch receiver's owner wins when both receivers are implicit;
@@ -252,8 +253,8 @@ FUN(node, ctx) {
 | `subjectType` | the type of the subject expression or of `when (val x = ...)`; `null` without a subject |
 | `subjectKind` | `"enum"`, `"sealed"`, `"boolean"`, or `"other"` (no closed set of cases) |
 | `hasElse` | the `when` has an `else` branch |
-| `entries` | the cases of the subject: enum entry names, FQ names of the direct sealed subclasses, or `"true"`, `"false"`; plus `"null"` for a nullable subject; `[]` for `"other"` |
-| `coveredEntries` | the entries a branch names: `Role.ADMIN`/`ADMIN`, `is T` (covers the entries that are `T` or its subtypes), `Obj` (an object compared by equality), `true`/`false`, `null`/`is T?`; a sealed subclass that is itself sealed is covered when all its subclasses are. Branches with a guard (`is A if cond`) and negated `!is` cover nothing; `else` covers nothing |
+| `entries` | the cases of the subject: enum entry names, FQ names of the direct sealed subclasses (preceded by the class itself for a sealed Java class that is not abstract), or `"true"`, `"false"`; plus `"null"` for a nullable subject; `[]` for `"other"` |
+| `coveredEntries` | the entries a branch names: `Role.ADMIN`/`ADMIN`, `is T` (covers the entries that are `T` or its subtypes), `Obj` (a non-nullable value of an object type compared by equality), `true`/`false`, `null`/`is T?`; a sealed subclass that is itself sealed (and abstract) is covered when all its subclasses are, an enum subclass when all its entries are compared. Branches with a guard (`is A if cond`) and negated `!is` cover nothing; `else` covers nothing |
 | `missingEntries` | the other entries, in entry order |
 | `exhaustive` | an `else` branch, no missing entry, or the compiler found the `when` exhaustive |
 

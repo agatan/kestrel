@@ -154,6 +154,9 @@ type SymbolInfo struct {
 	// HasStableParameterNames is KaFunctionSymbol.hasStableParameterNames (false for non-functions).
 	HasStableParameterNames bool
 	IsLocal                 bool
+	// IsNonAbstractSealed: a sealed Java class that is not abstract (it has instances of its
+	// own besides those of its permitted subclasses).
+	IsNonAbstractSealed bool
 }
 
 type ParameterInfo struct {
@@ -806,6 +809,7 @@ func (c Call) receiverKind(has bool, owner ReceiverOwner) ReceiverKind {
 		return ReceiverNone
 	case owner.Kind == 0:
 		return ReceiverExplicit
+	// Lambdas with receiver and anonymous functions with receiver (`fun Foo.() {}`) alike.
 	case owner.Kind == OwnerExtensionReceiverOf && c.S.Symbol(owner.Symbol).Kind() == KindAnonymousFunction:
 		return ReceiverImplicitLambda
 	}

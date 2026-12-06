@@ -7,6 +7,7 @@ import (
 
 	"github.com/agatan/ktrs/internal/hir"
 	"github.com/agatan/ktrs/internal/resolve/body"
+	"github.com/agatan/ktrs/internal/resolve/firjava"
 	"github.com/agatan/ktrs/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/internal/sema"
 	api "github.com/agatan/ktrs/internal/semantic"
@@ -833,6 +834,9 @@ func (s *FileSemantic) SymbolInfo(h api.SymbolHandle) api.SymbolInfo {
 		}
 		if hasSt {
 			info.Visibility, info.Modality, info.Modifiers = visibility(st.Visibility), modality(st.Modality), modifiers(st)
+		}
+		if j := firjava.JavaClassInfo(c); j != nil {
+			info.IsNonAbstractSealed = j.IsNonAbstractSealed
 		}
 		return info
 	}
