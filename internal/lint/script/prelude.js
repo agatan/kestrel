@@ -154,11 +154,15 @@ const fix = Object.freeze({
     const [s, e, t] = K.addArgument(idOf(call, "addArgument"), String(text));
     return new FixEdit(s, e, t);
   },
-  /** Removes a call's argument by parameter name (named arguments) or by position in the parentheses. */
+  /**
+   * Removes a call's argument by parameter name (named arguments) or by position in the parentheses.
+   * addArgument and removeArgument replace the whole argument list: one fix cannot combine two of
+   * them on one call (use replace).
+   */
   removeArgument(call, nameOrIndex) {
     const key = typeof nameOrIndex === "number" ? nameOrIndex : String(nameOrIndex);
-    const [s, e] = K.removeArgument(idOf(call, "removeArgument"), key);
-    return new FixEdit(s, e, "");
+    const [s, e, t] = K.removeArgument(idOf(call, "removeArgument"), key);
+    return new FixEdit(s, e, t);
   },
 });
 

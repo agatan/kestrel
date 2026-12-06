@@ -85,6 +85,8 @@ type Finding struct {
 	Correctable bool
 	// Atomic: Edits apply all together or not at all (Issue.AtomicFix).
 	Atomic bool
+	// AddsImports, RemovesImports: Issue.AddsImports, Issue.RemovesImports.
+	AddsImports, RemovesImports []string
 }
 
 // FileContext is given to rules for one file.

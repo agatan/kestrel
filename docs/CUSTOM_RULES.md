@@ -147,8 +147,8 @@ rules:
 | `replace: "<template>"` | replaces the matched node's text |
 | `delete: true` | removes the matched node; a node alone on its line takes the line with it |
 | `insertBefore` / `insertAfter: "<template>"` | inserts text around the matched node (together, not with `replace`/`delete`) |
-| `addImport: a.b.C` (or a list) | adds `import a.b.C` unless the file already sees `C`: the same import, a star import of `a.b`, the file's package `a.b`, or a default import (`kotlin.*`, `kotlin.collections.*`, `kotlin.io.*`, `kotlin.text.*`, ..., `kotlin.jvm.*`, `java.lang.*`). It goes before the first import that sorts after it (else after the last); without imports, after the package directive, else after the `@file:` annotations, else at the start of the file, followed by a blank line. Imports that several fixes add to a file without imports form one block. When another `C` is imported, the fix is not made |
-| `removeImport: a.b.C` (or a list) | removes the exact `import a.b.C` (not aliased, not a star import) when the fixed file no longer mentions `C`: no occurrence of the word `C` outside the import and the spans the fix replaces (code, strings, comments and KDoc count), and none in the fix's replacement texts. Conservative: each fix sees only its own edits, so when one run fixes several uses, the import stays (remove it by hand or with ktlint's `NoUnusedImports`) |
+| `addImport: a.b.C` (or a list) | adds `import a.b.C` unless the file already sees `C`: the same import, a star import of `a.b`, the file's package `a.b`, or a default import (`kotlin.*`, `kotlin.collections.*`, `kotlin.io.*`, `kotlin.text.*`, ..., `kotlin.jvm.*`, `java.lang.*`). It goes before the first import that sorts after it (else after the last); without imports, after the package directive, else after the `@file:` annotations, else at the start of the file, followed by a blank line. Imports that several fixes add to a file without imports form one block, and an import several fixes add is added once. When another `C` is imported, the fix is not made; when a fix made before it in the same run imports another `C`, it waits for the next run (where the import makes it a clash) |
+| `removeImport: a.b.C` (or a list) | removes the exact `import a.b.C` (not aliased, not a star import) when the fixed file no longer mentions `C`: no occurrence of the word `C` outside the import and the spans the fix replaces (code, strings, comments and KDoc count), and none in the fix's replacement texts. Imports of names Kotlin calls without writing them (operators such as `plus`/`get`/`contains`/`compareTo`/`plusAssign`, `getValue`/`setValue`/`provideDelegate`, `invoke`, `iterator`/`next`/`hasNext`, `componentN`) are never removed. Conservative: each fix sees only its own edits, so when one run fixes several uses, the import stays (remove it by hand or with ktlint's `NoUnusedImports`); a fix that writes `C` and a fix that removes the import of `C` are not made in the same run (the one whose first edit comes first is) |
 
 Templates can use the rule's options: `${options.name}` is the option `name` of the rule's
 effective configuration, the rule's detekt.yml entry over its own `options:` mapping:
@@ -289,6 +289,11 @@ CALL_EXPRESSION(node, ctx) {
 | `ctx.fix.removeImportIfUnused(fqName)` | remove `import fqName` as Tier 1 `removeImport` does |
 | `ctx.fix.addArgument(call, text)` | append an argument to the parentheses of a call (or of the call a qualified expression selects): `f()` → `f(x)`, `f(a)` → `f(a, x)`, `f(a,)` → `f(a, x,)`, on a new line with the last argument's indentation when the arguments are one per line, `f { }` → `f(x) { }` |
 | `ctx.fix.removeArgument(call, nameOrIndex)` | remove an argument in the parentheses by its name (`name = value`) or its index, with its comma: `f(a)` → `f()`, `f(a, b, c)` → `f(b, c)` / `f(a, c)` / `f(a, b)`; a trailing comma stays |
+
+`addArgument` and `removeArgument` each replace the call's whole argument list (an end-of-line
+comment after the last argument stays on its line), so one fix cannot combine two of them on
+one call (the edits overlap: a `TypeError`); write the new list with `ctx.fix.replace` instead.
+Two fixes of one run that change one call's arguments: the second waits for the next run.
 
 Fixes are written only under `--auto-correct`/`--fix` and follow the Tier 1 rules above
 (suppressions, `autoCorrect`, overlaps, one pass). A fix with an invalid range (outside the

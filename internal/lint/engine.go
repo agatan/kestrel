@@ -60,6 +60,10 @@ type Issue struct {
 	// AtomicFix: Edits apply all together or not at all (custom rule fixes); the edits of other
 	// issues apply one by one.
 	AtomicFix bool
+	// AddsImports and RemovesImports are the imports (FQ names) an atomic fix adds and removes:
+	// selectEdits does not make two fixes that import different declarations with one simple
+	// name, nor a fix that mentions the simple name of an import another fix removes.
+	AddsImports, RemovesImports []string
 	// Signature is detekt's Entity.signature of the finding's element (baseline ids).
 	Signature string
 }
@@ -394,7 +398,7 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 			issues = append(issues, Issue{
 				Rule: r.meta.ID, RuleSet: r.meta.RuleSet, Path: path, Start: f.Start,
 				Line: line, Column: col, EndLine: endLine, EndColumn: endCol,
-				Message: f.Message, Edits: f.Edits, AtomicFix: f.Atomic, Severity: r.severity,
+				Message: f.Message, Edits: f.Edits, AtomicFix: f.Atomic, AddsImports: f.AddsImports, RemovesImports: f.RemovesImports, Severity: r.severity,
 				// KtlintRule.emitFinding: correctable findings of an autocorrecting rule carry
 				// the suppress reason "Auto correct".
 				AutoCorrected: f.Correctable && ctx.Autocorrect,
@@ -551,6 +555,7 @@ func selectEdits(issues []*Issue) (applied []ownedEdit, discarded []bool) {
 	}
 	// accepted: the atomic issues whose edits apply; pending: their edits not reached yet.
 	accepted := make([]bool, len(issues))
+	var acceptedOrder []int
 	var pending []ownedEdit
 	pos := uint32(0)
 	isApplied := func(e Edit) bool {
@@ -590,11 +595,15 @@ func selectEdits(issues []*Issue) (applied []ownedEdit, discarded []bool) {
 					break
 				}
 			}
+			for _, other := range acceptedOrder {
+				fits = fits && compatibleFixes(issues[e.issue], issues[other])
+			}
 			if !fits {
 				discarded[e.issue] = true
 				continue
 			}
 			accepted[e.issue] = true
+			acceptedOrder = append(acceptedOrder, e.issue)
 			pending = append(pending, mine...)
 		}
 		pending = slices.DeleteFunc(pending, func(p ownedEdit) bool { return p == e })
@@ -604,6 +613,31 @@ func selectEdits(issues []*Issue) (applied []ownedEdit, discarded []bool) {
 		applied, pos = append(applied, e), e.End
 	}
 	return applied, discarded
+}
+
+// compatibleFixes: the atomic fixes a and b can be made in one pass: they do not import two
+// declarations with one simple name, and neither mentions (in its replacement texts) the simple
+// name of an import the other removes.
+func compatibleFixes(a, b *Issue) bool {
+	simple := func(fq string) string { return fq[strings.LastIndexByte(fq, '.')+1:] }
+	for _, x := range a.AddsImports {
+		for _, y := range b.AddsImports {
+			if x != y && simple(x) == simple(y) {
+				return false
+			}
+		}
+	}
+	mentions := func(is *Issue, name string) bool {
+		return slices.ContainsFunc(is.Edits, func(e Edit) bool { return containsWord(e.Replacement, name) })
+	}
+	for _, pair := range [][2]*Issue{{a, b}, {b, a}} {
+		for _, fq := range pair[0].RemovesImports {
+			if mentions(pair[1], simple(fq)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // unmarkDiscardedCorrections clears AutoCorrected of the issues (of one file, in report order)

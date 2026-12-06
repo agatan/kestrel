@@ -477,6 +477,7 @@ export default {
       else if (o.op === "remove") ctx.report(node, "m", ctx.fix.removeArgument(node, o.key));
       else if (o.op === "removeImport") ctx.report(node, "m", [ctx.fix.replace(node.callee, "g"), ctx.fix.removeImportIfUnused("com.example.f")]);
       else if (o.op === "notCall") ctx.report(node, "m", ctx.fix.addArgument(node.callee, "x"));
+      else if (o.op === "both") ctx.report(node, "m", [ctx.fix.removeArgument(node, 0), ctx.fix.addArgument(node, "x")]);
     },
   },
 };
@@ -495,6 +496,9 @@ func TestScriptArgumentFixes(t *testing.T) {
 		{add("x"), "val v = f { 1 }", "val v = f(x) { 1 }"},
 		{add("x"), "val v = f<Int> { 1 }", "val v = f<Int>(x) { 1 }"},
 		{add("x"), "val v = f(a) { 1 }", "val v = f(a, x) { 1 }"},
+		// An end-of-line comment stays on its argument's line.
+		{add("x"), "val v = f(\n    a // first\n)", "val v = f(\n    a, // first\n    x\n)"},
+		{add("x"), "val v = f(\n    a, // first\n)", "val v = f(\n    a, // first\n    x,\n)"},
 		{add("name = 1"), "val v = o.f(a)", "val v = o.f(a, name = 1)"},
 		{remove("0"), "val v = f(a)", "val v = f()"},
 		{remove("0"), "val v = f(a, b, c)", "val v = f(b, c)"},
@@ -516,6 +520,8 @@ func TestScriptArgumentFixes(t *testing.T) {
 		remove("c"):                           "no argument named `c`",
 		remove("1.5"):                         "expected a parameter name or an argument index",
 		"custom:\n  Args:\n    op: notCall\n": "ctx.fix.addArgument: expected a call",
+		// Removing and adding an argument of one call in one fix would make `f(, x)`.
+		"custom:\n  Args:\n    op: both\n": "overlap",
 	} {
 		cfg, err := ParseConfig(config)
 		if err != nil {
@@ -532,5 +538,78 @@ func TestScriptArgumentFixes(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", config, err, want)
 		}
+	}
+}
+
+// Fixes made in one pass never import a name twice or two declarations with one simple name,
+// and an import one fix removes is not mentioned by another fix.
+func TestImportsAcrossFixes(t *testing.T) {
+	rule := func(id, imports string) string {
+		return "  - id: " + id + "\n    message: m\n    match: { pattern: " + id + "() }\n    fix: { replace: done(), addImport: " + imports + " }\n"
+	}
+	rules := yamlRules(t, "rules:\n"+rule("Both", "[com.example.a.A, com.example.b.B]")+rule("OnlyA", "com.example.a.A"))
+	for _, code := range []string{
+		"import com.example.z.Z\n\nfun f() {\n    Both()\n    OnlyA()\n}\n",
+		"import com.example.z.Z\n\nfun f() {\n    OnlyA()\n    Both()\n}\n",
+	} {
+		textEq(t, corrected(t, rules, "", code), "import com.example.a.A\nimport com.example.b.B\nimport com.example.z.Z\n\nfun f() {\n    done()\n    done()\n}\n")
+	}
+	textEq(t, corrected(t, rules, "", "package com.example.app\n\nfun f() {\n    OnlyA()\n    Both()\n}\n"),
+		"package com.example.app\n\nimport com.example.a.A\nimport com.example.b.B\n\nfun f() {\n    done()\n    done()\n}\n")
+
+	// Two Foo from different packages: the first fix is made, the second stays a finding (and
+	// is not made in the next run either: Foo is imported by then).
+	rules = yamlRules(t, "rules:\n"+rule("UseA", "com.example.a.Foo")+rule("UseB", "com.example.b.Foo"))
+	code := "fun f() {\n    UseA()\n    UseB()\n}\n"
+	issues, fixed := autocorrect(t, rules, "", code)
+	textEq(t, fixed, "import com.example.a.Foo\n\nfun f() {\n    done()\n    UseB()\n}\n")
+	if len(issues) != 2 || !issues[0].AutoCorrected || issues[1].AutoCorrected {
+		t.Errorf("%+v", issues)
+	}
+	textEq(t, corrected(t, rules, "", fixed), fixed)
+
+	// One fix removes the import of Foo, another writes Foo: only one is made (the one whose
+	// first edit comes first, here the removal at the top of the file); the other stays a finding.
+	rules = yamlRules(t, `
+rules:
+  - id: DropFoo
+    message: m
+    match: { pattern: Foo.legacy() }
+    fix: { replace: Bar.legacy(), removeImport: com.example.Foo }
+  - id: UseFoo
+    message: m
+    match: { pattern: make() }
+    fix: Foo.make()
+`)
+	_, fixed = autocorrect(t, rules, "", "import com.example.Foo\n\nfun f() = Foo.legacy()\nfun g() = make()\n")
+	textEq(t, fixed, "fun f() = Bar.legacy()\nfun g() = make()\n")
+	_, fixed = autocorrect(t, rules, "", "import com.example.Foo\n\nfun g() = make()\nfun f() = Foo.legacy()\n")
+	textEq(t, fixed, "fun g() = make()\nfun f() = Bar.legacy()\n")
+}
+
+func TestRemoveImportKeepsConventionsAndEndOfFile(t *testing.T) {
+	// Operators, delegates and destructuring are called without their name being written.
+	rules := yamlRules(t, "rules:\n  - id: A\n    message: m\n    match: { pattern: old() }\n    fix: { replace: new(), removeImport: [com.example.ops.getValue, com.example.ops.component1, com.example.ops.plus] }\n")
+	code := "import com.example.ops.component1\nimport com.example.ops.getValue\nimport com.example.ops.plus\n\nval x by old()\n"
+	textEq(t, corrected(t, rules, "", code), strings.Replace(code, "old()", "new()", 1))
+	// Adjacent imports at the end of a file without a final line break, removed by one fix or by
+	// two.
+	one := yamlRules(t, "rules:\n  - id: A\n    message: m\n    match: { kind: IMPORT_LIST }\n    fix: { removeImport: [com.example.a.A, com.example.b.B] }\n")
+	two := yamlRules(t, "rules:\n  - id: A\n    message: m\n    match: { kind: IMPORT_LIST }\n    fix: { removeImport: com.example.a.A }\n"+
+		"  - id: B\n    message: m\n    match: { kind: IMPORT_LIST }\n    fix: { removeImport: com.example.b.B }\n")
+	for _, rules := range [][]CustomRule{one, two} {
+		_, fixed := autocorrect(t, rules, "", "package com.example.app\n\nimport com.example.a.A\nimport com.example.b.B")
+		textEq(t, fixed, "package com.example.app\n\n")
+	}
+}
+
+func TestCompatibleFixes(t *testing.T) {
+	a := &Issue{AddsImports: []string{"com.a.Foo"}}
+	if compatibleFixes(a, &Issue{AddsImports: []string{"com.b.Foo"}}) || !compatibleFixes(a, &Issue{AddsImports: []string{"com.a.Foo", "com.b.Bar"}}) {
+		t.Error("imports")
+	}
+	r := &Issue{RemovesImports: []string{"com.a.Foo"}}
+	if compatibleFixes(r, &Issue{Edits: []Edit{{Replacement: "Foo.x()"}}}) || !compatibleFixes(r, &Issue{Edits: []Edit{{Replacement: "FooBar.x()"}}}) {
+		t.Error("removed imports")
 	}
 }
