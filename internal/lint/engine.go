@@ -184,11 +184,11 @@ func NewEngineWithTypes(providers []Provider, config *Config, base string) (*Eng
 // TypeResolution: the engine runs the rules requiring types.
 func (e *Engine) TypeResolution() bool { return e.typeResolution }
 
-// TypeAwareRuleCount is the number of active rules that need type resolution.
+// TypeAwareRuleCount is the number of active rules that need or use type resolution.
 func (e *Engine) TypeAwareRuleCount() int {
 	n := 0
 	for i := range e.rules {
-		if e.rules[i].meta.RequiresTypes {
+		if m := e.rules[i].meta; m.RequiresTypes || m.UsesTypes {
 			n++
 		}
 	}

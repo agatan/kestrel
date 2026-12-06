@@ -297,7 +297,7 @@ func wholeLine(text []byte, start, end uint32) (uint32, uint32) {
 }
 
 // boundMetavars are the metavariables every match of m binds: those of its patterns, the
-// metavariables of `call.arguments` matchers, all of an `all`, the common ones of the `any`
+// metavariables of `call.arguments`, `argument.value` and `defaultValue` matchers, all of an `all`, the common ones of the `any`
 // alternatives; `not`, `inside`, `has` and `where` bind nothing outside.
 func (m *customMatcher) boundMetavars() map[string]bool {
 	out := map[string]bool{}
@@ -314,6 +314,12 @@ func (m *customMatcher) boundMetavars() map[string]bool {
 			for k := range a.boundMetavars() {
 				out[k] = true
 			}
+		}
+	case mDefaultValue:
+		return m.subs[0].boundMetavars()
+	case mArgument:
+		if m.arg.value != nil {
+			return m.arg.value.boundMetavars()
 		}
 	case mAll:
 		for _, s := range m.subs {

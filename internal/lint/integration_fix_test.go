@@ -92,6 +92,31 @@ export default {
 	}
 }
 
+// Metavariables bound by WS-4 predicates (argument values, default values) and WS-3 file
+// predicates combine with fix templates.
+func TestFixTemplatesWithDeclarationPredicates(t *testing.T) {
+	rules := yamlRules(t, `
+rules:
+  - id: WrapFirstArgument
+    message: m
+    match:
+      kind: CALL_EXPRESSION
+      argument: { index: 0, value: { pattern: $X } }
+      regex: '^log\('
+      file: { name: '\.kt$' }
+    fix: "log(checked($X))"
+  - id: DefaultValue
+    message: m
+    match: { kind: VALUE_PARAMETER, defaultValue: { pattern: $D } }
+    fix: { insertAfter: " /* default $D */" }
+`)
+	_, fixed := autocorrect(t, rules, "", "fun f(a: Int = 1) = log(a)\n")
+	textEq(t, fixed, "fun f(a: Int = 1 /* default 1 */) = log(checked(a))\n")
+	if _, err := ParseCustomRules("rules:\n  - id: A\n    message: m\n    match: { kind: FUN, child: { pattern: $X } }\n    fix: g($X)\n"); err == nil {
+		t.Error("`child` binds nothing outside, its metavariables cannot be referenced")
+	}
+}
+
 func mustConfig(t *testing.T, text string) *Config {
 	t.Helper()
 	cfg, err := ParseConfig(text)

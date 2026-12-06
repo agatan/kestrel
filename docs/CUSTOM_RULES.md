@@ -87,6 +87,13 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | `type: <type>` | the expression's type; on a class or object declaration, the declared class | yes |
 | `subtypeOf: a.B` / `notSubtypeOf: a.B` | shorthands of `type: { subtypeOf: ... }` / `type: { notSubtypeOf: ... }` (`inside: { kind: CLASS, subtypeOf: a.BaseRepository }`) | yes |
 | `annotatedWith: a.b.Ann` | the declared symbol, or the called/referenced declaration, is annotated | yes |
+| `returnType`, `parameterType`, `propertyType` | the written type of a declaration (regex); with type predicates, its declared or inferred type (see "Declaration and literal predicates") | text: no; type: yes |
+| `defaultValue: m` / `hasDefault: true` | a parameter's default value matches `m` / the parameter has (or lacks) one | no |
+| `stringValue: "..."` | the content of a string literal without templates contains a match (escapes resolved) | no |
+| `argument: { name, index, named, value }` | some written value argument matches | no |
+| `directlyInside: m` / `child: m` | the parent / a child matches, looking through wrapper nodes | — |
+| `insideLoop: true` | inside a loop or the lambda of a loop function (`forEach`, `map`, ...) | no (types refine) |
+| `supertype: "..."` | a written supertype of a class or object matches (whole text) | no |
 | `comment: "<regex>"` / `comment: {...}` | the node has an attached comment whose content matches (see [Comments, KDoc and files](#comments-kdoc-and-files)) | no |
 | `kdoc: true \| false \| {...}` | the node has (no) KDoc, or a matching one | no |
 | `file: { path, notPath, name, package }` | the linted file's path, name or package | no |
@@ -212,6 +219,111 @@ On a class-like declaration (`CLASS`, `OBJECT_DECLARATION`) the predicates apply
 class: `is` is the class itself; `subtypeOf`/`notSubtypeOf` match the class itself and every
 direct or transitive superclass and interface (as `type.isSubtypeOf`); the class type is neither
 nullable nor a platform type.
+
+#### Declaration and literal predicates
+
+These keys answer questions that a `regex` over node text only approximates. Each one works on
+the syntax tree; only the type forms of `returnType`, `parameterType` and `propertyType` need
+type resolution. A key that implies node kinds also tells the rule which nodes to visit
+(`stringValue` visits `STRING_TEMPLATE`, `hasDefault` visits `VALUE_PARAMETER`, and so on), and a
+bare `argument` visits `CALL_EXPRESSION` like a bare `call`. An `any` visits the union of its
+alternatives' kinds (`any: [{ argument: ... }, { stringValue: ... }]` visits calls and string
+literals); inside an `all`, a `kind` or `pattern` decides over the call default of `call` and
+`argument`.
+
+| Key | Visits | Matches |
+|---|---|---|
+| `returnType: <regex>` | `FUN`, getter (`PROPERTY_ACCESSOR`) | the written return type; a getter without one uses the property's written type |
+| `parameterType: <regex>` | `VALUE_PARAMETER` | the written parameter type |
+| `propertyType: <regex>` | `PROPERTY`, constructor `val`/`var` parameters | the written property type |
+| `returnType: { text, is, subtypeOf, notSubtypeOf, nullable, platform }` | as above | `text` is the regex form; the other keys are type predicates (see "Type predicates") on the declared or inferred type, so `fun f() = true` matches `{ is: kotlin.Boolean }`. Needs types |
+| `defaultValue: m` | `VALUE_PARAMETER` | the default value expression matches `m` |
+| `hasDefault: true` / `false` | `VALUE_PARAMETER` | the parameter has / has no default value |
+| `stringValue: <regex>` or `{ regex: ... }` | `STRING_TEMPLATE` | the literal's content contains a match, without quotes and with escapes resolved (`"\u6CE8"` is `注`); a string with `$x`/`${...}` templates never matches |
+| `argument: { name, index, named, value }` | call-like nodes | some written value argument satisfies every given key: `name` (written as `name = ...`), `index` (0-based position among the written arguments, the trailing lambda last), `named: true` / `false` (positional), `value: m` (the argument expression). Works on calls (also as the selector of `a.b(...)`), annotations and constructor calls of supertypes and delegations |
+| `directlyInside: m` | any | the parent matches. Wrapper nodes are looked through: each ancestor up to and including the first one that is not a wrapper is tried |
+| `child: m` | any | a child matches, looking through wrapper children (the inverse of `directlyInside`) |
+| `insideLoop: true` / `false` / `{ functions, callees }` | any | inside the body or condition of `for`/`while`/`do-while` (not the iterated expression of `for`), or inside a lambda or anonymous function passed to a loop function, without crossing a named function, class or object declaration |
+| `supertype: <regex>` | `CLASS`, `OBJECT_DECLARATION` | some entry of the written supertype list matches (the PSI-only counterpart of `subtypeOf`) |
+
+Wrapper nodes are `BLOCK`, `CLASS_BODY`, `PRIMARY_CONSTRUCTOR`, `VALUE_PARAMETER_LIST`,
+`VALUE_ARGUMENT_LIST`, `VALUE_ARGUMENT`, `LAMBDA_ARGUMENT`, `FUNCTION_LITERAL`, `THEN`, `ELSE`,
+`BODY`, `CONDITION`, `LOOP_RANGE`, `PARENTHESIZED`, `ANNOTATED_EXPRESSION` and
+`LABELED_EXPRESSION`. So a statement of a function body is `directlyInside: { kind: FUN }`, a
+statement of an `if` branch is not, and a primary-constructor parameter is
+`directlyInside: { kind: CLASS }`.
+
+Written types (`returnType`, `parameterType`, `propertyType`, `supertype` regexes) must match the
+**whole** type text, so `returnType: Boolean` does not match `Boolean?` or `List<Boolean>`. The
+text drops comments and annotations and normalizes whitespace: `Map<String, Int>`, `String?`,
+`(Int) -> Unit`, `suspend () -> Unit`. Type arguments are part of the text: a supertype written
+`Repository<User>` matches `supertype: 'Repository<.*>'`, not `supertype: Repository`.
+
+`insideLoop` loop functions are, by default, `forEach`, `forEachIndexed`, `onEach`, `map`,
+`mapNotNull`, `flatMap`, `filter`, `associate*`, `groupBy`, `sumOf`, `fold`, `reduce`, `any`,
+`all`, `none`, `count`, `find`, `first`, `repeat` and similar (`defaultLoopFunctions` in
+`internal/lint/custom_decl.go`). `functions: [...]` replaces that list. Without types, the
+callee's name decides. With types, the call must also resolve to a declaration matching one of
+`callees` (globs; default `kotlin.collections.*`, `kotlin.sequences.*`, `kotlin.text.*`,
+`kotlin.repeat`, `java.lang.Iterable.forEach`, `java.util.Map.forEach`), so a project's own
+`forEach` member does not count. A rule using `insideLoop` therefore runs in every detekt task and
+turns on type resolution in tasks with a classpath, even when no other rule needs types.
+
+Examples (tested in `internal/lint/custom_decl_test.go` and
+`internal/harness/customlint_decl_test.go`):
+
+```yaml
+rules:
+  - id: MutationReturnsBoolean          # declared or inferred: needs types
+    message: mutations return the changed entity, not Boolean
+    match:
+      returnType: { is: kotlin.Boolean }
+      inside: { kind: CLASS, name: 'Mutation$' }
+
+  - id: InputDefaultsToNull             # data class SearchInput(val limit: Int = 20)
+    message: input properties default to null
+    match:
+      kind: VALUE_PARAMETER
+      directlyInside: { kind: CLASS, name: 'Input$' }
+      defaultValue: { not: { pattern: 'null' } }
+
+  - id: NamedSwitchArguments            # Switch.of(Foo.A, Foo.B, Foo.C)
+    message: name the arguments of Switch.of
+    match:
+      pattern: Switch.of($$$)
+      argument: { named: false }
+
+  - id: InsertInLoop                    # rows.forEach { Items.insert(it) }
+    message: batch the inserts
+    match:
+      pattern: Items.insert($$$)
+      insideLoop: true
+
+  - id: JapaneseTestNames               # test("cancels an order") { ... }
+    message: test names are written in Japanese
+    match:
+      kind: CALL_EXPRESSION
+      regex: '^test\b'
+      argument:
+        index: 0
+        value: { not: { stringValue: '\p{Han}|\p{Hiragana}|\p{Katakana}' } }
+```
+
+#### Regex dialect
+
+Tier-1 regexes (`regex`, `name`, `stringValue`, and the type-text keys) use Go's RE2 syntax:
+matching takes linear time, so a rule cannot hang the lint run. RE2 has no lookahead or
+lookbehind, no backreferences, no atomic groups and no possessive quantifiers, and it spells
+Unicode scripts `\p{Han}`, `\p{Hiragana}`, `\p{Katakana}` (not Java's `\p{IsHan}`). Loading a
+rule that uses one of these fails with an error that names the construct and the alternative:
+
+```text
+rule `A`: `regex` regex "foo(?!bar)": lookahead is not supported (RE2, Go regexp syntax); use a
+`not:` matcher for the excluded case, or a Tier-2 script rule (JavaScript regexes support it)
+```
+
+Express an exclusion with `not:` (`{ regex: foo, not: { regex: foobar } }`) or write the rule as a
+Tier-2 script, whose JavaScript regexes support lookaround and backreferences.
 
 ### Tier 2 — script rules (JavaScript / TypeScript) — implemented
 
