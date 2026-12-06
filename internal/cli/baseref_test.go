@@ -146,3 +146,21 @@ func TestCheckBaseRefNeedsTheLint(t *testing.T) {
 		t.Errorf("exit %d, stderr %s", code, errOut.String())
 	}
 }
+
+// An explicitly empty --base-ref is an error in both commands (not "no base").
+func TestEmptyBaseRef(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"A.kt": "fun a(): Int = 1\n"})
+	gitCommitAll(t, dir)
+	for _, args := range [][]string{
+		{"lint", "--base", dir, "--base-ref", "", filepath.Join(dir, "A.kt")},
+		{"lint", "--base", dir, "--base-ref=", filepath.Join(dir, "A.kt")},
+		{"check", dir, "--base-ref", ""},
+		{"check", dir, "--base-ref="},
+	} {
+		var out, errOut bytes.Buffer
+		if code := Run(Env{Args: args, Stdout: &out, Stderr: &errOut}); code != 2 || !strings.Contains(errOut.String(), `--base-ref "": not a git revision`) {
+			t.Errorf("%q: exit %d, stderr %s", args, code, errOut.String())
+		}
+	}
+}

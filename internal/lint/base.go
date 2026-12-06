@@ -24,8 +24,33 @@ type BaseRevision interface {
 type baseFile struct {
 	repoPath string
 	tree     *Tree
-	// keys are the declarations of the base by declarationKey (the first one of a key).
-	keys map[string]NodeID
+	keys     declarationIndex
+}
+
+// declarationIndex are a file's keyed declarations: by name key (declarationKey) and by typed
+// key (declarationKey with parameter types, which tells overloads apart).
+type declarationIndex struct {
+	byName  map[string][]NodeID
+	byTyped map[string]NodeID
+}
+
+func indexDeclarations(t *Tree) declarationIndex {
+	x := declarationIndex{byName: map[string][]NodeID{}, byTyped: map[string]NodeID{}}
+	for i := 0; i < t.Len(); i++ {
+		n := NodeID(i)
+		if !keyedKinds.Contains(t.Kind(n)) {
+			continue
+		}
+		if k, ok := declarationKey(t, n, false); ok {
+			x.byName[k] = append(x.byName[k], n)
+		}
+		if k, ok := declarationKey(t, n, true); ok {
+			if _, dup := x.byTyped[k]; !dup {
+				x.byTyped[k] = n
+			}
+		}
+	}
+	return x
 }
 
 func newBaseFile(path, repoPath string, text []byte) (*baseFile, error) {
@@ -34,19 +59,7 @@ func newBaseFile(path, repoPath string, text []byte) (*baseFile, error) {
 	if err := p.ParseInto(tree, NormalizeLineSeparators(text), syntax.EntryFor(path)); err != nil {
 		return nil, err
 	}
-	b := &baseFile{repoPath: repoPath, tree: tree, keys: map[string]NodeID{}}
-	for i := 0; i < tree.Len(); i++ {
-		n := NodeID(i)
-		if !keyedKinds.Contains(tree.Kind(n)) {
-			continue
-		}
-		if k, ok := declarationKey(tree, n); ok {
-			if _, dup := b.keys[k]; !dup {
-				b.keys[k] = n
-			}
-		}
-	}
-	return b, nil
+	return &baseFile{repoPath: repoPath, tree: tree, keys: indexDeclarations(tree)}, nil
 }
 
 // baseOf is the base version of the linted file, loaded once: given is false without a base
@@ -90,14 +103,14 @@ func (c *FileContext) baseDeclaration(n NodeID) (*baseFile, NodeID, declStatus, 
 	if err != nil || !given {
 		return nil, none, declUnknown, err
 	}
-	key, ok := declarationKey(c.Tree, n)
+	key, ok := declarationKey(c.Tree, n, false)
 	if !ok {
 		return b, none, declUnknown, nil
 	}
 	if b == nil {
 		return nil, none, declNew, nil
 	}
-	m, ok := b.keys[key]
+	m, ok := c.matchInBase(b, n, key)
 	if !ok {
 		return b, none, declNew, nil
 	}
@@ -105,6 +118,29 @@ func (c *FileContext) baseDeclaration(n NodeID) (*baseFile, NodeID, declStatus, 
 		return b, m, declChanged, nil
 	}
 	return b, m, declUnchanged, nil
+}
+
+// matchInBase is the base declaration of n (name key key). A name key that is unique in both
+// revisions matches whatever the parameter types (a changed type is a change); overloads that
+// share a name key in either revision are told apart by their parameter types.
+func (c *FileContext) matchInBase(b *baseFile, n NodeID, key string) (NodeID, bool) {
+	candidates := b.keys.byName[key]
+	if len(candidates) == 0 {
+		return none, false
+	}
+	if c.headKeys == nil {
+		x := indexDeclarations(c.Tree)
+		c.headKeys = &x
+	}
+	if len(candidates) == 1 && len(c.headKeys.byName[key]) == 1 {
+		return candidates[0], true
+	}
+	typed, ok := declarationKey(c.Tree, n, true)
+	if !ok {
+		return none, false
+	}
+	m, ok := b.keys.byTyped[typed]
+	return m, ok
 }
 
 // keyedKinds are the declaration kinds with a key (declarationKey).
@@ -115,9 +151,11 @@ var keyedKinds = NewKindSet(CLASS, OBJECT_DECLARATION, ENUM_ENTRY, TYPEALIAS, PR
 // `com.example.api.FooQuery.search(q,limit)` for a member function and
 // `com.example.api.FooQuery.search(q,limit)#limit` for its parameter. Functions and
 // constructors include their parameter names (and functions their receiver type), so an
-// overload with other parameter names is another declaration. Declarations in lambdas, object
-// literals, initializers, accessors and anonymous functions have no key.
-func declarationKey(t *Tree, n NodeID) (string, bool) {
+// overload with other parameter names is another declaration. typed adds the parameter types
+// (`search(q:String,limit:Int?)`) to tell apart overloads with the same parameter names.
+// Declarations in lambdas, object literals, initializers, accessors and anonymous functions
+// have no key.
+func declarationKey(t *Tree, n NodeID, typed bool) (string, bool) {
 	if t.Kind(n) == VALUE_PARAMETER {
 		list := parent(t, n)
 		if list == none || t.Kind(list) != VALUE_PARAMETER_LIST {
@@ -132,18 +170,18 @@ func declarationKey(t *Tree, n NodeID) (string, bool) {
 		default:
 			return "", false
 		}
-		ownerKey, ok := declarationKey(t, owner)
+		ownerKey, ok := declarationKey(t, owner, typed)
 		name, named := name(t, n)
 		if !ok || !named {
 			return "", false
 		}
 		return ownerKey + "#" + name, true
 	}
-	seg, ok := keySegment(t, n)
+	seg, ok := keySegment(t, n, typed)
 	if !ok {
 		return "", false
 	}
-	prefix, ok := containerKey(t, n)
+	prefix, ok := containerKey(t, n, typed)
 	if !ok {
 		return "", false
 	}
@@ -154,11 +192,21 @@ func declarationKey(t *Tree, n NodeID) (string, bool) {
 }
 
 // keySegment is a declaration's own part of its key.
-func keySegment(t *Tree, n NodeID) (string, bool) {
+func keySegment(t *Tree, n NodeID, typed bool) (string, bool) {
 	params := func() string {
 		var names []string
 		for _, p := range valueParameters(t, n) {
-			names = append(names, nameOf(t, p))
+			s := nameOf(t, p)
+			if typed {
+				s += ":"
+				if r := typeReference(t, p); r != none {
+					s += strings.ReplaceAll(normalizedText(t, r), " ", "")
+				}
+				if isVararg(t, p) {
+					s = "vararg " + s
+				}
+			}
+			names = append(names, s)
 		}
 		return "(" + strings.Join(names, ",") + ")"
 	}
@@ -195,14 +243,14 @@ func keySegment(t *Tree, n NodeID) (string, bool) {
 }
 
 // containerKey is the key of the declaration containing n (the package for top-level ones).
-func containerKey(t *Tree, n NodeID) (string, bool) {
+func containerKey(t *Tree, n NodeID, typed bool) (string, bool) {
 	// parent() cannot tell the root from no parent: the walk ends at the root (KT_FILE).
 	for a, ok := t.ParentOK(n); ok; a, ok = t.ParentOK(a) {
 		switch t.Kind(a) {
 		case KT_FILE:
 			return packageName(t), true
 		case CLASS, OBJECT_DECLARATION, ENUM_ENTRY, FUN, PROPERTY, SECONDARY_CONSTRUCTOR:
-			return declarationKey(t, a)
+			return declarationKey(t, a, typed)
 		case OBJECT_LITERAL, LAMBDA_EXPRESSION, FUNCTION_LITERAL, CLASS_INITIALIZER, PROPERTY_ACCESSOR, TYPEALIAS:
 			return "", false
 		}

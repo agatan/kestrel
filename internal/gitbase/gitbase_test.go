@@ -38,7 +38,7 @@ func gitRepo(t *testing.T, files map[string]string) string {
 }
 
 func TestRevisionFiles(t *testing.T) {
-	dir := gitRepo(t, map[string]string{"src/A.kt": "fun a() = 1\n", "src/sub/B.kt": "fun b() = 2\n"})
+	dir := gitRepo(t, map[string]string{"src/A.kt": "fun a() = 1\n", "src/sub/B.kt": "fun b() = 2\n", "src/My File.kt": "fun c() = 3\n"})
 	rev, err := Open(filepath.Join(dir, "src"), "HEAD")
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +57,12 @@ func TestRevisionFiles(t *testing.T) {
 		{filepath.Join(dir, "src/A.kt"), "src/A.kt", "fun a() = 1\n", true},
 		{filepath.Join(dir, "src/sub/B.kt"), "src/sub/B.kt", "fun b() = 2\n", true},
 		{filepath.Join(dir, "src/New.kt"), "", "", false},
+		// Spaces and tabs in paths, present and missing.
+		{filepath.Join(dir, "src/My File.kt"), "src/My File.kt", "fun c() = 3\n", true},
+		{filepath.Join(dir, "src/New File.kt"), "", "", false},
+		{filepath.Join(dir, "src/New\tFile.kt"), "", "", false},
+		// The reader is still in sync after them.
+		{filepath.Join(dir, "src/A.kt"), "src/A.kt", "fun a() = 1\n", true},
 		// A directory of the base is no file.
 		{filepath.Join(dir, "src/sub"), "", "", false},
 		// Outside the repository.

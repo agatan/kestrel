@@ -88,7 +88,7 @@ val anon = object { fun hidden() = 1 }
 	var keys []string
 	for i := 0; i < tree.Len(); i++ {
 		n := syntax.NodeID(i)
-		if k, ok := declarationKey(tree, n); ok {
+		if k, ok := declarationKey(tree, n, false); ok {
 			keys = append(keys, k)
 		}
 	}
@@ -116,6 +116,23 @@ val anon = object { fun hidden() = 1 }
 		"com.example.api.Alias",
 		"com.example.api.anon",
 	)
+}
+
+func TestTypedDeclarationKeys(t *testing.T) {
+	tree, err := syntax.ParseFile([]byte("package com.example\n\nfun f(x: Int, vararg ys: List<String>) = x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for i := 0; i < tree.Len(); i++ {
+		if k, ok := declarationKey(tree, syntax.NodeID(i), true); ok {
+			keys = append(keys, k)
+		}
+	}
+	eq(t, keys,
+		"com.example.f(x:Int,vararg ys:List<String>)",
+		"com.example.f(x:Int,vararg ys:List<String>)#x",
+		"com.example.f(x:Int,vararg ys:List<String>)#ys")
 }
 
 func TestNormalizedTextIgnoresLayoutAndComments(t *testing.T) {
@@ -175,6 +192,13 @@ func TestBaseNewAndChangedMatchers(t *testing.T) {
 	eq(t, mustLintWithBase(t, rules, &fakeBase{}, "fun a() = 1\n"), "1:1 ChangedFun changed", "1:1 NewFun new")
 	// No base revision: new: and changed: match nothing, true or false.
 	eq(t, mustLintWithBase(t, rules, nil, head))
+	// A rule that uses them, even negated, reports nothing without a base revision.
+	negated, err := ParseCustomRules("rules:\n  - id: NotNew\n    message: old\n    match:\n      kind: FUN\n      not: { new: true }\n  - id: NotChangedInside\n    message: x\n    match:\n      kind: VALUE_PARAMETER\n      not: { inside: { kind: FUN, changed: true } }\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, mustLintWithBase(t, negated, nil, head))
+	eq(t, mustLintWithBase(t, negated, baseOf(base), head), "3:1 NotNew old", "4:1 NotNew old")
 }
 
 func TestBaseIsReadOnlyWhenAsked(t *testing.T) {
@@ -314,4 +338,44 @@ export default {
 	if _, err := lintWithBase(t, rules, baseOf("fun f() = 1\n"), "fun f() = 1\n"); err == nil || !strings.Contains(err.Error(), "expected a node of the linted file") {
 		t.Fatalf("got %v, want a TypeError", err)
 	}
+}
+
+// Overloads with the same parameter names are told apart by their parameter types; a function
+// without overloads keeps its identity when a parameter type changes.
+func TestBaseOverloads(t *testing.T) {
+	rules, err := ParseCustomRules(`
+rules:
+  - id: NewDecl
+    message: new
+    match:
+      any: [{ kind: FUN }, { kind: VALUE_PARAMETER }]
+      new: true
+  - id: ChangedDecl
+    message: changed
+    match:
+      any: [{ kind: FUN }, { kind: VALUE_PARAMETER }]
+      changed: true
+      new: false
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "fun f(x: Int) = 1\nfun f(x: String) = 2\n"
+	// The second overload's body changes: only it is changed, matched by its types.
+	eq(t, mustLintWithBase(t, rules, baseOf(base), "fun f(x: Int) = 1\nfun f(x: String) = 3\n"), "2:1 ChangedDecl changed")
+	eq(t, mustLintWithBase(t, rules, baseOf(base), "fun f(x: String) = 2\nfun f(x: Int) = 1\n"))
+	// A third overload and its parameter are new.
+	eq(t, mustLintWithBase(t, rules, baseOf(base), base+"fun f(x: Long) = 4\n"), "3:1 NewDecl new", "3:7 NewDecl new")
+	// The base has one f(x): an overload added in the head is new, the original is unchanged.
+	eq(t, mustLintWithBase(t, rules, baseOf("fun f(x: Int) = 1\n"), "fun f(x: Int) = 1\nfun f(x: String) = 2\n"), "2:1 NewDecl new", "2:7 NewDecl new")
+	// No overloads: a changed parameter type is a change, not a new function.
+	eq(t, mustLintWithBase(t, rules, baseOf("fun f(x: Int) = 1\n"), "fun f(x: Long) = 1\n"), "1:1 ChangedDecl changed", "1:7 ChangedDecl changed")
+	// ctx.base.find returns the overload with the same types.
+	_, paths := writeScripts(t, [2]string{"find.js", `export default { id: "Find", visit: { VALUE_PARAMETER(node, ctx) { ctx.report(node, ctx.base.find(node).parent.parent.text); } } };`})
+	scripts, err := loadScriptRules(paths, "custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, mustLintWithBase(t, scripts, baseOf(base), "fun f(x: String) = 9\nfun f(x: Int) = 8\n"),
+		"1:7 Find fun f(x: String) = 2", "2:7 Find fun f(x: Int) = 1")
 }

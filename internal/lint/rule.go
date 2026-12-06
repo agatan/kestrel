@@ -120,6 +120,8 @@ type FileContext struct {
 	baseDone bool
 	base     *baseFile
 	baseErr  error
+	// headKeys index the file's declarations (nil until a base comparison needs them).
+	headKeys *declarationIndex
 }
 
 // Fail records that a rule could not check the file: the lint of the file fails with err

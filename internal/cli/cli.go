@@ -112,7 +112,8 @@ type checkOptions struct {
 	fix         bool
 	typesOnly   bool
 	detektTasks []string
-	baseRef     string
+	// baseRef is --base-ref (nil: not given).
+	baseRef *string
 }
 
 func checkCommand(env Env, args []string) int {
@@ -158,7 +159,7 @@ func checkCommand(env Env, args []string) int {
 				i++
 				v = args[i]
 			}
-			opts.baseRef = v
+			opts.baseRef = &v
 		case a == "--format":
 			f, ok := formatType(args, &i)
 			if ok {
@@ -200,7 +201,12 @@ func checkCommand(env Env, args []string) int {
 		fmt.Fprintln(env.Stderr, "error: --detekt-task selects what to lint: it cannot be combined with --types-only")
 		return notChecked(2)
 	}
-	if opts.typesOnly && opts.baseRef != "" {
+	if opts.baseRef != nil && *opts.baseRef == "" {
+		// As ktrs lint: an empty revision is an error, not "no base".
+		fmt.Fprintln(env.Stderr, `error: --base-ref "": not a git revision`)
+		return notChecked(2)
+	}
+	if opts.typesOnly && opts.baseRef != nil {
 		fmt.Fprintln(env.Stderr, "error: --base-ref is for the lint's custom rules: it cannot be combined with --types-only")
 		return notChecked(2)
 	}
@@ -220,7 +226,11 @@ func checkCommand(env Env, args []string) int {
 			"(runs the source generators, writes the model and runs ktrs check)\n", model)
 		return notChecked(2)
 	}
-	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: opts.baseRef, Version: Version}, env.Stdout, env.Stderr)
+	baseRef := ""
+	if opts.baseRef != nil {
+		baseRef = *opts.baseRef
+	}
+	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, Version: Version}, env.Stdout, env.Stderr)
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,

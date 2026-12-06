@@ -241,7 +241,7 @@ func compileCustomRule(y *YAML, ruleSet string) (CustomRule, error) {
 		}
 	}
 	meta := RuleMeta{ID: id, RuleSet: ruleSet, ActiveByDefault: true, RequiresTypes: matcher.requiresTypes()}
-	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str)}
+	rule := &patternRule{matcher: matcher, anchors: anchors, message: parseCustomMessage(msgY.Str), usesBase: matcher.usesBase()}
 	return CustomRule{Meta: meta, Defaults: &Config{layers: []*YAML{defaults}}, Create: func(*Config) (Rule, error) { return rule, nil }}, nil
 }
 
@@ -679,6 +679,17 @@ func (m *customMatcher) usesCall() bool {
 	return false
 }
 
+// usesBase: the matcher compares with the base revision (new:, changed:).
+func (m *customMatcher) usesBase() bool {
+	switch m.kind {
+	case mNew, mChanged:
+		return true
+	case mAll, mAny, mNot, mInside, mHas, mWhere:
+		return slices.ContainsFunc(m.subs, (*customMatcher).usesBase)
+	}
+	return false
+}
+
 func (m *customMatcher) requiresTypes() bool {
 	switch m.kind {
 	case mCall, mType, mAnnotatedWith:
@@ -1002,9 +1013,15 @@ type patternRule struct {
 	matcher *customMatcher
 	anchors []Kind
 	message customMessage
+	// usesBase: the rule compares with the base revision; without one it reports nothing
+	// (also through `not:`).
+	usesBase bool
 }
 
 func (r *patternRule) Check(ctx *FileContext) {
+	if r.usesBase && ctx.baseRev == nil {
+		return
+	}
 	cx := &customCx{file: ctx, tree: ctx.Tree}
 	cx.sem, cx.hasSem = ctx.Semantic()
 	env := &patternEnv{}

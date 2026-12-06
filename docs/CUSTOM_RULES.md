@@ -248,12 +248,15 @@ ktrs check --base-ref origin/main              # the lint half; not with --types
   `Companion`), enum entries, type aliases, properties, functions, constructors and their
   parameters have keys; declarations in lambdas, object literals, initializers, accessors and
   anonymous functions do not (they are never new or changed, `find` returns `null`). Renaming a
-  parameter or adding one makes the function (and all its parameters) a new declaration. When
-  overloads share a key, the first one of the base is the match.
+  parameter or adding one makes the function (and all its parameters) a new declaration; a
+  changed parameter type is a change of the same function. Overloads with the same parameter
+  names (`fun f(x: Int)`, `fun f(x: String)`, in either revision) are told apart by their
+  parameter types: such an overload with a changed parameter type is new.
 - "Changed" compares the declaration's text without comments and with whitespace between tokens
   normalized; KDoc and layout edits are no change, a trailing comma or an annotation is.
-- Without `--base-ref`, `new:` and `changed:` (true or false) match nothing, `ctx.base` is
-  `null` and `ctx.isNew`/`ctx.isChanged` are `false`: the rules report nothing and never fail.
+- Without `--base-ref`, a Tier 1 rule that uses `new:` or `changed:` anywhere (also under
+  `not:`) does not run, `ctx.base` is `null` and `ctx.isNew`/`ctx.isChanged` are `false`: the
+  rules report nothing and never fail. An empty `--base-ref ""` is an error.
 - Only files with candidate nodes of such a rule read their base version (once per file). The
   resolved commit is part of `ktrs check`'s lint cache keys.
 

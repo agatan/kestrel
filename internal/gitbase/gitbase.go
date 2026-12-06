@@ -138,10 +138,14 @@ func (r *Revision) read(rel string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	fields := strings.Fields(header)
-	if len(fields) == 2 && fields[1] == "missing" {
+	header = strings.TrimSuffix(header, "\n")
+	// `<object> missing`: the object name is the requested `<commit>:<path>`, whose path may
+	// contain spaces.
+	if header == r.Commit+":"+rel+" missing" {
 		return nil, false, nil
 	}
+	// `<oid> <type> <size>`: no field contains a space.
+	fields := strings.Split(header, " ")
 	if len(fields) != 3 {
 		return nil, false, fmt.Errorf("unexpected reply %q", strings.TrimSpace(header))
 	}
