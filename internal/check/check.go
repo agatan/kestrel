@@ -27,6 +27,9 @@ type Options struct {
 	// BaseRef is the git revision custom rules compare the files with (--base-ref; empty:
 	// none).
 	BaseRef string
+	// JdkHome is the JDK whose classes are on every classpath (--jdk-home; empty: JAVA_HOME,
+	// else the system's default JDK).
+	JdkHome string
 	// Version is the ktrs version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
@@ -103,9 +106,11 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	}
 	// A compilation that is not checked is never a pass.
 	uncheckedCompilations := len(p.Failed) > 0
-	jdk := JdkImage()
-	if jdk == "" {
-		fmt.Fprintln(stderr, "warning: no JDK found (JAVA_HOME): JDK classes are not on the classpath")
+	// Without the JDK's classes every java.* reference is unresolved: a flood of false errors.
+	jdk, err := findJdk(o.JdkHome)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 2
 	}
 	// Pass/fail follows the project's detekt autoCorrect like Gradle; files are only written
 	// with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.

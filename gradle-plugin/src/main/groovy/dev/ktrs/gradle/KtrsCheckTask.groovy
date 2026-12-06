@@ -43,6 +43,12 @@ abstract class KtrsCheckTask extends DefaultTask {
         if (fix.get()) args << '--fix'
         if (typesOnly.get()) args << '--types-only'
         if (baseRef.orNull) args.addAll(['--base-ref', baseRef.get()])
-        execOperations.exec { it.commandLine(args) }
+        // ktrs check needs a JDK (exit 2 without one); Gradle's own JVM is one when JAVA_HOME
+        // is unset.
+        def javaHome = System.getenv('JAVA_HOME') ? null : System.getProperty('java.home')
+        execOperations.exec { spec ->
+            spec.commandLine(args)
+            if (javaHome) spec.environment('JAVA_HOME', javaHome)
+        }
     }
 }

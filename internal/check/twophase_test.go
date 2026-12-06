@@ -13,6 +13,7 @@ import (
 // with the Gradle projects as modules, and the facts of unchanged files come from the lint
 // cache (an incremental run re-collects only the changed file).
 func TestCheckTwoPhaseRuleUsesCachedFacts(t *testing.T) {
+	requireJdk(t)
 	dir := t.TempDir()
 	users := filepath.Join(dir, "module-a/src/main/kotlin/com/example/a/Users.kt")
 	fake := filepath.Join(dir, "module-b/src/test/kotlin/com/example/b/FakeUsers.kt")

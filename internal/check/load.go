@@ -4,6 +4,7 @@
 package check
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -60,6 +61,25 @@ func JdkImage() string {
 		return ""
 	}
 	return modules
+}
+
+// findJdk is the JDK runtime image of the check: the one of home (--jdk-home) when given,
+// else JdkImage's. Type resolution cannot do without one.
+func findJdk(home string) (string, error) {
+	if home != "" {
+		modules := filepath.Join(home, "lib", "modules")
+		if _, err := os.Stat(modules); err != nil {
+			return "", fmt.Errorf("--jdk-home %s is not a JDK (no runtime image lib/modules): %w", home, err)
+		}
+		return modules, nil
+	}
+	if jdk := JdkImage(); jdk != "" {
+		return jdk, nil
+	}
+	if env := os.Getenv("JAVA_HOME"); env != "" {
+		return "", fmt.Errorf("JAVA_HOME=%s is not a JDK (no runtime image lib/modules): set JAVA_HOME to a JDK or pass --jdk-home DIR", env)
+	}
+	return "", errors.New("no JDK found: ktrs check needs the JDK's classes to resolve types; set JAVA_HOME or pass --jdk-home DIR")
 }
 
 // SourceFile is a Kotlin source of an analysis.

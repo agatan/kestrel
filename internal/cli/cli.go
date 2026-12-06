@@ -20,7 +20,7 @@ const usageText = `usage:
   ktrs --version
 
   ktrs check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
-             [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF]
+             [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF] [--jdk-home DIR]
       Type-check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) a
       Gradle project from its model (build/ktrs/model.json). ` + "`./gradlew ktrsCheck`" + ` (Gradle
       plugin ` + "`dev.ktrs`" + ` on the root project) runs the source generators (KSP, ...), exports
@@ -39,6 +39,8 @@ const usageText = `usage:
                        ktrs.yml, else every task with a classpath (or every task if none has one)
       --base-ref       compare with this git revision (origin/main, a commit): custom rules'
                        new:/changed: matchers and ctx.base see each file's version there
+      --jdk-home       the JDK whose classes resolve java.* references (default: JAVA_HOME,
+                       else the system's default JDK); without a JDK ktrs check exits 2
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
             [--base dir] [--baseline baseline.xml] [--format text|checkstyle] [--auto-correct]
@@ -115,6 +117,7 @@ type checkOptions struct {
 	detektTasks []string
 	// baseRef is --base-ref (nil: not given).
 	baseRef *string
+	jdkHome string
 }
 
 func checkCommand(env Env, args []string) int {
@@ -161,6 +164,21 @@ func checkCommand(env Env, args []string) int {
 				v = args[i]
 			}
 			opts.baseRef = &v
+		case a == "--jdk-home" || strings.HasPrefix(a, "--jdk-home="):
+			v, ok := strings.CutPrefix(a, "--jdk-home=")
+			if !ok {
+				if i+1 >= len(args) {
+					bad = true
+					continue
+				}
+				i++
+				v = args[i]
+			}
+			if v == "" {
+				bad = true
+				continue
+			}
+			opts.jdkHome = v
 		case a == "--format":
 			f, ok := formatType(args, &i)
 			if ok {
@@ -231,7 +249,7 @@ func checkCommand(env Env, args []string) int {
 	if opts.baseRef != nil {
 		baseRef = *opts.baseRef
 	}
-	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, Version: Version}, env.Stdout, env.Stderr)
+	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, JdkHome: opts.jdkHome, Version: Version}, env.Stdout, env.Stderr)
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,

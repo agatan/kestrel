@@ -129,6 +129,7 @@ func TestBadArgumentsExit2(t *testing.T) {
 		{"lint valid dir", []string{"lint", "--base", dir, dir}, -1, "1 files"},
 		{"lint no path", []string{"lint", "--base", dir}, 0, "0 files"},
 		{"check unknown flag", []string{"check", dir, "--unknown-flag"}, 2, "usage:"},
+		{"check --jdk-home without value", []string{"check", dir, "--jdk-home"}, 2, "usage:"},
 		{"check missing dir", []string{"check", filepath.Join(dir, "does-not-exist")}, 2, "does-not-exist"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
