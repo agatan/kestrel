@@ -1,6 +1,6 @@
 # ktrs status (single snapshot)
 
-Last updated: 2026-12-06 (CI readiness: Java regexes, detekt 2.0.0-alpha.7 defaults, `ktrs lint --baseline`, `--detekt-task`, source roots in the model; HISTORY.md, "2026-12-06"). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
+Last updated: 2026-12-07 (custom rules compare with a git revision: `--base-ref`, `new:`/`changed:`, `ctx.base`; HISTORY.md, "2026-12-07"; before: CI readiness, "2026-12-06"). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).

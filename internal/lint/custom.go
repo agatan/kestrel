@@ -272,6 +272,11 @@ const (
 	mHas
 	// mWhere: constraints on metavariables bound by the matchers before it.
 	mWhere
+	// mNew: the declaration is (want) / is not (!want) absent in the base revision.
+	mNew
+	// mChanged: the declaration is new or its normalized text differs from the base revision
+	// (want), or it is unchanged (!want).
+	mChanged
 )
 
 // customMatcher is a compiled node predicate.
@@ -286,6 +291,8 @@ type customMatcher struct {
 	subs     []*customMatcher
 	// where: metavariable names of subs.
 	names []string
+	// want: the value of new: / changed:.
+	want bool
 }
 
 type argumentKey struct {
@@ -572,6 +579,15 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 				return nil, err
 			}
 			m = &customMatcher{kind: map[string]matcherKind{"not": mNot, "inside": mInside, "has": mHas}[key], subs: []*customMatcher{sub}}
+		case "new", "changed":
+			want, err := yamlBool(v, key)
+			if err != nil {
+				return nil, err
+			}
+			m = &customMatcher{kind: mNew, want: want == 1}
+			if key == "changed" {
+				m.kind = mChanged
+			}
 		case "where":
 			if v.Kind != YMap {
 				return nil, errors.New("`where` must map metavariables to matchers")
@@ -592,7 +608,7 @@ func compileMatcher(y *YAML) (*customMatcher, error) {
 			where = w
 			continue
 		default:
-			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, all, any, not, inside, has, where)", key)
+			return nil, fmt.Errorf("unknown matcher `%s` (expected kind, pattern, regex, name, modifier, call, type, subtypeOf, notSubtypeOf, annotatedWith, new, changed, all, any, not, inside, has, where)", key)
 		}
 		parts = append(parts, m)
 	}
@@ -675,6 +691,8 @@ func (m *customMatcher) requiresTypes() bool {
 
 // customCx is what matchers see of a file.
 type customCx struct {
+	// file is the linted file (its base revision for new: and changed:).
+	file   *FileContext
 	tree   *Tree
 	sem    semantic.Semantic
 	hasSem bool
@@ -729,6 +747,22 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 			}
 		}
 		return ok && s.HasAnnotation(m.text)
+	case mNew, mChanged:
+		_, _, status, err := cx.file.baseDeclaration(n)
+		if err != nil {
+			cx.file.Fail(err)
+			return false
+		}
+		switch status {
+		case declNew:
+			return m.want
+		case declChanged:
+			return m.want == (m.kind == mChanged)
+		case declUnchanged:
+			return !m.want
+		}
+		// No base revision, or not a keyed declaration: neither true nor false matches.
+		return false
 	case mAll:
 		for _, s := range m.subs {
 			if !s.matches(cx, n, env) {
@@ -971,7 +1005,7 @@ type patternRule struct {
 }
 
 func (r *patternRule) Check(ctx *FileContext) {
-	cx := &customCx{tree: ctx.Tree}
+	cx := &customCx{file: ctx, tree: ctx.Tree}
 	cx.sem, cx.hasSem = ctx.Semantic()
 	env := &patternEnv{}
 	type found struct {

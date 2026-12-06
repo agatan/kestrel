@@ -46,6 +46,42 @@ class Node {
   toString() { return this.text; }
 }
 
+/** A node of the file's base version (ctx.base): the read-only part of the Node API. */
+class BaseNode {
+  constructor(id) { this.id = id; }
+  get kind() { return KINDS[K.baseKind(this.id)]; }
+  get text() { return K.baseText(this.id); }
+  get range() { return K.baseRange(this.id); }
+  get parent() { const p = K.baseParent(this.id); return p < 0 ? null : new BaseNode(p); }
+  get children() { return K.baseChildren(this.id).map((c) => new BaseNode(c)); }
+  get name() { return K.baseName(this.id); }
+  is(kind) { return this.kind === kind; }
+  equals(other) { return other instanceof BaseNode && other.id === this.id; }
+  toString() { return this.text; }
+}
+
+const headNode = (node) => {
+  if (!(node instanceof Node)) throw new TypeError("expected a node of the linted file");
+  return node.id;
+};
+
+/** ctx.base: null without --base-ref or when the base has no such file. */
+const makeBase = () => {
+  if (K.baseState() <= 0) return null;
+  let text = null;
+  return {
+    file: {
+      /** Path relative to the repository, '/' separators. */
+      get path() { return K.basePath(); },
+      get packageName() { return K.basePackage(); },
+      get text() { return text === null ? (text = K.baseText(0)) : text; },
+      get root() { return new BaseNode(0); },
+    },
+    /** The base declaration with the same key as `node`, or null. */
+    find(node) { const b = K.baseFind(headNode(node)); return b < 0 ? null : new BaseNode(b); },
+  };
+};
+
 const type = (h) => (h < 0 ? null : new Type(h));
 const symbol = (h) => (h < 0 ? null : new Sym(h));
 
@@ -122,10 +158,16 @@ const semantic = {
 };
 
 globalThis.__makeCtx = function (options, typed) {
+  let base;
   return {
     options,
     semantic: typed ? semantic : null,
     report(node, message) { K.report(node.id, String(message)); },
+    get base() { return base === undefined ? (base = makeBase()) : base; },
+    /** The declaration is absent in the base revision (false without --base-ref). */
+    isNew(node) { return K.isNew(headNode(node)); },
+    /** The declaration is new or its normalized text differs from the base revision. */
+    isChanged(node) { return K.isChanged(headNode(node)); },
   };
 };
 

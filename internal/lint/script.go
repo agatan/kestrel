@@ -353,6 +353,7 @@ type scriptEngine struct {
 	dispatch, makeCtx goja.Callable
 	jsonParse         goja.Callable
 	// What the natives see.
+	file    *FileContext
 	tree    *Tree
 	sem     semantic.Semantic
 	hasSem  bool
@@ -384,7 +385,7 @@ func boolByte(b bool) byte {
 // newScriptEngine evaluates the prelude and the scripts of set on the tree of ctx (guarded by
 // the set's timeout: module code runs here).
 func newScriptEngine(set *scriptSet, ctx *FileContext) (*scriptEngine, error) {
-	e := &scriptEngine{vm: goja.New(), tree: ctx.Tree}
+	e := &scriptEngine{vm: goja.New(), file: ctx, tree: ctx.Tree}
 	e.sem, e.hasSem = ctx.Semantic()
 	var err error
 	if gerr := set.guarded(e.vm, func() error { err = e.init(set); return nil }); gerr != nil {
@@ -792,6 +793,7 @@ func (e *scriptEngine) natives() *goja.Object {
 		}
 		return str(callJSON(call))
 	})
+	e.baseNatives(set, node)
 	set("diagnostics", jsonOr("[]", func(s semantic.Semantic, c goja.FunctionCall) string {
 		var b strings.Builder
 		b.WriteByte('[')

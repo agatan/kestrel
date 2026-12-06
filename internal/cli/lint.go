@@ -10,14 +10,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agatan/ktrs/internal/gitbase"
 	"github.com/agatan/ktrs/internal/lint"
 )
 
 // lintCommand is cmd_lint of the Rust CLI. Rules and features without a Go implementation
 // yet (see internal/lint's Engine.Unsupported) still lint everything else, then exit 2 with
 // the list (C5): the result is never a silent pass.
-func lintCommand(env Env, args []string) int {
-	var configPath, base, detektVersion, baselinePath *string
+func lintCommand(env Env, args []string) (code int) {
+	var configPath, base, baseRef, detektVersion, baselinePath *string
 	format := "text"
 	buildUpon := true
 	autoCorrect := false
@@ -45,6 +46,10 @@ func lintCommand(env Env, args []string) int {
 			buildUpon = false
 		case "--base":
 			base = next(&i)
+		case "--base-ref":
+			if baseRef = next(&i); baseRef == nil {
+				return usage(env)
+			}
 		case "--baseline":
 			if baselinePath = next(&i); baselinePath == nil {
 				return usage(env)
@@ -61,6 +66,10 @@ func lintCommand(env Env, args []string) int {
 				format = *f
 			}
 		default:
+			if v, ok := strings.CutPrefix(a, "--base-ref="); ok {
+				baseRef = &v
+				continue
+			}
 			paths = append(paths, a)
 		}
 	}
@@ -114,6 +123,20 @@ func lintCommand(env Env, args []string) int {
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
+	}
+	if baseRef != nil {
+		rev, err := gitbase.Open(baseDir, *baseRef)
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "error: %v\n", err)
+			return 2
+		}
+		defer func() {
+			if err := rev.Close(); err != nil {
+				fmt.Fprintf(env.Stderr, "error: --base-ref %s: %v\n", *baseRef, err)
+				code = 2
+			}
+		}()
+		engine.BaseRevision = rev
 	}
 	// Custom rules (ktrs-rules.yml next to the detekt config, or in the base directory).
 	anchor := joinPath(baseDir, "detekt.yml")

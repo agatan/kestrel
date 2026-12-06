@@ -114,6 +114,12 @@ type FileContext struct {
 	scriptEngines map[*scriptSet]*scriptEngine
 	// err is the first failure of a rule on this file (a script error): the run fails.
 	err error
+	// baseRev is the base revision (--base-ref; nil: none). base is the file's base version
+	// (nil: the base has no such file) and baseErr the failure to load it, once baseDone.
+	baseRev  BaseRevision
+	baseDone bool
+	base     *baseFile
+	baseErr  error
 }
 
 // Fail records that a rule could not check the file: the lint of the file fails with err

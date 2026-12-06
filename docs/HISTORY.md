@@ -6,6 +6,17 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Base-revision comparison for custom rules (2026-12-07)
+
+`ktrs lint --base-ref <git-ref>` and `ktrs check --base-ref <git-ref>` (`-Pktrs.baseRef` on
+`ktrsCheck`) give custom rules each file's version in a git revision, read with one
+`git cat-file --batch` per run (internal/gitbase) and parsed lazily per file. Declarations are
+matched by a stable key (containing declarations, name, parameter names). Tier 1 gains
+`new:`/`changed:`, scripts `ctx.base` (`{ file, find(node) }`), `ctx.isNew`, `ctx.isChanged`;
+without a base they match nothing. The flag is not `--base`, which stays `ktrs lint`'s project
+directory. The commit is part of `ktrs check`'s lint cache keys. Docs: CUSTOM_RULES.md, "Base
+revision".
+
 ## CI readiness on large Gradle + detekt 2 projects (2026-12-06)
 
 Five generic blockers found while running ktrs next to Gradle detekt in CI, fixed:
