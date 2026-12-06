@@ -106,3 +106,40 @@ func TestCheckDetektTaskFlag(t *testing.T) {
 		}
 	}
 }
+
+// An unknown option or a missing target is an error (exit 2), never a silent pass over nothing.
+func TestBadArgumentsExit2(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "A.kt")
+	if err := os.WriteFile(src, []byte("package com.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		msg  string
+	}{
+		{"lint unknown flag", []string{"lint", "--base", dir, "--unknown-flag", src}, 2, "unknown option --unknown-flag"},
+		{"lint unknown short flag", []string{"lint", "--base", dir, "-x", src}, 2, "unknown option -x"},
+		{"lint missing path", []string{"lint", "--base", dir, filepath.Join(dir, "does-not-exist")}, 2, "does-not-exist"},
+		{"lint missing among valid", []string{"lint", "--base", dir, src, filepath.Join(dir, "nope.kt")}, 2, "nope.kt"},
+		// -1: linted (exit 0 or 1 by the findings), not rejected.
+		{"lint valid file", []string{"lint", "--base", dir, src}, -1, "1 files"},
+		{"lint valid dir", []string{"lint", "--base", dir, dir}, -1, "1 files"},
+		{"lint no path", []string{"lint", "--base", dir}, 0, "0 files"},
+		{"check unknown flag", []string{"check", dir, "--unknown-flag"}, 2, "usage:"},
+		{"check missing dir", []string{"check", filepath.Join(dir, "does-not-exist")}, 2, "does-not-exist"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := Run(Env{Args: tc.args, Stdout: &out, Stderr: &errOut})
+			if tc.code == -1 && code != 2 {
+				code = -1
+			}
+			if code != tc.code || !strings.Contains(errOut.String(), tc.msg) {
+				t.Fatalf("code %d (want %d), stderr %q (want %q)", code, tc.code, errOut.String(), tc.msg)
+			}
+		})
+	}
+}

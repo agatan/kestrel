@@ -70,7 +70,18 @@ func lintCommand(env Env, args []string) (code int) {
 				baseRef = &v
 				continue
 			}
+			if len(a) > 1 && strings.HasPrefix(a, "-") {
+				fmt.Fprintf(env.Stderr, "error: ktrs lint: unknown option %s\n", a)
+				return usage(env)
+			}
 			paths = append(paths, a)
+		}
+	}
+	// A missing target is a typo, not an empty project: linting nothing would pass silently (C5).
+	for _, p := range paths {
+		if _, err := os.Stat(p); err != nil {
+			fmt.Fprintf(env.Stderr, "error: ktrs lint: %v\n", err)
+			return 2
 		}
 	}
 	var user *lint.Config
