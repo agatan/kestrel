@@ -7,11 +7,11 @@ const K = globalThis.__k;
 // in top-level bindings: these are read for every visited node.
 let KINDS = null, TRIVIA = null;
 let KIND_OF = null, PARENT = null, SUBTREE_END = null, START = null, START16 = null;
-let N = 0, LEN = 0, LEN16 = 0, TEXT = null;
+let N = 0, LEN = 0, LEN16 = 0, TEXT = null, FILE = null;
 globalThis.__initKinds = function (names, trivia) { KINDS = names; TRIVIA = trivia; };
 globalThis.__setTree = function (kinds, parents, subtreeEnds, starts, starts16, len, len16) {
   KIND_OF = kinds; PARENT = parents; SUBTREE_END = subtreeEnds; START = starts; START16 = starts16;
-  N = kinds.length; LEN = len; LEN16 = len16; TEXT = null;
+  N = kinds.length; LEN = len; LEN16 = len16; TEXT = null; FILE = null;
 };
 
 class Node {
@@ -41,9 +41,56 @@ class Node {
   get selector() { const c = K.selector(this.id); return c < 0 ? null : new Node(c); }
   /** Argument expressions of a call (value arguments, then trailing lambdas). */
   get arguments() { return K.args(this.id).map((i) => new Node(i)); }
-  is(kind) { return this.kind === kind; }
+  /** Attached comments: `{ leading, trailing, kdoc }` (see getComments). */
+  get comments() { return this.getComments(); }
+  /**
+   * Comments directly before the node (on its line, or starting their own lines with at most
+   * `maxBlankLines` blank lines in between), comments after it on the same line, and its KDoc.
+   */
+  getComments({ maxBlankLines = 0 } = {}) {
+    const c = JSON.parse(K.comments(this.id, maxBlankLines));
+    return { leading: c.leading.map(comment), trailing: c.trailing.map(comment), kdoc: c.kdoc < 0 ? null : new KDoc(c.kdoc) };
+  }
+  is(kind) { const k = this.kind; return k === kind || (k === "DOC_COMMENT" && (kind === "KDOC" || kind === "KDoc")); }
   equals(other) { return other instanceof Node && other.id === this.id; }
   toString() { return this.text; }
+}
+
+/** A comment: kind "line" | "block" | "kdoc", text, content (without markers), range, node. */
+class Comment {
+  constructor(c) { this.node = new Node(c.id); this.kind = c.kind; this.content = c.content; this.range = [c.start, c.end]; }
+  get text() { return this.node.text; }
+  /** The parsed KDoc of a "kdoc" comment, else null. */
+  get kdoc() { return this.kind === "kdoc" ? new KDoc(this.node.id) : null; }
+}
+const comment = (c) => new Comment(c);
+
+/** A parsed KDoc: summary, sections ([{ tag, subject, text }] for its block tags), range, node. */
+class KDoc {
+  constructor(id) { this.node = new Node(id); this._info = null; }
+  get info() { return this._info || (this._info = JSON.parse(K.kdoc(this.node.id))); }
+  get summary() { return this.info.summary; }
+  get sections() { return this.info.sections; }
+  get content() { return this.info.content; }
+  get text() { return this.node.text; }
+  get range() { return this.node.range; }
+  /** The block tags named `tag` (without `@`). */
+  tags(tag) { return this.sections.filter((s) => s.tag === tag); }
+}
+
+/** The linted file: path (repo-relative, '/' separators), name, extension, packageName, imports, isScript, comments. */
+class File {
+  constructor() { this._info = null; this._comments = null; }
+  get info() { return this._info || (this._info = JSON.parse(K.fileInfo())); }
+  get path() { return this.info.path; }
+  get name() { return this.info.name; }
+  get extension() { return this.info.extension; }
+  get packageName() { return this.info.packageName; }
+  /** [{ fqName, alias, star }] */
+  get imports() { return this.info.imports; }
+  get isScript() { return this.info.isScript; }
+  /** All comments of the file, in text order. */
+  get comments() { return this._comments || (this._comments = JSON.parse(K.fileComments()).map(comment)); }
 }
 
 const type = (h) => (h < 0 ? null : new Type(h));
@@ -125,7 +172,8 @@ globalThis.__makeCtx = function (options, typed) {
   return {
     options,
     semantic: typed ? semantic : null,
-    report(node, message) { K.report(node.id, String(message)); },
+    get file() { return FILE || (FILE = new File()); },
+    report(node, message) { K.report((node instanceof Comment || node instanceof KDoc ? node.node : node).id, String(message)); },
   };
 };
 
