@@ -663,16 +663,18 @@ func (s Symbol) HasAnnotation(fqName string) bool {
 // Overridden are the directly overridden declarations.
 func (s Symbol) Overridden() []Symbol { return s.S.symbols(s.S.B.Overridden(s.H)) }
 
-// AllOverridden are all overridden declarations (transitively), each once.
+// AllOverridden are all overridden declarations (transitively), each once, never s itself.
 func (s Symbol) AllOverridden() []Symbol {
 	var out []Symbol
+	seen := map[SymbolHandle]bool{s.H: true}
 	stack := s.Overridden()
 	for len(stack) > 0 {
 		x := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if slices.ContainsFunc(out, func(o Symbol) bool { return o.H == x.H }) {
+		if seen[x.H] {
 			continue
 		}
+		seen[x.H] = true
 		stack = append(stack, x.Overridden()...)
 		out = append(out, x)
 	}

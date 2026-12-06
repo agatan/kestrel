@@ -258,7 +258,7 @@ const (
 	mName
 	mModifier
 	mCall
-	// mType: expression type, or the declared class of a class-like declaration.
+	// mType: expression type, or the declared class of a CLASS/OBJECT_DECLARATION.
 	mType
 	// mAnnotatedWith: the declared symbol or the resolved callee/reference has an annotation
 	// (FQ name).
@@ -709,8 +709,9 @@ func (m *customMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 		if !cx.hasSem {
 			return false
 		}
-		if s, ok := cx.sem.Declaration(n); ok && s.Kind().IsClassLike() {
-			return m.ty.matchesClass(s)
+		if k := t.Kind(n); k == CLASS || k == OBJECT_DECLARATION {
+			s, ok := cx.sem.Declaration(n)
+			return ok && s.Kind().IsClassLike() && m.ty.matchesClass(s)
 		}
 		ty, ok := cx.sem.ExpressionType(n)
 		return ok && m.ty.matches(ty)
