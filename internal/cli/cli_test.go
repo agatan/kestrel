@@ -128,6 +128,11 @@ func TestBadArgumentsExit2(t *testing.T) {
 		{"lint valid file", []string{"lint", "--base", dir, src}, -1, "1 files"},
 		{"lint valid dir", []string{"lint", "--base", dir, dir}, -1, "1 files"},
 		{"lint no path", []string{"lint", "--base", dir}, 0, "0 files"},
+		{"lint --base eats a flag", []string{"lint", "--base", "--bogus", src}, 2, "--base: stat --bogus"},
+		{"lint --base not a directory", []string{"lint", "--base", src, src}, 2, "is not a directory"},
+		{"lint --base without value", []string{"lint", "--base"}, 2, "usage:"},
+		{"lint --config without value", []string{"lint", "--base", dir, "--config"}, 2, "usage:"},
+		{"lint --format without value", []string{"lint", "--base", dir, src, "--format"}, 2, "usage:"},
 		{"check unknown flag", []string{"check", dir, "--unknown-flag"}, 2, "usage:"},
 		{"check --jdk-home without value", []string{"check", dir, "--jdk-home"}, 2, "usage:"},
 		{"check missing dir", []string{"check", filepath.Join(dir, "does-not-exist")}, 2, "does-not-exist"},
@@ -142,5 +147,37 @@ func TestBadArgumentsExit2(t *testing.T) {
 				t.Fatalf("code %d (want %d), stderr %q (want %q)", code, tc.code, errOut.String(), tc.msg)
 			}
 		})
+	}
+}
+
+// `--` ends the options of ktrs lint: a path after it may start with `-`.
+func TestLintEndOfOptions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "-dash.kt"), []byte("package com.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	run := func(args ...string) (int, string) {
+		var out, errOut bytes.Buffer
+		code := Run(Env{Args: append([]string{"lint", "--base", dir}, args...), Stdout: &out, Stderr: &errOut})
+		return code, errOut.String()
+	}
+	if code, stderr := run("--", "-dash.kt"); code == 2 || !strings.Contains(stderr, "1 files") {
+		t.Errorf("-- -dash.kt: exit %d, stderr %q", code, stderr)
+	}
+	if code, stderr := run("-dash.kt"); code != 2 || !strings.Contains(stderr, "unknown option -dash.kt") {
+		t.Errorf("-dash.kt: exit %d, stderr %q", code, stderr)
+	}
+	if code, stderr := run("--", "--missing.kt"); code != 2 || !strings.Contains(stderr, "--missing.kt") {
+		t.Errorf("-- --missing.kt: exit %d, stderr %q", code, stderr)
+	}
+}
+
+// --jdk-home takes a directory, never the next option: `--format json` still applies.
+func TestCheckJdkHomeWithoutValue(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := Run(Env{Args: []string{"check", t.TempDir(), "--jdk-home", "--format", "json"}, Stdout: &out, Stderr: &errOut})
+	if code != 2 || !strings.Contains(out.String(), `"exitCode": 2`) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
 	}
 }

@@ -57,10 +57,22 @@ func JdkImage() string {
 		return ""
 	}
 	modules := filepath.Join(home, "lib", "modules")
-	if _, err := os.Stat(modules); err != nil {
+	if jdkImageAt(modules) != nil {
 		return ""
 	}
 	return modules
+}
+
+// jdkImageAt checks that modules is a JDK runtime image: a regular file.
+func jdkImageAt(modules string) error {
+	info, err := os.Stat(modules)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", modules)
+	}
+	return nil
 }
 
 // findJdk is the JDK runtime image of the check: the one of home (--jdk-home) when given,
@@ -68,7 +80,7 @@ func JdkImage() string {
 func findJdk(home string) (string, error) {
 	if home != "" {
 		modules := filepath.Join(home, "lib", "modules")
-		if _, err := os.Stat(modules); err != nil {
+		if err := jdkImageAt(modules); err != nil {
 			return "", fmt.Errorf("--jdk-home %s is not a JDK (no runtime image lib/modules): %w", home, err)
 		}
 		return modules, nil

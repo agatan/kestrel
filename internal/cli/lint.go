@@ -31,9 +31,17 @@ func lintCommand(env Env, args []string) (code int) {
 		return &args[*i]
 	}
 	for i := 0; i < len(args); i++ {
-		switch a := args[i]; a {
+		a := args[i]
+		if a == "--" {
+			// The end of the options: the rest are paths, also those starting with `-`.
+			paths = append(paths, args[i+1:]...)
+			break
+		}
+		switch a {
 		case "--config":
-			configPath = next(&i)
+			if configPath = next(&i); configPath == nil {
+				return usage(env)
+			}
 		case "--rules":
 			r := next(&i)
 			if r == nil {
@@ -45,7 +53,9 @@ func lintCommand(env Env, args []string) (code int) {
 		case "--build-upon-default-config=false":
 			buildUpon = false
 		case "--base":
-			base = next(&i)
+			if base = next(&i); base == nil {
+				return usage(env)
+			}
 		case "--base-ref":
 			if baseRef = next(&i); baseRef == nil {
 				return usage(env)
@@ -61,10 +71,11 @@ func lintCommand(env Env, args []string) (code int) {
 		case "--auto-correct":
 			autoCorrect = true
 		case "--format":
-			format = ""
-			if f := next(&i); f != nil {
-				format = *f
+			f := next(&i)
+			if f == nil {
+				return usage(env)
 			}
+			format = *f
 		default:
 			if v, ok := strings.CutPrefix(a, "--base-ref="); ok {
 				baseRef = &v
@@ -119,6 +130,14 @@ func lintCommand(env Env, args []string) (code int) {
 	baseDir := ""
 	if base != nil {
 		baseDir = *base
+		// A value flag takes the next argument as is: `--base --bogus` fails here.
+		if info, err := os.Stat(baseDir); err != nil {
+			fmt.Fprintf(env.Stderr, "error: ktrs lint: --base: %v\n", err)
+			return 2
+		} else if !info.IsDir() {
+			fmt.Fprintf(env.Stderr, "error: ktrs lint: --base %s is not a directory\n", baseDir)
+			return 2
+		}
 	} else {
 		wd, err := os.Getwd()
 		if err != nil {

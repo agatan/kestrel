@@ -44,7 +44,7 @@ const usageText = `usage:
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
             [--base dir] [--baseline baseline.xml] [--format text|checkstyle] [--auto-correct]
-            [--detekt-version 1.23.8] [--base-ref GIT-REF] <paths...>
+            [--detekt-version 1.23.8] [--base-ref GIT-REF] [--] <paths...>
       Lint files without a Gradle project (detekt's default config unless --config).
       --base dir is the project directory (path filters are relative to it; detekt.yml and
       ktrs-rules.yml are looked up there);
@@ -167,7 +167,8 @@ func checkCommand(env Env, args []string) int {
 		case a == "--jdk-home" || strings.HasPrefix(a, "--jdk-home="):
 			v, ok := strings.CutPrefix(a, "--jdk-home=")
 			if !ok {
-				if i+1 >= len(args) {
+				// A flag is not a directory: `--jdk-home --format json` leaves --format to parse.
+				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 					bad = true
 					continue
 				}

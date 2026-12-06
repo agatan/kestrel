@@ -123,12 +123,46 @@ func (e *Engine) Finish(facts []Fact) ([]Issue, error) {
 	return issues, nil
 }
 
-// fileOf is path relative to the base (path itself outside of it).
+// fileOf is path relative to the base, `/`-separated (path itself outside of it).
 func (e *Engine) fileOf(path string) string {
-	if rel, ok := strings.CutPrefix(path, e.base); ok && e.base != "" && strings.HasPrefix(rel, "/") {
-		return strings.TrimLeft(rel, "/")
+	rel, ok := e.underBase(path)
+	if !ok {
+		return path
 	}
-	return path
+	return rel
+}
+
+// underBase is path relative to the base (both made absolute and clean; ok false without a
+// base, or for the base itself and paths outside of it, `..` escapes included).
+func (e *Engine) underBase(file string) (string, bool) {
+	if e.base == "" {
+		return "", false
+	}
+	base, err := filepath.Abs(e.base)
+	if err != nil {
+		return "", false
+	}
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", false
+	}
+	if rel, ok := relUnder(base, abs); ok {
+		return rel, true
+	}
+	// The CLI's base has its symlinks resolved, a relative path is made absolute through the
+	// working directory as the shell spells it (/var vs /private/var on macOS).
+	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
+		return relUnder(base, real)
+	}
+	return "", false
+}
+
+func relUnder(base, abs string) (string, bool) {
+	rel, err := filepath.Rel(base, abs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
 }
 
 // moduleOf is the module of a linted file: Engine.Modules, else (ktrs lint, no Gradle model)
@@ -140,12 +174,12 @@ func (e *Engine) moduleOf(file string) string {
 	if m, ok := e.Modules[file]; ok {
 		return m
 	}
-	rel := e.fileOf(file)
-	if rel == file && e.base != "" {
+	rel, ok := e.underBase(file)
+	if !ok {
 		return ""
 	}
 	dir := path.Dir(rel)
-	if dir == "." || dir == "/" {
+	if dir == "." {
 		return ""
 	}
 	if m := e.buildModuleOf(dir); m != "" {
@@ -161,7 +195,7 @@ func (e *Engine) moduleOf(file string) string {
 // buildModuleOf is the nearest of dir and its parents below the base that has a build file
 // ("": none), cached per directory: one lookup per directory of the linted files.
 func (e *Engine) buildModuleOf(dir string) string {
-	if dir == "." || dir == "/" || dir == "" {
+	if dir == "." {
 		return ""
 	}
 	e.moduleDirsMu.Lock()

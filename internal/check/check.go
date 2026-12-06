@@ -106,12 +106,6 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	}
 	// A compilation that is not checked is never a pass.
 	uncheckedCompilations := len(p.Failed) > 0
-	// Without the JDK's classes every java.* reference is unresolved: a flood of false errors.
-	jdk, err := findJdk(o.JdkHome)
-	if err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 2
-	}
 	// Pass/fail follows the project's detekt autoCorrect like Gradle; files are only written
 	// with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.
 	var groups []*lintGroup
@@ -156,6 +150,16 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			g.engine.BaseRevision = rev
 			// The base versions of the files are part of the results: the commit keys them.
 			g.key = newHasher("base-ref").key(g.key).str(rev.Commit).finish()
+		}
+	}
+	// Type resolution (a compilation to check, a lint with type resolution) without the JDK's
+	// classes leaves every java.* reference unresolved: a flood of false errors. An untyped lint
+	// needs no JDK.
+	jdk := ""
+	if len(p.Sessions) > 0 || slices.ContainsFunc(groups, func(g *lintGroup) bool { return g.typed }) {
+		if jdk, err = findJdk(o.JdkHome); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2
 		}
 	}
 	warn := func(msg string) { fmt.Fprintf(stderr, "warning: %s\n", msg) }

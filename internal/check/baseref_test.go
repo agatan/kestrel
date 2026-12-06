@@ -23,7 +23,6 @@ func gitIn(t *testing.T, dir string, args ...string) {
 // ktrs check --base-ref: custom rules see the base revision; the commit is part of the cached
 // lint results' keys (a moved base or no base never reuses a result of another).
 func TestCheckBaseRef(t *testing.T) {
-	requireJdk(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "lib/src/com/example/api/Api.kt")
 	write := func(p, text string) {
