@@ -731,10 +731,10 @@ func (s *FileSemantic) callInfo(node NodeID, r exprRef) (api.CallInfo, bool) {
 			}
 		}
 		if resolved.DispatchReceiver != 0 {
-			info.ImplicitReceiver, _ = boundThis(arena, resolved.DispatchReceiver, true)
+			info.DispatchReceiverOwner, _ = boundThis(arena, resolved.DispatchReceiver, true)
 		}
-		if info.ImplicitReceiver.Kind == 0 && resolved.ExtensionReceiver != 0 {
-			info.ImplicitReceiver, _ = boundThis(arena, resolved.ExtensionReceiver, true)
+		if resolved.ExtensionReceiver != 0 {
+			info.ExtensionReceiverOwner, _ = boundThis(arena, resolved.ExtensionReceiver, true)
 		}
 	}
 	if expr.Ty != 0 {

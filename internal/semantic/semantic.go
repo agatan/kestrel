@@ -316,7 +316,30 @@ type CallInfo struct {
 	IsImplicitInvoke                      bool
 	ReturnType                            TypeHandle
 	HasReturnType                         bool
-	ImplicitReceiver                      ReceiverOwner
+	// DispatchReceiverOwner and ExtensionReceiverOwner are the owners of the implicit `this`
+	// passed as that receiver (Kind 0: the receiver is explicit or absent).
+	DispatchReceiverOwner, ExtensionReceiverOwner ReceiverOwner
+}
+
+// ReceiverKind is how a call's dispatch or extension receiver is passed.
+type ReceiverKind uint8
+
+const (
+	// ReceiverNone: the call has no such receiver.
+	ReceiverNone ReceiverKind = iota
+	// ReceiverExplicit: written at the call site (`a.f()`, `Orders.id`).
+	ReceiverExplicit
+	// ReceiverImplicitThis: the implicit `this` of a class, object or extension function.
+	ReceiverImplicitThis
+	// ReceiverImplicitLambda: the implicit `this` of a lambda with receiver.
+	ReceiverImplicitLambda
+)
+
+var receiverKindNames = [...]string{"none", "explicit", "implicitThis", "implicitLambdaReceiver"}
+
+func (k ReceiverKind) String() string { return receiverKindNames[k] }
+func (k ReceiverKind) IsImplicit() bool {
+	return k == ReceiverImplicitThis || k == ReceiverImplicitLambda
 }
 
 type SmartCastInfo struct {
@@ -378,6 +401,11 @@ type Backend interface {
 	InspectDeclaration(s SymbolHandle, visitor func(t *syntax.Tree, node syntax.NodeID, sem Semantic)) bool
 	DeclaredMembers(class SymbolHandle) []SymbolHandle
 	MemberScopeCallables(class SymbolHandle) []SymbolHandle
+	// EnumEntries of an enum class in declaration order.
+	EnumEntries(class SymbolHandle) []SymbolHandle
+	// SealedInheritors are the direct subclasses of a sealed class or interface (source classes:
+	// those of the analyzed module).
+	SealedInheritors(class SymbolHandle) []SymbolHandle
 }
 
 // Semantic is the rule-facing view of a Backend.
@@ -715,6 +743,13 @@ func (s Symbol) DeclaredMembers() []Symbol { return s.S.symbols(s.S.B.DeclaredMe
 // MemberScopeCallables are the member functions and properties including inherited ones.
 func (s Symbol) MemberScopeCallables() []Symbol { return s.S.symbols(s.S.B.MemberScopeCallables(s.H)) }
 
+// EnumEntries of an enum class in declaration order (none for other symbols).
+func (s Symbol) EnumEntries() []Symbol { return s.S.symbols(s.S.B.EnumEntries(s.H)) }
+
+// SealedInheritors are the direct subclasses of a sealed class or interface (none for other
+// symbols); for source classes those of the analyzed module.
+func (s Symbol) SealedInheritors() []Symbol { return s.S.symbols(s.S.B.SealedInheritors(s.H)) }
+
 // Call is a resolved call (KaCallableMemberCall).
 type Call struct {
 	S    Semantic
@@ -748,8 +783,34 @@ func (c Call) ArgumentsOf(index uint32) []syntax.NodeID {
 
 func (c Call) ReturnType() (Type, bool) { return Type{c.S, c.Info.ReturnType}, c.Info.HasReturnType }
 
-// ImplicitReceiver is the owner of the implicit receiver used by the call (Kind 0: none).
-func (c Call) ImplicitReceiver() ReceiverOwner { return c.Info.ImplicitReceiver }
+// ImplicitReceiver is the owner of the implicit receiver used by the call: the dispatch
+// receiver's, else the extension receiver's (Kind 0: none).
+func (c Call) ImplicitReceiver() ReceiverOwner {
+	if c.Info.DispatchReceiverOwner.Kind != 0 {
+		return c.Info.DispatchReceiverOwner
+	}
+	return c.Info.ExtensionReceiverOwner
+}
+
+func (c Call) DispatchReceiverKind() ReceiverKind {
+	return c.receiverKind(c.Info.HasDispatchReceiver, c.Info.DispatchReceiverOwner)
+}
+
+func (c Call) ExtensionReceiverKind() ReceiverKind {
+	return c.receiverKind(c.Info.HasExtensionRecv, c.Info.ExtensionReceiverOwner)
+}
+
+func (c Call) receiverKind(has bool, owner ReceiverOwner) ReceiverKind {
+	switch {
+	case !has:
+		return ReceiverNone
+	case owner.Kind == 0:
+		return ReceiverExplicit
+	case owner.Kind == OwnerExtensionReceiverOf && c.S.Symbol(owner.Symbol).Kind() == KindAnonymousFunction:
+		return ReceiverImplicitLambda
+	}
+	return ReceiverImplicitThis
+}
 
 func (c Call) TypeArguments() []Type {
 	out := make([]Type, len(c.Info.TypeArguments))

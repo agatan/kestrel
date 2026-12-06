@@ -116,6 +116,7 @@ node kinds and token texts must be equal; whitespace, comments and list commas a
 | Key | Meaning |
 |---|---|
 | `callee` | FQ name(s) of the resolved callee or of a declaration it overrides, directly or transitively (`java.time.LocalDate.now`; constructors `a.B.<init>`); `*` is a wildcard. `a.Db.transaction` also matches calls of `transaction` overrides in implementations of `a.Db`, not same-named members of unrelated classes |
+| `receiver` | how the receivers are passed: `explicit` (the dispatch or extension receiver is written at the call site, `Orders.id`), `implicit` (none is written and one is an implicit `this` of a class, object, extension function or lambda with receiver), `none` (no receiver: top-level functions, Java statics) |
 | `receiverType` | type of the extension receiver, else of the dispatch receiver |
 | `returnType` | substituted return type |
 | `argumentCount` | number of arguments written at the call site (incl. a trailing lambda) |
@@ -176,19 +177,97 @@ API (all handles are lazy: properties call into ktrs when read):
 - `ctx.report(node, message)`; `ctx.options`: the rule's detekt.yml entry as an object;
   `ctx.semantic` (`null` unless `requiresTypes`), mirroring the resolver's semantic view (`internal/resolve/semantic`):
   - `call(node)` → `{ kind: "function" | "variable" | "reference", fqName, symbol,
-    dispatchReceiver, extensionReceiver, returnType, arguments: [{ node, parameter }],
-    typeArguments, implicitInvoke }` or `null`;
+    dispatchReceiver, extensionReceiver, dispatchReceiverKind, extensionReceiverKind,
+    implicitReceiverSymbol, returnType, arguments: [{ node, parameter }], typeArguments,
+    implicitInvoke }` or `null` (receiver kinds: see "Semantic helpers for typed rules" below);
+  - `whenInfo(node)`: the cases of a `when` (below);
   - `typeOf(node)` (expressions after smart casts, and type references), `reference(node)`,
     `declaration(node)`, `diagnostics(node)` (`[{ factory, message }]`);
   - types: `fqName`, `nullable` (written `?`), `canBeNull`, `platform`, `arguments`,
-    `isSubtypeOf(fqName)`, `toString()`;
+    `isSubtypeOf(fqName)`, `classSymbol` (the symbol of the type's class, or `null`), `toString()`;
   - symbols: `kind`, `name`, `fqName`, `id`, `containingClass`, `origin`, `visibility`,
     `modality`, `modifiers`, `isExtension`, `annotations` (`[{ fqName, arguments }]`),
     `hasAnnotation(fq)`, `parameters` (`[{ name, type, hasDefaultValue, vararg }]`),
     `returnType`, `overridden` (directly overridden declarations), `allOverridden` (directly or
     transitively overridden, each once), `supertypes` (declared direct supertypes of a class-like
     symbol, `[]` otherwise), `isSubtypeOf(fqName)` (a class-like symbol that is `fqName` or
-    extends/implements it, directly or transitively; `false` for other symbols).
+    extends/implements it, directly or transitively; `false` for other symbols), `classKind`,
+    `isData`, `isValue`, `isSealed`, `isCompanion`, `members(options)`, `enumEntries`,
+    `sealedSubclasses` (below).
+
+#### Semantic helpers for typed rules (WS-5)
+
+Receivers, class shape and `when` cases, for rules that need more than the callee and types.
+
+**Receiver kinds.** `call.dispatchReceiverKind` and `call.extensionReceiverKind` are each one
+of `"explicit"` (written at the call site: `b.get()`, `Orders.id`, `1.plusV()`),
+`"implicitThis"` (the implicit `this` of a class, object or extension function),
+`"implicitLambdaReceiver"` (the implicit `this` of a lambda with receiver: `with(b) { get() }`)
+or `"none"` (the call has no such receiver). `call.implicitReceiverSymbol` is the symbol whose
+implicit `this` was used — the class or object, the extension function, or the lambda (kind
+`AnonymousFunction`); the dispatch receiver's owner wins when both receivers are implicit;
+`null` when neither is. Tier 1 has the coarser `call: { receiver: explicit | implicit | none }`.
+
+```yaml
+  - id: ImplicitColumn            # `id` resolved through the table object's `this`, not `Orders.id`
+    message: qualify the column with its table
+    match:
+      kind: REFERENCE_EXPRESSION  # a property access; a bare `call` visits CALL_EXPRESSION only
+      call: { receiver: implicit, returnType: com.example.repo.Column }
+      inside: { kind: LAMBDA_EXPRESSION }
+```
+
+**Class shape.** On class-like symbols (from `declaration(node)`, `reference(node)`,
+`type.classSymbol`, ...):
+
+| Property | Value |
+|---|---|
+| `classKind` | `"class"`, `"interface"`, `"enum"`, `"enumEntry"`, `"object"` (also anonymous objects and companions), `"annotation"`; `null` for functions, properties and type aliases |
+| `isData`, `isValue`, `isSealed`, `isCompanion` | the class is a `data`/`value` class, `sealed` (class or interface), a `companion object` |
+| `members()` | declared members as symbols (`kind`, `name`, `fqName`, ...): constructors, functions, properties, enum entries, nested classes, including compiler-generated ones (`copy`, `componentN`, `values`, `entries`) |
+| `members({ inherited: true })` | the declared members, then the inherited functions and properties of the member scope |
+| `enumEntries` | entry names of an enum class in declaration order (`["ADMIN", "MEMBER"]`), `[]` otherwise |
+| `sealedSubclasses` | direct subclasses of a sealed class or interface as symbols; for a source class those of the analyzed module (Kotlin requires them in the same module and package) |
+
+`origin` (`"Source"`, `"Library"`, `"JavaLibrary"`, ...) tells source classes from library ones.
+
+```js
+// Non-scalar parameters of API classes must be source classes named *Input; enums are exempt.
+FUN(node, ctx) {
+  const f = ctx.semantic.declaration(node);
+  if (!f?.containingClass) return;
+  for (const p of f.parameters) {
+    const c = p.type?.classSymbol;
+    if (c && c.origin === "Source" && c.classKind !== "enum" && !c.name.endsWith("Input")) {
+      ctx.report(node, `${p.name}: ${c.name} is not an *Input class`);
+    }
+  }
+},
+```
+
+**`when` cases.** `ctx.semantic.whenInfo(node)` on a `WHEN` node (else `null`) returns:
+
+| Field | Value |
+|---|---|
+| `subjectType` | the type of the subject expression or of `when (val x = ...)`; `null` without a subject |
+| `subjectKind` | `"enum"`, `"sealed"`, `"boolean"`, or `"other"` (no closed set of cases) |
+| `hasElse` | the `when` has an `else` branch |
+| `entries` | the cases of the subject: enum entry names, FQ names of the direct sealed subclasses, or `"true"`, `"false"`; plus `"null"` for a nullable subject; `[]` for `"other"` |
+| `coveredEntries` | the entries a branch names: `Role.ADMIN`/`ADMIN`, `is T` (covers the entries that are `T` or its subtypes), `Obj` (an object compared by equality), `true`/`false`, `null`/`is T?`; a sealed subclass that is itself sealed is covered when all its subclasses are. Branches with a guard (`is A if cond`) and negated `!is` cover nothing; `else` covers nothing |
+| `missingEntries` | the other entries, in entry order |
+| `exhaustive` | an `else` branch, no missing entry, or the compiler found the `when` exhaustive |
+
+```js
+// A when over an enum must not hide a sentinel entry in `else`.
+WHEN(node, ctx) {
+  const w = ctx.semantic.whenInfo(node);
+  if (w.subjectKind === "enum" && w.hasElse && w.missingEntries.includes("UNKNOWN")) {
+    ctx.report(node, "UNKNOWN is absorbed by else");
+  }
+},
+```
+
+Tests: `internal/harness/customlint_semantic_test.go`.
 
 Script rules are configured, suppressed (`@Suppress("Id")`), path-filtered and reported like
 built-in rules. A script error stops the run with the script's message and stack.

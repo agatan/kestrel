@@ -1172,3 +1172,32 @@ func (s *FileSemantic) otherFile(file sema.FileId, tree *Tree) *FileSemantic {
 	s.others[file] = o
 	return o
 }
+
+func (s *FileSemantic) EnumEntries(h api.SymbolHandle) []api.SymbolHandle {
+	if h.Kind != api.HandleClass {
+		return nil
+	}
+	m, ok := sema.ClassSymbol(h.ID).Data().Members.Get()
+	if !ok || m == nil {
+		return nil
+	}
+	out := make([]api.SymbolHandle, len(m.EnumEntries))
+	for i, e := range m.EnumEntries {
+		out[i] = api.CallableHandle(uint32(e))
+	}
+	return out
+}
+
+func (s *FileSemantic) SealedInheritors(h api.SymbolHandle) []api.SymbolHandle {
+	if h.Kind != api.HandleClass {
+		return nil
+	}
+	ids, _ := sema.ClassSymbol(h.ID).Data().SealedInheritors.Get()
+	var out []api.SymbolHandle
+	for _, id := range ids {
+		if c, ok := s.classSymbol(id); ok {
+			out = append(out, api.ClassHandle(uint32(c)))
+		}
+	}
+	return out
+}

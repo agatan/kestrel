@@ -303,6 +303,22 @@ type callMatcher struct {
 	argMatchers              []*customMatcher
 	calleeAnnotatedWith      string
 	hasCalleeAnnotatedWith   bool
+	// receiver: "" (any), "explicit", "implicit" or "none" (callReceiverMode).
+	receiver string
+}
+
+// callReceiverMode is how a call passes its receivers: "explicit" when the dispatch or the
+// extension receiver is written at the call site, else "implicit" when one is an implicit
+// `this`, else "none".
+func callReceiverMode(c semantic.Call) string {
+	d, e := c.DispatchReceiverKind(), c.ExtensionReceiverKind()
+	switch {
+	case d == semantic.ReceiverExplicit || e == semantic.ReceiverExplicit:
+		return "explicit"
+	case d.IsImplicit() || e.IsImplicit():
+		return "implicit"
+	}
+	return "none"
 }
 
 type typeMatcher struct {
@@ -407,6 +423,11 @@ func compileCall(y *YAML) (*callMatcher, error) {
 			c.argumentCount = int(v.Int)
 		case "missingArgument":
 			c.missingArgument, err = yamlStringList(v, "missingArgument")
+		case "receiver":
+			if v.Kind != YString || (v.Str != "explicit" && v.Str != "implicit" && v.Str != "none") {
+				return nil, errors.New("`receiver` must be explicit, implicit or none")
+			}
+			c.receiver = v.Str
 		case "annotatedWith":
 			if v.Kind != YString {
 				return nil, errors.New("`annotatedWith` must be a FQ annotation name")
@@ -437,7 +458,7 @@ func compileCall(y *YAML) (*callMatcher, error) {
 				c.argKeys, c.argMatchers = append(c.argKeys, key), append(c.argMatchers, m)
 			}
 		default:
-			return nil, fmt.Errorf("unknown call predicate `%s` (expected callee, receiverType, returnType, argumentCount, missingArgument, arguments, annotatedWith)", key)
+			return nil, fmt.Errorf("unknown call predicate `%s` (expected callee, receiver, receiverType, returnType, argumentCount, missingArgument, arguments, annotatedWith)", key)
 		}
 		if err != nil {
 			return nil, err
@@ -836,6 +857,9 @@ func (c *callMatcher) matches(cx *customCx, n NodeID, env *patternEnv) bool {
 	}
 	symbol := call.Symbol()
 	if len(c.callee) > 0 && !c.calleeMatches(symbol) {
+		return false
+	}
+	if c.receiver != "" && callReceiverMode(call) != c.receiver {
 		return false
 	}
 	if c.receiverType != nil {
