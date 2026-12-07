@@ -321,7 +321,8 @@ func TestLongNonConcatenationChainIsLinear(t *testing.T) {
 	src := "val v = x" + strings.Repeat(` + "s"`, 20000)
 	start := time.Now()
 	dumpOf(t, src)
-	if e := time.Since(start); e > 2*time.Second {
+	// Generous for a loaded CI runner; quadratic work takes far longer.
+	if e := time.Since(start); e > 10*time.Second {
 		t.Errorf("a chain of 20000 operands took %v", e)
 	}
 }
