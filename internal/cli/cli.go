@@ -24,6 +24,7 @@ const usageText = `usage:
              [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF] [--jdk-home DIR]
              [--builtin-rules LIST | --custom-only] [--detekt-config detekt.yml]
              [--baseline FILE] [--write-baseline FILE] [--fail-on-stale-baseline]
+             [--explain-cache]
       Type-check (kotlinc's diagnostics) and lint (custom rules, with type resolution) a
       Gradle project from its model (build/kestrel/model.json). ` + "`./gradlew kestrelCheck`" + ` (Gradle
       plugin ` + "`dev.kestrel`" + ` on the root project) runs the source generators (KSP, ...), exports
@@ -39,6 +40,8 @@ const usageText = `usage:
                        a .xml path); they are not reported
       --fail-on-stale-baseline  baseline entries that suppressed no finding fail the run (exit 1;
                        also failOnStaleBaseline: true of kestrel.yml); for full runs only
+      --explain-cache  print on stderr the cache hits and why each missed session missed
+                       (changed sources, classpath entries, upstream sessions, settings)
       --fix            write detekt/ktlint and custom rule auto-corrections to the files
                        (alias --auto-correct)
       --types-only     kotlinc's diagnostics only: skip the lint (alias --no-lint); the exit code
@@ -142,6 +145,7 @@ type checkOptions struct {
 	baseline      string
 	writeBaseline string
 	failOnStale   bool
+	explainCache  bool
 }
 
 func checkCommand(env Env, args []string) int {
@@ -209,6 +213,8 @@ func checkCommand(env Env, args []string) int {
 			opts.builtinRules = &lint.BuiltinRules{}
 		case a == "--fail-on-stale-baseline":
 			opts.failOnStale = true
+		case a == "--explain-cache":
+			opts.explainCache = true
 		case flagValue(args, &i, "--builtin-rules", &builtinRules, &bad):
 			if builtinRules == "" {
 				continue
@@ -298,7 +304,7 @@ func checkCommand(env Env, args []string) int {
 		baseRef = *opts.baseRef
 	}
 	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, JdkHome: opts.jdkHome,
-		BuiltinRules: opts.builtinRules, DetektConfig: opts.detektConfig, Baseline: opts.baseline, WriteBaseline: opts.writeBaseline, FailOnStaleBaseline: opts.failOnStale,
+		BuiltinRules: opts.builtinRules, DetektConfig: opts.detektConfig, Baseline: opts.baseline, WriteBaseline: opts.writeBaseline, FailOnStaleBaseline: opts.failOnStale, ExplainCache: opts.explainCache,
 		Version: Version}, env.Stdout, env.Stderr)
 }
 

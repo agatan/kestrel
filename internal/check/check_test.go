@@ -270,13 +270,16 @@ func TestCacheWritesDoNotFollowSymlinks(t *testing.T) {
 	}
 }
 
-// A class directory with a symbolic link loop has a finite metadata key.
-func TestStatKeyOfASymlinkLoop(t *testing.T) {
+// A class directory with a symbolic link loop has finite metadata and content keys.
+func TestTreeKeysOfASymlinkLoop(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Symlink(dir, filepath.Join(dir, "loop")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := statKey(dir); err != nil {
+	if _, _, err := treeMetadata(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := treeContent(dir); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,6 +49,9 @@ type Options struct {
 	// FailOnStaleBaseline: baseline entries that suppressed no finding fail the run
 	// (--fail-on-stale-baseline; also `failOnStaleBaseline: true` of kestrel.yml).
 	FailOnStaleBaseline bool
+	// ExplainCache prints on stderr why each session missed the type-check cache
+	// (--explain-cache).
+	ExplainCache bool
 	// Version is the kestrel version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
@@ -220,14 +224,14 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		fp = nil
 	} else {
 		parsed = fp.contents.trees
-		if fp.contents.read > 0 || len(fp.contents.known) != len(st.files) {
-			if err := st.saveFiles(fp.contents); err != nil {
+		if fp.contents.read > 0 || len(fp.contents.known) != len(st.files) || fp.binaries.hashed > 0 || len(fp.binaries.known) != len(st.binaries) {
+			if err := st.saveFiles(fp.contents, fp.binaries); err != nil {
 				warn("the file hash cache was not saved: " + err.Error())
 			}
 		}
 		for i, s := range p.Sessions {
 			cached, ok := st.sessions[s.Name]
-			analyze[i] = !ok || cached.key != fp.sessions[i]
+			analyze[i] = !ok || cached.inputs != fp.sessions[i]
 		}
 	}
 	tFingerprints := time.Since(t0)
@@ -248,7 +252,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			h := newHasher("lint").key(fp.environment).key(g.key).str(f).key(fp.contents.keys[f])
 			if g.typed {
 				for _, s := range containing[f] {
-					h.key(fp.sessions[s])
+					h.key(fp.sessions[s].key())
 				}
 			}
 			k := h.finish()
@@ -264,6 +268,9 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			}
 		}
 		lintKeys[gi] = keys
+	}
+	if o.ExplainCache && fp != nil {
+		explainCache(p, st, fp, analyze, stderr)
 	}
 	nAnalyzed := 0
 	for _, a := range analyze {
@@ -322,7 +329,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			var entries []typesSession
 			for i, s := range p.Sessions {
 				if !reports[i].Incomplete {
-					entries = append(entries, typesSession{s.Name, fp.sessions[i].String(), reports[i]})
+					entries = append(entries, typesSession{s.Name, fp.sessions[i], reports[i]})
 				}
 			}
 			if err := st.saveTypes(entries); err != nil {
@@ -397,7 +404,8 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 type fingerprintSet struct {
 	environment Key
 	contents    *contents
-	sessions    []Key
+	binaries    *binaries
+	sessions    []sessionInputs
 }
 
 // fingerprints are the cache keys of the sessions and the contents of their sources and of the
@@ -410,10 +418,23 @@ func fingerprints(p *project.Project, jdk string, lintFiles []string, st *store)
 		}
 		names[s.Name] = true
 	}
-	environment, err := environmentKey(jdk)
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("the kestrel executable: %w", err)
+	}
+	bins := []string{exe}
+	if jdk != "" {
+		bins = append(bins, jdk)
+	}
+	for _, s := range p.Sessions {
+		bins = append(bins, s.BinaryClasspath...)
+	}
+	slices.Sort(bins)
+	b, err := binaryKeys(slices.Compact(bins), st.binaries)
 	if err != nil {
 		return nil, err
 	}
+	environment := environmentKey(exe, jdk, b)
 	var paths []string
 	for _, s := range p.Sessions {
 		paths = append(paths, s.KotlinSources...)
@@ -426,11 +447,11 @@ func fingerprints(p *project.Project, jdk string, lintFiles []string, st *store)
 	if err != nil {
 		return nil, err
 	}
-	keys, err := sessionKeys(p, environment, c)
+	inputs, err := sessionKeys(p, environment, c, b)
 	if err != nil {
 		return nil, err
 	}
-	return &fingerprintSet{environment, c, keys}, nil
+	return &fingerprintSet{environment, c, b, inputs}, nil
 }
 
 // printTypeReport prints the type-check report of all sessions (in session order):

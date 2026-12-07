@@ -198,8 +198,22 @@ The agent then uses it when you ask it to add, debug or review `kestrel.yml`,
   1.23.8. Rules shipped in detekt plugin jars (JVM) do not run; `kestrel check` warns about their
   active rules, and they can be ported as custom rules.
 - **Incremental cache** (`build/kestrel/cache/`): output and exit code are byte-identical to an
-  uncached run; a session is re-analyzed only when its sources or the declarations of a
-  compilation it depends on change.
+  uncached run; a session is re-analyzed only when the contents of its sources or binary
+  classpath, its settings, or the declarations of a compilation it depends on change. Keys are
+  content hashes, so the directory can be restored on another machine (for example with
+  `actions/cache` keyed by the Gradle files) and still hit although every file has a new
+  modification time. `kestrel check --explain-cache` prints on stderr the hits and why each
+  missed session missed, sessions with the same reasons grouped:
+
+  ```
+  cache: 1 hits, 2 misses of 3 sessions
+  cache: session :core:compileKotlin: miss (source changed: core/src/main/kotlin/com/example/Foo.kt)
+  cache: 2 sessions: miss (upstream export changed: :core:compileKotlin): :app:compileKotlin, :web:compileKotlin
+  ```
+
+  Other reasons: `classpath changed: <jar or class directory>`, `settings changed`,
+  `environment changed: kestrel executable or JDK`, `no cached entry`, and `typed lint results
+  not cached` (the session hit, but files linted with type resolution have no cached result).
 - **Configuration cache.** `kestrelModelPart`, `kestrelModel`, `kestrelCheck` and the skipping of compiled
   outputs are compatible; opt in with `org.gradle.configuration-cache=true` or
   `--configuration-cache`. The consumer's own build logic must be compatible too.

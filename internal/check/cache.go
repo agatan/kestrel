@@ -1,6 +1,7 @@
 package check
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,22 +22,30 @@ import (
 )
 
 // The persistent cache of `kestrel check` (`<project>/build/kestrel/cache/`). A session's
-// type-check report is reused only when its fingerprint is unchanged: the fingerprint covers
-// the kestrel executable, the JDK image, the compilation's settings, the contents of its Kotlin
-// and Java sources, the metadata of its binary classpath, and the declaration-level text
-// (abiKey; Java sources: their content) of the sources of the sessions it depends on,
-// transitively. File metadata (device, inode, size,
-// modification and change times) stands for the contents of jars, class directories and the
-// executable, as in Gradle's up-to-date checks.
+// type-check report is reused only when its inputs are unchanged: the kestrel executable, the JDK
+// image, the compilation's settings, the contents of its Kotlin and Java sources and of its
+// binary classpath, and the declaration-level text (abiKey; Java sources: their content) of the
+// sources of the sessions it depends on, transitively. Every key is of contents, never of file
+// metadata nor of where the executable, the JDK or a jar is: a cache restored on another machine
+// with the same checkout path, where every file has a new modification time, still hits. File metadata only memoizes contents (files.json): a file
+// whose metadata is the one recorded is not read again.
 
 // cacheFormat is bumped when the meaning of cached values changes without a change of the
 // executable.
-const cacheFormat = "kestrel-go-check-cache-1"
+const cacheFormat = "kestrel-go-check-cache-2"
 
 // Key is a 128-bit hash (SHA-256, truncated).
 type Key [16]byte
 
 func (k Key) String() string { return hex.EncodeToString(k[:]) }
+
+func (k Key) MarshalText() ([]byte, error) { return []byte(k.String()), nil }
+
+func (k *Key) UnmarshalText(b []byte) error {
+	var err error
+	*k, err = parseKey(string(b))
+	return err
+}
 
 func parseKey(s string) (Key, error) {
 	var k Key
@@ -88,17 +98,88 @@ func (h *hasher) finish() Key {
 	return k
 }
 
-// statKey is a path's metadata: missing, or size and modification time (directories: of every
-// entry below them).
-func statKey(path string) (Key, error) {
-	h := newHasher("stat")
-	err := statInto(path, h, map[[2]uint64]bool{})
+// treeMetadata is the size and modification time of every file below a path by relative path
+// (missing: none) and the latest of those times: the memo key of treeContent. Only size and
+// modification time, which archive tools and actions/cache restore, so a restored Gradle cache
+// is not hashed again.
+func treeMetadata(path string) (Key, time.Time, error) {
+	h := newHasher("tree metadata")
+	var latest time.Time
+	err := walkTree(path, h, map[[2]uint64]bool{}, func(p string) error {
+		info, err := os.Stat(p)
+		if err != nil {
+			return err
+		}
+		h.u64(uint64(info.Size())).u64(uint64(info.ModTime().UnixNano()))
+		if info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+		return nil
+	})
+	return h.finish(), latest, err
+}
+
+// treeContent is the content key of a jar, class directory or executable: missing, or the
+// contents of the files below it by relative path (not of where it is, nor its metadata).
+func treeContent(path string) (Key, error) {
+	h := newHasher("tree content")
+	err := walkTree(path, h, map[[2]uint64]bool{}, func(p string) error {
+		k, err := fileContent(p)
+		h.key(k)
+		return err
+	})
 	return h.finish(), err
 }
 
-// statInto hashes the metadata of path; directories reached again through a symbolic link loop
-// (by device and inode) are hashed as such instead of being walked forever.
-func statInto(path string, h *hasher, visiting map[[2]uint64]bool) error {
+// fileContent is the content key of a file; of a jar or zip, of its entries' names and
+// uncompressed contents in name order, so a jar repacked with new entry timestamps (Gradle's jar
+// task keeps the files' times) has the same key.
+func fileContent(path string) (Key, error) {
+	if ext := filepath.Ext(path); ext == ".jar" || ext == ".zip" {
+		if z, err := zip.OpenReader(path); err == nil {
+			k, err := zipContent(&z.Reader)
+			if err := errors.Join(err, z.Close()); err == nil {
+				return k, nil
+			}
+		}
+		// Not a readable archive: its bytes stand for it.
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return Key{}, err
+	}
+	d := sha256.New()
+	_, err = io.Copy(d, f)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return Key{}, err
+	}
+	return newHasher("file content").bytes(d.Sum(nil)).finish(), nil
+}
+
+func zipContent(z *zip.Reader) (Key, error) {
+	entries := slices.Clone(z.File)
+	slices.SortStableFunc(entries, func(a, b *zip.File) int { return strings.Compare(a.Name, b.Name) })
+	h := newHasher("zip content").u64(uint64(len(entries)))
+	d := sha256.New()
+	for _, e := range entries {
+		r, err := e.Open()
+		if err != nil {
+			return Key{}, fmt.Errorf("%s: %w", e.Name, err)
+		}
+		d.Reset()
+		_, err = io.Copy(d, r)
+		if err := errors.Join(err, r.Close()); err != nil {
+			return Key{}, fmt.Errorf("%s: %w", e.Name, err)
+		}
+		h.str(e.Name).bytes(d.Sum(nil))
+	}
+	return h.finish(), nil
+}
+
+// walkTree hashes the structure of path into h, calling file for every file in name order;
+// directories reached again through a symbolic link loop (by device and inode) are hashed as
+// such instead of being walked forever.
+func walkTree(path string, h *hasher, visiting map[[2]uint64]bool, file func(string) error) error {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		h.str("missing")
@@ -108,8 +189,8 @@ func statInto(path string, h *hasher, visiting map[[2]uint64]bool) error {
 		return err
 	}
 	if !info.IsDir() {
-		h.str("file").u64(uint64(info.Size())).u64(uint64(info.ModTime().UnixNano()))
-		return nil
+		h.str("file")
+		return file(path)
 	}
 	h.str("dir")
 	if id, ok := fileIdentity(info); ok {
@@ -124,49 +205,91 @@ func statInto(path string, h *hasher, visiting map[[2]uint64]bool) error {
 	if err != nil {
 		return err
 	}
+	h.u64(uint64(len(entries)))
 	for _, e := range entries { // sorted by name
-		p := filepath.Join(path, e.Name())
-		h.str(p)
-		if err := statInto(p, h, visiting); err != nil {
+		h.str(e.Name())
+		if err := walkTree(filepath.Join(path, e.Name()), h, visiting, file); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// binaries are the content keys of the executable, the JDK image and the binary classpath.
+type binaries struct {
+	keys map[string]Key
+	// known are the paths' metadata (zero: not settled when they were hashed) and content keys.
+	known map[string]knownFile
+	// hashed counts the paths hashed in this run.
+	hashed int
+}
+
+// binaryKeys hashes the paths in parallel, reusing the known content key of a path while its
+// metadata is unchanged.
+func binaryKeys(paths []string, known map[string]knownFile) (*binaries, error) {
+	now := time.Now()
+	type result struct {
+		meta, content   Key
+		settled, hashed bool
+		err             error
+	}
+	results := make([]result, len(paths))
+	parallelFor(len(paths), func(i int) {
+		r := &results[i]
+		// Metadata before contents: a write in between changes the metadata seen next time.
+		meta, changed, err := treeMetadata(paths[i])
+		if err != nil {
+			r.err = err
+			return
+		}
+		r.meta = meta
+		if k, ok := known[paths[i]]; ok && k.stat == meta {
+			r.content, r.settled = k.content, true
+			return
+		}
+		r.content, r.err = treeContent(paths[i])
+		r.hashed = true
+		r.settled = changed.Before(now.Add(-settle))
+	})
+	b := &binaries{keys: make(map[string]Key, len(paths)), known: make(map[string]knownFile, len(paths))}
+	for i, r := range results {
+		if r.err != nil {
+			return nil, fmt.Errorf("%s: %w", paths[i], r.err)
+		}
+		b.keys[paths[i]] = r.content
+		if !r.settled {
+			r.meta = Key{}
+		}
+		b.known[paths[i]] = knownFile{r.meta, r.content}
+		if r.hashed {
+			b.hashed++
+		}
+	}
+	return b, nil
+}
+
 // environmentKey covers the inputs outside the project's files: the kestrel executable and the JDK
-// image.
-func environmentKey(jdk string) (Key, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return Key{}, fmt.Errorf("the kestrel executable: %w", err)
-	}
-	h := newHasher(cacheFormat)
-	k, err := statKey(exe)
-	if err != nil {
-		return Key{}, err
-	}
-	h.str(exe).key(k)
+// image ("": none).
+func environmentKey(exe, jdk string, b *binaries) Key {
+	h := newHasher(cacheFormat).key(b.keys[exe])
 	if jdk == "" {
 		h.str("no jdk")
 	} else {
-		k, err := statKey(jdk)
-		if err != nil {
-			return Key{}, err
-		}
-		h.str("jdk").str(jdk).key(k)
+		h.str("jdk").key(b.keys[jdk])
 	}
-	return h.finish(), nil
+	return h.finish()
 }
 
-// knownFile is a file whose content key is reused while its metadata stays the same.
+// knownFile is a file's content key, reused while its metadata stays the same. The zero stat
+// (metadata that had not settled when the file was read) matches no metadata: the content key
+// then only tells --explain-cache what the file was.
 type knownFile struct{ stat, content Key }
 
 // contents are the content and declaration-level keys of the source files.
 type contents struct {
 	keys map[string]Key
 	abi  map[string]Key
-	// known are the files whose metadata had settled when they were read.
+	// known are the files' metadata (zero: not settled when they were read) and content keys.
 	known map[string]knownFile
 	// read counts the files read in this run.
 	read int
@@ -233,9 +356,10 @@ func contentKeys(paths []string, known map[string]knownFile, abis map[Key]Key) (
 		}
 		p := paths[i]
 		c.keys[p], c.abi[p] = r.content, r.abi
-		if r.settled {
-			c.known[p] = knownFile{r.stat, r.content}
+		if !r.settled {
+			r.stat = Key{}
 		}
+		c.known[p] = knownFile{r.stat, r.content}
 		if r.read {
 			c.read++
 		}
@@ -246,44 +370,46 @@ func contentKeys(paths []string, known map[string]knownFile, abis map[Key]Key) (
 	return c, nil
 }
 
-// sessionKeys are the fingerprints of the sessions (by index).
-func sessionKeys(p *project.Project, environment Key, c *contents) ([]Key, error) {
-	var classpath []string
-	for _, s := range p.Sessions {
-		classpath = append(classpath, s.BinaryClasspath...)
-	}
-	slices.Sort(classpath)
-	classpath = slices.Compact(classpath)
-	stats := make([]Key, len(classpath))
-	errs := make([]error, len(classpath))
-	parallelFor(len(classpath), func(i int) { stats[i], errs[i] = statKey(classpath[i]) })
-	statOf := map[string]Key{}
-	for i, p := range classpath {
-		if errs[i] != nil {
-			return nil, errs[i]
-		}
-		statOf[p] = stats[i]
-	}
+// sessionInputs are the inputs of a session's type check, each a key, so a cache miss can be
+// explained by the inputs that changed.
+type sessionInputs struct {
+	// Environment: the kestrel executable and the JDK image.
+	Environment Key `json:"environment"`
+	// Settings: the compilation, its language settings and plugins, and the names of its source
+	// dependencies and friends.
+	Settings Key `json:"settings"`
+	// Classpath: the contents of the binary classpath, in order.
+	Classpath Key `json:"classpath"`
+	// Sources: the paths and contents of its sources.
+	Sources Key `json:"sources"`
+	// Exports: the paths and declaration-level keys of its sources (what dependents see).
+	Exports Key `json:"exports"`
+	// Upstream: the settings, classpath and exports of the sessions it depends on, transitively.
+	Upstream Key `json:"upstream"`
+}
+
+// key is the session's fingerprint (Exports is derived from Sources).
+func (in *sessionInputs) key() Key {
+	return newHasher("session").key(in.Environment).key(in.Settings).key(in.Classpath).key(in.Sources).key(in.Upstream).finish()
+}
+
+// sessionKeys are the inputs of the sessions (by index).
+func sessionKeys(p *project.Project, environment Key, c *contents, b *binaries) ([]sessionInputs, error) {
 	n := len(p.Sessions)
-	// own: everything of a session; config: its compilation, settings, plugins, dependencies
-	// and classpath, which dependents also see (a dependency's language settings or plugins
-	// change the declarations it exports, its classpath the types they refer to); visible: the
-	// declaration-level keys of its sources.
-	own := make([]Key, n)
-	config := make([]Key, n)
-	visible := make([]Key, n)
-	errs = make([]error, n)
+	inputs := make([]sessionInputs, n)
+	errs := make([]error, n)
 	parallelFor(n, func(i int) {
 		s := p.Sessions[i]
-		h := newHasher("session config")
-		h.key(environment).str(s.Name)
+		in := &inputs[i]
+		in.Environment = environment
+		h := newHasher("session settings").str(s.Name)
 		for _, v := range []any{s.Compilation, s.Settings, s.Plugins} {
-			b, err := json.Marshal(v)
+			j, err := json.Marshal(v)
 			if err != nil {
 				errs[i] = err
 				return
 			}
-			h.bytes(b)
+			h.bytes(j)
 		}
 		h.str("dependencies")
 		for _, d := range s.SourceDependencies {
@@ -293,47 +419,58 @@ func sessionKeys(p *project.Project, environment Key, c *contents) ([]Key, error
 		for _, d := range s.Friends {
 			h.str(p.Sessions[d].Name)
 		}
-		h.str("classpath")
-		for _, cp := range s.BinaryClasspath {
-			h.str(cp).key(statOf[cp])
+		in.Settings = h.finish()
+		cp := newHasher("classpath").u64(uint64(len(s.BinaryClasspath)))
+		for _, e := range s.BinaryClasspath {
+			cp.key(b.keys[e])
 		}
-		config[i] = h.finish()
-		o := newHasher("session").key(config[i])
-		v := newHasher("visible")
+		in.Classpath = cp.finish()
+		o := newHasher("sources")
+		v := newHasher("exports")
 		for _, f := range append(slices.Clone(s.KotlinSources), s.JavaSources...) {
 			o.str(f).key(c.keys[f])
 			v.str(f).key(c.abi[f])
 		}
-		own[i], visible[i] = o.finish(), v.finish()
+		in.Sources, in.Exports = o.finish(), v.finish()
 	})
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	// A dependency's settings and classpath change the declarations it exports (language
+	// settings, plugins) and the types they refer to.
+	parallelFor(n, func(i int) {
+		h := newHasher("upstream")
+		for _, j := range upstreamOf(p, i) {
+			in := &inputs[j]
+			h.str(p.Sessions[j].Name).key(in.Settings).key(in.Classpath).key(in.Exports)
+		}
+		inputs[i].Upstream = h.finish()
+	})
+	return inputs, nil
+}
+
+// upstreamOf are the sessions session i depends on (source dependencies and friends),
+// transitively, in index order.
+func upstreamOf(p *project.Project, i int) []int {
+	seen := make([]bool, len(p.Sessions))
+	stack := []int{i}
+	for len(stack) > 0 {
+		j := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[j] {
+			continue
+		}
+		seen[j] = true
+		stack = append(stack, p.Sessions[j].SourceDependencies...)
+		stack = append(stack, p.Sessions[j].Friends...)
+	}
+	var out []int
+	for j, ok := range seen {
+		if ok && j != i {
+			out = append(out, j)
 		}
 	}
-	keys := make([]Key, n)
-	parallelFor(n, func(i int) {
-		seen := make([]bool, n)
-		stack := []int{i}
-		for len(stack) > 0 {
-			j := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if seen[j] {
-				continue
-			}
-			seen[j] = true
-			stack = append(stack, p.Sessions[j].SourceDependencies...)
-			stack = append(stack, p.Sessions[j].Friends...)
-		}
-		h := newHasher("closure").key(own[i])
-		for j := range n {
-			if seen[j] && j != i {
-				h.str(p.Sessions[j].Name).key(config[j]).key(visible[j])
-			}
-		}
-		keys[i] = h.finish()
-	})
-	return keys, nil
+	return out
 }
 
 // store is the cache directory's contents.
@@ -342,6 +479,9 @@ type store struct {
 	// sessions by name: fingerprint and report.
 	sessions map[string]cachedSession
 	files    map[string]knownFile
+	// binaries are the memoized content keys of jars, class directories, the executable and the
+	// JDK image.
+	binaries map[string]knownFile
 	// abi keys by content key.
 	abi map[Key]Key
 	// lint results by lint key.
@@ -359,7 +499,7 @@ type lintFileEntry struct {
 }
 
 type cachedSession struct {
-	key    Key
+	inputs sessionInputs
 	report *SessionReport
 }
 
@@ -370,13 +510,16 @@ type typesFile struct {
 
 type typesSession struct {
 	Name   string         `json:"name"`
-	Key    string         `json:"key"`
+	Inputs sessionInputs  `json:"inputs"`
 	Report *SessionReport `json:"report"`
 }
 
 type filesFile struct {
 	Format string      `json:"format"`
 	Files  [][3]string `json:"files"`
+	// Binaries are (path, metadata key, content key) of jars, class directories, the executable
+	// and the JDK image.
+	Binaries [][3]string `json:"binaries"`
 	// Abi are (content key, abi key) of the current contents.
 	Abi [][2]string `json:"abi"`
 }
@@ -384,23 +527,17 @@ type filesFile struct {
 // loadStore loads the cache of a project directory. An unreadable cache file is reported and
 // treated as empty (the results are recomputed).
 func loadStore(projectDir string, warn func(string)) *store {
-	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
+	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, binaries: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
 	var types typesFile
 	if ok, err := readJSON(filepath.Join(s.dir, "types.json"), &types); err != nil {
 		warn("ignoring the type-check cache: " + err.Error())
 	} else if ok && types.Format == cacheFormat {
 		for _, e := range types.Sessions {
-			k, err := parseKey(e.Key)
-			if err != nil {
-				warn("ignoring the type-check cache: " + err.Error())
-				s.sessions = map[string]cachedSession{}
-				break
-			}
 			if e.Report == nil {
 				// A damaged entry (`"report": null`): not a result, the session is analyzed again.
 				continue
 			}
-			s.sessions[e.Name] = cachedSession{k, e.Report}
+			s.sessions[e.Name] = cachedSession{e.Inputs, e.Report}
 		}
 	}
 	var lf lintCacheFile
@@ -426,13 +563,18 @@ func loadStore(projectDir string, warn func(string)) *store {
 		warn("ignoring the file hash cache: " + err.Error())
 	} else if ok && files.Format == cacheFormat {
 		err := func() error {
-			for _, f := range files.Files {
-				st, err1 := parseKey(f[1])
-				c, err2 := parseKey(f[2])
-				if err := errors.Join(err1, err2); err != nil {
-					return err
+			for _, table := range []struct {
+				rows [][3]string
+				into map[string]knownFile
+			}{{files.Files, s.files}, {files.Binaries, s.binaries}} {
+				for _, f := range table.rows {
+					st, err1 := parseKey(f[1])
+					c, err2 := parseKey(f[2])
+					if err := errors.Join(err1, err2); err != nil {
+						return err
+					}
+					table.into[f[0]] = knownFile{st, c}
 				}
-				s.files[f[0]] = knownFile{st, c}
 			}
 			for _, a := range files.Abi {
 				c, err1 := parseKey(a[0])
@@ -446,7 +588,7 @@ func loadStore(projectDir string, warn func(string)) *store {
 		}()
 		if err != nil {
 			warn("ignoring the file hash cache: " + err.Error())
-			s.files, s.abi = map[string]knownFile{}, map[Key]Key{}
+			s.files, s.binaries, s.abi = map[string]knownFile{}, map[string]knownFile{}, map[Key]Key{}
 		}
 	}
 	return s
@@ -495,12 +637,8 @@ func writeJSON(path string, v any) error {
 	return nil
 }
 
-func (s *store) saveFiles(c *contents) error {
-	f := filesFile{Format: cacheFormat}
-	for p, k := range c.known {
-		f.Files = append(f.Files, [3]string{p, k.stat.String(), k.content.String()})
-	}
-	slices.SortFunc(f.Files, func(a, b [3]string) int { return strings.Compare(a[0], b[0]) })
+func (s *store) saveFiles(c *contents, b *binaries) error {
+	f := filesFile{Format: cacheFormat, Files: knownRows(c.known), Binaries: knownRows(b.known)}
 	seen := map[Key]bool{}
 	for p, content := range c.keys {
 		if !seen[content] {
@@ -510,6 +648,16 @@ func (s *store) saveFiles(c *contents) error {
 	}
 	slices.SortFunc(f.Abi, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
 	return writeJSON(filepath.Join(s.dir, "files.json"), f)
+}
+
+// knownRows are the rows of a files.json table, sorted by path.
+func knownRows(known map[string]knownFile) [][3]string {
+	rows := make([][3]string, 0, len(known))
+	for p, k := range known {
+		rows = append(rows, [3]string{p, k.stat.String(), k.content.String()})
+	}
+	slices.SortFunc(rows, func(a, b [3]string) int { return strings.Compare(a[0], b[0]) })
+	return rows
 }
 
 func (s *store) saveTypes(entries []typesSession) error {

@@ -9,6 +9,30 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Content-hash check cache (2026-12-07)
+
+A cache directory restored with `actions/cache` on a fresh CI runner missed 127 of 197 sessions
+after a one-line comment edit of a leaf file (and after reverting it). Causes in
+`internal/check/cache.go`: the binary classpath entries (jars, class directories), the kestrel
+executable and the JDK image were keyed by `statKey`, the size and modification time of every
+file below them, and a class directory's key also hashed each entry's absolute path. A fresh
+runner gives every built or downloaded file a new modification time, so every session with such
+an entry on its classpath, and every dependent through the closure key, missed. Gradle's jar task
+also stores the files' times in the jar, so a jar rebuilt from the same classes differs in bytes.
+
+Now the keys are of contents: a jar by its entries' names and uncompressed contents in name
+order, a class directory by its files' relative paths and contents, the executable and the JDK
+image by their bytes, without their paths. `files.json` gains a `binaries` table, (path, metadata
+key, content key), whose metadata key is the size and mtime of the files below the path: a
+matching path is not read (a restored Gradle cache keeps its tar mtimes), only a changed one is
+hashed, in parallel. Both tables now record every path's content key (a zero metadata key for
+paths not yet settled, which never matches), so `--explain-cache` can name the files that
+changed. `types.json` stores each session's inputs (environment, settings, classpath, sources,
+exports, upstream) instead of one key. The format string is `kestrel-go-check-cache-2`: older
+caches are ignored. Measured on the test project (two sessions, the Kotlin library jars, a
+141 MB JDK image, a 42 MB executable): first run fingerprints 46 ms, unchanged runs 0.4-0.7 ms,
+after touching every file 2 hits, 0 misses.
+
 ## Rename to kestrel (2026-12-07)
 
 The project is renamed from ktrs to kestrel everywhere: the Go module (`github.com/agatan/kestrel`),

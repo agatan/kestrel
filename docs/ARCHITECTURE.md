@@ -188,7 +188,7 @@ by (file, offset, id) before output.
 
 `kestrel check` is incremental (`internal/check`: `check.go`, `cache.go`; cache in
 `<project>/build/kestrel/cache/`): each session has a fingerprint (kestrel executable, JDK image,
-compilation settings, source contents, binary classpath metadata, and what it can see of the declarations of its dependencies and
+compilation settings, source contents, binary classpath contents, and what it can see of the declarations of its dependencies and
 friends, transitively: members, classes, type aliases and imports by the names it mentions,
 `abi.go`), and each linted file a key (task group settings incl.
 config and custom-rule file contents, file content, and in type-resolution groups the
@@ -196,9 +196,17 @@ fingerprints of the sessions containing it). Only sessions without a cached repo
 containing files without a cached lint result, are analyzed: the project is restricted to them
 and their dependencies, STATUS/IMPLICIT_TYPES run over all of it and BODY_RESOLVE + checkers
 only over the analyzed sessions (`body.RunFor`). Fresh and cached results are
-merged in a full run's order, so the output is byte-identical to an uncached run. Source
-content hashes are reused while a file's metadata (inode, size, mtime, ctime) is unchanged and
-was older than 2 s when the file was read.
+merged in a full run's order, so the output is byte-identical to an uncached run. Every key is
+of contents, never of file metadata or of the JDK's or executable's location, so a cache restored
+on another machine (CI with `actions/cache`) hits when the contents are the same. Jars are keyed
+by their entries' names and uncompressed contents (a jar repacked with new entry times keeps its
+key), class directories by their files' relative paths and contents. `files.json` memoizes
+content keys: a source's while its metadata (inode, size, mtime, ctime) is unchanged, a jar's,
+class directory's, executable's or JDK image's while the size and mtime of its files are
+unchanged, in both cases only when the metadata was older than 2 s when the path was hashed.
+The memo also records the previous content of every path, which `--explain-cache` compares with
+to name the changed files; `types.json` keeps each session's inputs (environment, settings,
+classpath, sources, exports, upstream) as separate keys for the same purpose.
 
 ## Compiler plugins and generated sources
 
