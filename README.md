@@ -103,7 +103,7 @@ cd /path/to/your/project
 
 Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on the tag) contain `kestrel-<target>.tar.gz`
 (the `kestrel` executable only) and its `.sha256`, and publish the Gradle plugin to GitHub Packages
-with the tag's version without `v`. Latest release: **v0.3.1**.
+with the tag's version without `v`. Latest release: **v0.3.2**.
 
 In **settings.gradle.kts** (keep `pluginManagement` first):
 
@@ -231,7 +231,7 @@ Go and JDK setup, test data, heavy-command rules and the conformance suite are i
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
 (`KestrelHeadersTest` uses `bin/kestrel` or `-Pkestrel.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
-plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.3.1; override with
+plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.3.2; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
 set `kestrel { binary = "/path/to/kestrel/bin/kestrel" }`.
 
