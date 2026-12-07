@@ -28,6 +28,13 @@ func lintTyped(t *testing.T, rulesYAML, script, code string) []string {
 // Test.kt is linted.
 func lintTypedWith(t *testing.T, rulesYAML, script, code string, more []resolver.MemoryFile) []string {
 	t.Helper()
+	return lintTypedSelecting(t, lint.BuiltinRules{}, rulesYAML, script, code, more)
+}
+
+// lintTypedSelecting is lintTypedWith with the built-in rules of builtin next to the custom
+// rules, on detekt's default config.
+func lintTypedSelecting(t *testing.T, builtin lint.BuiltinRules, rulesYAML, script, code string, more []resolver.MemoryFile) []string {
+	t.Helper()
 	jars, jdk := KotlinLibraryJars(), jdkImage()
 	if len(jars) == 0 || jdk == "" {
 		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
@@ -49,7 +56,14 @@ func lintTypedWith(t *testing.T, rulesYAML, script, code string, more []resolver
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := lint.NewEngineWithTypes(nil, config, "/project")
+	providers, err := builtin.Filter(lint.Providers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !builtin.None() {
+		config = lint.EffectiveConfig(nil, true, lint.Providers())
+	}
+	engine, err := lint.NewEngineWithTypes(providers, config, "/project")
 	if err != nil {
 		t.Fatal(err)
 	}

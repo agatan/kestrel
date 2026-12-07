@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/agatan/ktrs/internal/check"
+	"github.com/agatan/ktrs/internal/lint"
 )
 
 // Version is the ktrs version (`[workspace.package] version` of Cargo.toml; a test keeps them equal).
@@ -21,11 +22,23 @@ const usageText = `usage:
 
   ktrs check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
              [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF] [--jdk-home DIR]
-      Type-check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) a
+             [--builtin-rules LIST | --custom-only] [--detekt-config detekt.yml]
+             [--baseline FILE] [--write-baseline FILE] [--fail-on-stale-baseline]
+      Type-check (kotlinc's diagnostics) and lint (custom rules, with type resolution) a
       Gradle project from its model (build/ktrs/model.json). ` + "`./gradlew ktrsCheck`" + ` (Gradle
       plugin ` + "`dev.ktrs`" + ` on the root project) runs the source generators (KSP, ...), exports
       the model and runs this; run ktrs check directly to re-check after edits. Custom rules:
-      ktrs-rules.yml next to detekt.yml.
+      ktrs-rules.yml next to detekt.yml (or at the project root). The lint follows the detekt
+      tasks of the model, or lints the compilations' sources when there are none.
+      --builtin-rules  the built-in detekt/ktlint rules that run (default: builtinRules of
+                       ktrs.yml, else none): all, detekt, ktlint, rule sets (potential-bugs),
+                       rules (style:MagicNumber), comma-separated, or none; --custom-only is none
+      --detekt-config  the detekt config of every linted task (configures the custom rules too)
+      --baseline       the baseline of every linted task (ktrs's or detekt's format)
+      --write-baseline write the lint findings to this baseline (ktrs's format; detekt's XML for
+                       a .xml path); they are not reported
+      --fail-on-stale-baseline  baseline entries that suppressed no finding fail the run (exit 1;
+                       also failOnStaleBaseline: true of ktrs.yml); for full runs only
       --fix            write detekt/ktlint and custom rule auto-corrections to the files
                        (alias --auto-correct)
       --types-only     kotlinc's diagnostics only: skip the lint (alias --no-lint); the exit code
@@ -43,13 +56,18 @@ const usageText = `usage:
                        else the system's default JDK); without a JDK ktrs check exits 2
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
-            [--base dir] [--baseline baseline.xml] [--format text|checkstyle] [--auto-correct]
-            [--detekt-version 1.23.8] [--base-ref GIT-REF] [--] <paths...>
-      Lint files without a Gradle project (detekt's default config unless --config).
+            [--base dir] [--baseline FILE] [--format text|checkstyle] [--auto-correct]
+            [--detekt-version 1.23.8] [--base-ref GIT-REF] [--builtin-rules LIST | --custom-only]
+            [--write-baseline FILE] [--fail-on-stale-baseline] [--] <paths...>
+      Lint files without a Gradle project: the custom rules, plus the built-in rules
+      --builtin-rules (or builtinRules of ktrs.yml in the base directory) selects, configured by
+      detekt's default config unless --config.
       --base dir is the project directory (path filters are relative to it; detekt.yml and
       ktrs-rules.yml are looked up there);
       --base-ref compares with a git revision (custom rules' new:/changed:, ctx.base).
-      --baseline reads a detekt baseline: its findings are not reported.
+      --baseline reads a baseline (ktrs's or detekt's format): its findings are not reported;
+      --write-baseline writes the findings to one; --fail-on-stale-baseline fails the run
+      (exit 1) on baseline entries that suppressed no finding.
       --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does;
       2.0.0-alpha.7 (and later 2.x) uses that release's defaults and rule sets (default:
       2.0.0-alpha.6).
@@ -118,6 +136,12 @@ type checkOptions struct {
 	// baseRef is --base-ref (nil: not given).
 	baseRef *string
 	jdkHome string
+	// builtinRules is --builtin-rules (--custom-only: none; nil: ktrs.yml's).
+	builtinRules  *lint.BuiltinRules
+	detektConfig  string
+	baseline      string
+	writeBaseline string
+	failOnStale   bool
 }
 
 func checkCommand(env Env, args []string) int {
@@ -125,8 +149,9 @@ func checkCommand(env Env, args []string) int {
 	dir := ""
 	// A bad argument does not end the parsing: `--format json` may follow it.
 	bad := false
-	// badSelector: a malformed --detekt-task value, already reported.
+	// badSelector: a malformed --detekt-task or --builtin-rules value, already reported.
 	badSelector := false
+	builtinRules := ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -180,6 +205,24 @@ func checkCommand(env Env, args []string) int {
 				continue
 			}
 			opts.jdkHome = v
+		case a == "--custom-only":
+			opts.builtinRules = &lint.BuiltinRules{}
+		case a == "--fail-on-stale-baseline":
+			opts.failOnStale = true
+		case flagValue(args, &i, "--builtin-rules", &builtinRules, &bad):
+			if builtinRules == "" {
+				continue
+			}
+			sel, err := lint.ParseBuiltinRules(builtinRules)
+			if err != nil {
+				fmt.Fprintf(env.Stderr, "error: --builtin-rules: %v\n", err)
+				badSelector = true
+				continue
+			}
+			opts.builtinRules = &sel
+		case flagValue(args, &i, "--detekt-config", &opts.detektConfig, &bad),
+			flagValue(args, &i, "--baseline", &opts.baseline, &bad),
+			flagValue(args, &i, "--write-baseline", &opts.writeBaseline, &bad):
 		case a == "--format":
 			f, ok := formatType(args, &i)
 			if ok {
@@ -230,6 +273,10 @@ func checkCommand(env Env, args []string) int {
 		fmt.Fprintln(env.Stderr, "error: --base-ref is for the lint's custom rules: it cannot be combined with --types-only")
 		return notChecked(2)
 	}
+	if opts.typesOnly && (opts.builtinRules != nil || opts.detektConfig != "" || opts.baseline != "" || opts.writeBaseline != "" || opts.failOnStale) {
+		fmt.Fprintln(env.Stderr, "error: --builtin-rules, --custom-only, --detekt-config and the baseline options are for the lint: they cannot be combined with --types-only")
+		return notChecked(2)
+	}
 	if opts.typesOnly && opts.format == formatCheckstyle {
 		fmt.Fprintln(env.Stderr, "error: the checkstyle format reports lint issues only: it cannot be combined with --types-only")
 		return notChecked(2)
@@ -250,7 +297,9 @@ func checkCommand(env Env, args []string) int {
 	if opts.baseRef != nil {
 		baseRef = *opts.baseRef
 	}
-	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, JdkHome: opts.jdkHome, Version: Version}, env.Stdout, env.Stderr)
+	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, JdkHome: opts.jdkHome,
+		BuiltinRules: opts.builtinRules, DetektConfig: opts.detektConfig, Baseline: opts.baseline, WriteBaseline: opts.writeBaseline, FailOnStaleBaseline: opts.failOnStale,
+		Version: Version}, env.Stdout, env.Stderr)
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,
@@ -260,6 +309,28 @@ func joinPath(dir, tail string) string {
 		return dir + tail
 	}
 	return dir + "/" + tail
+}
+
+// flagValue matches the flag name at args[*i], as `name VALUE` or `name=VALUE`, and stores the
+// value in dst. A missing or empty value, or a flag in its place, sets bad (the flag still
+// matched: `--baseline --format json` leaves --format to parse).
+func flagValue(args []string, i *int, name string, dst *string, bad *bool) bool {
+	a := args[*i]
+	if v, ok := strings.CutPrefix(a, name+"="); ok {
+		*dst = v
+		*bad = *bad || v == ""
+		return true
+	}
+	if a != name {
+		return false
+	}
+	if *i+1 >= len(args) || strings.HasPrefix(args[*i+1], "-") {
+		*bad = true
+		return true
+	}
+	*i++
+	*dst = args[*i]
+	return true
 }
 
 // formatType consumes the value of `--format` (Rust: `it.next().and_then(Format::parse)`).

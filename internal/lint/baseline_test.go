@@ -2,13 +2,16 @@ package lint
 
 import "testing"
 
+// has: the baseline lists id (its key).
+func (b *Baseline) has(id string) bool { return b.entries[id] > 0 }
+
 func TestBaselineReadsBothIssueListsAndUnescapes(t *testing.T) {
 	ids, err := parseBaseline("<?xml version='1.0' encoding='utf-8'?>\n<SmellBaseline>\n  <ManuallySuppressedIssues>\n    <ID>A:F.kt:x</ID>\n  </ManuallySuppressedIssues>\n  <CurrentIssues>\n    <ID>B:F.kt:C$fun f: List&lt;Int&gt; &amp; &quot;s&quot; &#39;</ID>\n  </CurrentIssues>\n</SmellBaseline>\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ids["A:F.kt:x"] || !ids["B:F.kt:C$fun f: List<Int> & \"s\" '"] || len(ids) != 2 {
-		t.Errorf("%v", ids)
+	if !ids.has("A:F.kt:x") || !ids.has("B:F.kt:C$fun f: List<Int> & \"s\" '") || len(ids.entries) != 2 {
+		t.Errorf("%v", ids.entries)
 	}
 	if _, err := parseBaseline("<checkstyle/>"); err == nil {
 		t.Error("accepted a non-baseline")
@@ -20,8 +23,8 @@ func TestBaselineIgnoresCommentsAndRejectsMalformedXML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 1 || !ids["A:F.kt:x"] {
-		t.Errorf("%v", ids)
+	if len(ids.entries) != 1 || !ids.has("A:F.kt:x") {
+		t.Errorf("%v", ids.entries)
 	}
 	for _, bad := range []string{
 		"<SmellBaseline><CurrentIssues><ID>A</ID></CurrentIssues>",

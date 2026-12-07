@@ -336,5 +336,6 @@ exit 1
       "autoCorrected": false
     }
   ],
-  "internalErrors": []
+  "internalErrors": [],
+  "staleBaseline": []
 }

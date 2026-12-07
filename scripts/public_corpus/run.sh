@@ -80,9 +80,9 @@ fi
 
 if has_step ktrs; then
     [ -x "$ktrs" ] || { echo "no ktrs binary at $ktrs (go build -o bin/ktrs ./cmd/ktrs)" >&2; exit 2; }
-    echo "ktrs: $ktrs check $project" >&2
+    echo "ktrs: $ktrs check $project --builtin-rules all" >&2
     set +e
-    "$root/scripts/heavy.sh" "$ktrs" check "$project" > "$out/ktrs.out" 2> "$out/ktrs.err"
+    "$root/scripts/heavy.sh" "$ktrs" check "$project" --builtin-rules all > "$out/ktrs.out" 2> "$out/ktrs.err"
     echo "exit $?" > "$out/ktrs.rc"
     set -e
 fi

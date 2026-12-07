@@ -18,10 +18,10 @@ import (
 // yet (see internal/lint's Engine.Unsupported) still lint everything else, then exit 2 with
 // the list (C5): the result is never a silent pass.
 func lintCommand(env Env, args []string) (code int) {
-	var configPath, base, baseRef, detektVersion, baselinePath *string
+	var configPath, base, baseRef, detektVersion, baselinePath, writeBaselinePath, builtinRules *string
 	format := "text"
 	buildUpon := true
-	autoCorrect := false
+	autoCorrect, failOnStale := false, false
 	var rulesFiles, paths []string
 	next := func(i *int) *string {
 		if *i+1 >= len(args) {
@@ -64,6 +64,19 @@ func lintCommand(env Env, args []string) (code int) {
 			if baselinePath = next(&i); baselinePath == nil {
 				return usage(env)
 			}
+		case "--write-baseline":
+			if writeBaselinePath = next(&i); writeBaselinePath == nil {
+				return usage(env)
+			}
+		case "--builtin-rules":
+			if builtinRules = next(&i); builtinRules == nil {
+				return usage(env)
+			}
+		case "--custom-only":
+			none := "none"
+			builtinRules = &none
+		case "--fail-on-stale-baseline":
+			failOnStale = true
 		case "--detekt-version":
 			if detektVersion = next(&i); detektVersion == nil {
 				return usage(env)
@@ -95,38 +108,6 @@ func lintCommand(env Env, args []string) (code int) {
 			return 2
 		}
 	}
-	var user *lint.Config
-	if configPath != nil {
-		text, err := os.ReadFile(*configPath)
-		if err == nil {
-			user, err = lint.ParseConfig(string(text))
-		}
-		if err != nil {
-			fmt.Fprintf(env.Stderr, "error: %s: %v\n", *configPath, err)
-			return 2
-		}
-	}
-	// detekt 1.x (--detekt-version 1.x): its config dialect, with the detekt-formatting plugin.
-	detekt1 := detektVersion != nil && lint.IsDetekt1(*detektVersion)
-	providers := lint.Providers()
-	var config *lint.Config
-	if detekt1 {
-		r := lint.Detekt1RulesOf(providers, true)
-		providers = r.Providers
-		config = lint.Detekt1EffectiveConfig(user, buildUpon, providers, true)
-		if u := lint.UnportedActiveRules(config, r.Unported); len(u) > 0 {
-			fmt.Fprintf(env.Stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s\n", len(u), strings.Join(u, ", "))
-		}
-	} else if detektVersion != nil && lint.IsDetekt2Alpha7OrLater(*detektVersion) {
-		r := lint.Detekt2Alpha7RulesOf(providers)
-		providers = r.Providers
-		config = lint.Detekt2Alpha7EffectiveConfig(user, buildUpon, providers)
-		if u := lint.UnportedActiveRules(config, r.Unported); len(u) > 0 {
-			fmt.Fprintf(env.Stderr, "warning: detekt %s: %d active rules have no ktrs implementation and are not checked: %s\n", *detektVersion, len(u), strings.Join(u, ", "))
-		}
-	} else {
-		config = lint.EffectiveConfig(user, buildUpon, providers)
-	}
 	baseDir := ""
 	if base != nil {
 		baseDir = *base
@@ -149,7 +130,67 @@ func lintCommand(env Env, args []string) (code int) {
 	if c, err := canonicalize(baseDir); err == nil {
 		baseDir = c
 	}
-	engine, err := lint.NewEngine(providers, config, baseDir)
+	// ktrs.yml in the base directory: the ktrs options (builtinRules, failOnStaleBaseline); its
+	// rule configuration is for ktrs check (ktrs lint takes --config).
+	settings, err := lint.LoadProjectSettings(filepath.Join(baseDir, lint.ProjectConfigFile))
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "error: %v\n", err)
+		return 2
+	}
+	// Custom rules only unless built-in rules are selected (--builtin-rules over ktrs.yml).
+	selection := settings.BuiltinRules
+	if builtinRules != nil {
+		if selection, err = lint.ParseBuiltinRules(*builtinRules); err != nil {
+			fmt.Fprintf(env.Stderr, "error: --builtin-rules: %v\n", err)
+			return 2
+		}
+	}
+	builtin := !selection.None()
+	failOnStale = failOnStale || settings.FailOnStaleBaseline
+	if failOnStale && baselinePath == nil {
+		fmt.Fprintln(env.Stderr, "error: ktrs lint: --fail-on-stale-baseline (or failOnStaleBaseline of ktrs.yml) needs --baseline")
+		return 2
+	}
+	var user *lint.Config
+	if configPath != nil {
+		text, err := os.ReadFile(*configPath)
+		if err == nil {
+			user, err = lint.ParseConfig(string(text))
+		}
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "error: %s: %v\n", *configPath, err)
+			return 2
+		}
+	}
+	// detekt 1.x (--detekt-version 1.x): its config dialect, with the detekt-formatting plugin.
+	detekt1 := detektVersion != nil && lint.IsDetekt1(*detektVersion)
+	providers := lint.Providers()
+	var config *lint.Config
+	if detekt1 {
+		r := lint.Detekt1RulesOf(providers, true)
+		providers = r.Providers
+		config = lint.Detekt1EffectiveConfig(user, buildUpon, providers, true)
+		if u := lint.UnportedActiveRules(config, r.Unported); builtin && len(u) > 0 {
+			fmt.Fprintf(env.Stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s\n", len(u), strings.Join(u, ", "))
+		}
+	} else if detektVersion != nil && lint.IsDetekt2Alpha7OrLater(*detektVersion) {
+		r := lint.Detekt2Alpha7RulesOf(providers)
+		providers = r.Providers
+		config = lint.Detekt2Alpha7EffectiveConfig(user, buildUpon, providers)
+		if u := lint.UnportedActiveRules(config, r.Unported); builtin && len(u) > 0 {
+			fmt.Fprintf(env.Stderr, "warning: detekt %s: %d active rules have no ktrs implementation and are not checked: %s\n", *detektVersion, len(u), strings.Join(u, ", "))
+		}
+	} else {
+		config = lint.EffectiveConfig(user, buildUpon, providers)
+	}
+	// The config configures the selected built-in rules and the custom rules (active,
+	// autoCorrect, excludes, their options).
+	selected, err := selection.Filter(providers)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "error: %v\n", err)
+		return 2
+	}
+	engine, err := lint.NewEngine(selected, config, baseDir)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
@@ -191,28 +232,40 @@ func lintCommand(env Env, args []string) (code int) {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
 	}
+	if engine.RuleCount() == 0 {
+		// Nothing would be checked: never a silent pass.
+		fmt.Fprintln(env.Stderr, "error: ktrs lint: no rule to run: add custom rules (ktrs-rules.yml, --rules; rules requiring types need ktrs check) or select built-in rules (--builtin-rules all, builtinRules of ktrs.yml)")
+		return 2
+	}
 	for _, w := range engine.Warnings {
 		fmt.Fprintf(env.Stderr, "warning: %s\n", w)
 	}
 	// detekt baseline: findings whose baseline id is listed are not reported. A missing file is
-	// ignored, as detekt's Gradle plugin does, with a warning; any other failure to read it is an
+	// ignored, as detekt's Gradle plugin does, with a warning (an error with
+	// --fail-on-stale-baseline: there is nothing to check); any other failure to read it is an
 	// error (findings it lists would otherwise be reported or hidden by accident).
-	var baseline map[string]bool
+	var baseline *lint.Baseline
 	if baselinePath != nil {
 		_, statErr := os.Stat(*baselinePath)
 		switch {
+		case errors.Is(statErr, os.ErrNotExist) && failOnStale:
+			fmt.Fprintf(env.Stderr, "error: --fail-on-stale-baseline: baseline %s does not exist\n", *baselinePath)
+			return 2
 		case errors.Is(statErr, os.ErrNotExist):
 			fmt.Fprintf(env.Stderr, "warning: baseline %s does not exist: no finding is suppressed\n", *baselinePath)
 		case statErr != nil:
 			fmt.Fprintf(env.Stderr, "error: baseline: %v\n", statErr)
 			return 2
 		default:
-			if baseline, err = lint.LoadBaseline(*baselinePath); err != nil {
+			if baseline, err = lint.LoadBaseline(*baselinePath, baseDir); err != nil {
 				fmt.Fprintf(env.Stderr, "error: baseline: %v\n", err)
 				return 2
 			}
 			engine.Signatures = true
 		}
+	}
+	if writeBaselinePath != nil {
+		engine.Signatures = true
 	}
 	files := lint.CollectFiles(paths, func(w string) { fmt.Fprintf(env.Stderr, "warning: %s\n", w) })
 	sources, err := readAll(files)
@@ -239,10 +292,33 @@ func lintCommand(env Env, args []string) (code int) {
 			return 2
 		}
 	}
+	// The baseline to write is of every finding, also those the --baseline suppresses.
+	if writeBaselinePath != nil {
+		n, err := lint.WriteBaseline(*writeBaselinePath, baseDir, issues, autoCorrect)
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "error: --write-baseline: %v\n", err)
+			return 2
+		}
+		fmt.Fprintf(env.Stderr, "wrote baseline %s with %d findings\n", *writeBaselinePath, n)
+	}
 	// After the rules ran: baselined findings are still auto-corrected (detekt
 	// BaselineResultMapping).
 	if baseline != nil {
-		issues = lint.WithoutBaselined(issues, baseline)
+		issues = lint.WithoutBaselined(issues, baseline, autoCorrect)
+	}
+	if writeBaselinePath != nil {
+		// The new baseline applies to this run: what it lists is not reported.
+		issues = slices.DeleteFunc(issues, func(i lint.Issue) bool { return !(autoCorrect && i.AutoCorrected) })
+	}
+	var stale []string
+	if failOnStale && baseline != nil {
+		stale = baseline.Stale()
+		for _, id := range stale {
+			fmt.Fprintf(env.Stderr, "error: stale baseline entry: %s (%s)\n", id, *baselinePath)
+		}
+		if len(stale) > 0 {
+			fmt.Fprintf(env.Stderr, "%d stale baseline entries suppressed no finding: remove them from %s (or regenerate it with --write-baseline)\n", len(stale), *baselinePath)
+		}
 	}
 	out := lint.Text(issues)
 	if format == "checkstyle" {
@@ -257,6 +333,9 @@ func lintCommand(env Env, args []string) (code int) {
 		fmt.Fprintf(env.Stderr, "error: %d active rules or settings are not supported (docs/GO_REWRITE.md), their findings are missing: %s\n",
 			len(engine.Unsupported), strings.Join(engine.Unsupported, ", "))
 		return 2
+	}
+	if len(stale) > 0 {
+		return 1
 	}
 	if detekt1 {
 		policy := lint.FailurePolicyOf(config)

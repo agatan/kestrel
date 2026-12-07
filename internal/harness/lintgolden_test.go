@@ -210,7 +210,7 @@ func snippetProject(t *testing.T, names []string, files map[string]string) strin
 func runLint(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := cli.Run(cli.Env{Args: append([]string{"lint"}, args...), Stdout: &out, Stderr: &errOut})
+	code := cli.Run(cli.Env{Args: append([]string{"lint", "--builtin-rules", "all"}, args...), Stdout: &out, Stderr: &errOut})
 	if code == 2 {
 		t.Fatalf("ktrs lint %q: exit 2\n%s", args, errOut.String())
 	}

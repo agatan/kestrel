@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/agatan/ktrs/internal/harness"
+	"github.com/agatan/ktrs/internal/lint"
 )
 
 // javacClasses compiles Java sources into a fresh class directory (skips without javac).
@@ -167,6 +168,9 @@ func TestPipelinedImportChecksMatchBarrier(t *testing.T) {
 		run := func(o Options) result {
 			var out, errOut bytes.Buffer
 			o.Format, o.Version = FormatText, "test"
+			if !o.TypesOnly {
+				o.BuiltinRules = &lint.AllBuiltinRules
+			}
 			code := Run(dir, o, &out, &errOut)
 			if code == 2 || strings.Contains(errOut.String(), "panic") || strings.Contains(errOut.String(), "internal error") {
 				t.Fatalf("pipelined %v (exit %d): %s", pipelined, code, errOut.String())

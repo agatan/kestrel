@@ -27,7 +27,57 @@ import (
 
 // projectConfigFile is the project's ktrs configuration file (overrides the detekt
 // configuration).
-const projectConfigFile = "ktrs.yml"
+const projectConfigFile = lint.ProjectConfigFile
+
+// lintOptions are what the command line and ktrs.yml ask of the lint stage.
+type lintOptions struct {
+	// fix writes the auto-corrections (--fix).
+	fix bool
+	// builtin are the built-in rules that run next to the custom rules (--builtin-rules,
+	// `builtinRules` of ktrs.yml; default none).
+	builtin lint.BuiltinRules
+	// detektConfig replaces the config files of every task (--detekt-config; empty: none).
+	detektConfig string
+	// baseline replaces the baseline of every task (--baseline; empty: none).
+	baseline string
+	// writeBaseline is the baseline file to write the findings to (--write-baseline).
+	writeBaseline string
+	// failOnStale: unused baseline entries fail the lint (--fail-on-stale-baseline).
+	failOnStale bool
+}
+
+// lintPlan is the prepared lint stage.
+type lintPlan struct {
+	groups []*lintGroup
+	// nTasks is the number of linted detekt tasks.
+	nTasks int
+	// baselines are the loaded baseline files, in task order (the stale check).
+	baselines []*lint.Baseline
+	// rootDir is the project directory (the files of ktrs's baselines are relative to it).
+	rootDir string
+}
+
+// compilationTasks are the tasks linted when the model has no detekt tasks: one per compilation
+// with Kotlin sources, in full analysis mode (its sources are type-resolved by the type check),
+// the config files left to lintOptions.detektConfig or detekt.yml at the root.
+func compilationTasks(p *project.Project) []project.DetektTask {
+	// Selected built-in rules start from detekt's defaults, as without a detekt task.
+	buildUpon := true
+	var config []string
+	if c := filepath.Join(p.RootDir, "detekt.yml"); isFile(c) {
+		config = []string{c}
+	}
+	var out []project.DetektTask
+	for _, s := range p.Sessions {
+		if len(s.KotlinSources) == 0 {
+			continue
+		}
+		out = append(out, project.DetektTask{Project: s.Compilation.Project, Task: s.Compilation.Task, Sources: slices.Clone(s.KotlinSources), Config: config,
+			BuildUponDefaultConfig: &buildUpon,
+			Classpath:              project.Resolved[[]string]{Value: []string{s.Name}}})
+	}
+	return out
+}
 
 // hasClasspath: Gradle resolved a classpath for the task, what makes it a type-resolution task.
 func hasClasspath(t *project.DetektTask) bool {
@@ -218,7 +268,7 @@ type lintGroup struct {
 	// baselines are, by linted file, the baselines of the group's tasks that lint it (nil: a
 	// task without a baseline). detekt runs every task: an issue is gone only if each of them
 	// has it in its baseline.
-	baselines map[string][]map[string]bool
+	baselines map[string][]*lint.Baseline
 	// detekt1: the build fails on detekt 1.x's maxIssues (per task) instead of severity error.
 	detekt1 bool
 	policy  lint.FailurePolicy
@@ -257,18 +307,25 @@ type groupKey struct {
 // prepareLint groups the detekt tasks with a classpath (detektMain, detektTest, ...: they cover
 // the files of the plain detekt task and the generated sources) and builds their engines. Errors
 // are reported; ok false is the lint's exit code 2 then.
-func prepareLint(detekt []project.DetektTask, selection []string, rootDir string, fix bool, stderr io.Writer) ([]*lintGroup, int, bool) {
-	fail := func(format string, args ...any) ([]*lintGroup, int, bool) {
+func prepareLint(detekt []project.DetektTask, selection []string, rootDir string, lo lintOptions, stderr io.Writer) (lintPlan, bool) {
+	fail := func(format string, args ...any) (lintPlan, bool) {
 		fmt.Fprintf(stderr, "error: "+format+"\n", args...)
-		return nil, 0, false
+		return lintPlan{}, false
+	}
+	fix := lo.fix
+	// skipped: nothing to lint, which the baseline options cannot work with.
+	skipped := func(why string) (lintPlan, bool) {
+		fmt.Fprintf(stderr, "%s: lint skipped\n", why)
+		if lo.writeBaseline != "" || lo.failOnStale || lo.baseline != "" {
+			return fail("--baseline, --write-baseline and --fail-on-stale-baseline need a lint, and %s", why)
+		}
+		return lintPlan{}, true
 	}
 	if len(detekt) == 0 {
 		if len(selection) > 0 {
 			return fail("detekt tasks %s are selected, but the model has no detekt tasks", strings.Join(selection, ", "))
 		}
-		// The project does not apply detekt: only its compilations are checked.
-		fmt.Fprintln(stderr, "no detekt tasks in the model: lint skipped")
-		return nil, 0, true
+		return skipped("no detekt tasks and no Kotlin sources in the model")
 	}
 	tasks, err := lintTasks(detekt, selection)
 	if err != nil {
@@ -290,9 +347,20 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		fmt.Fprintf(stderr, "warning: no detekt task with a classpath (detektMain, ...) in the model: linting the inputs of %s without type resolution, rules requiring types are skipped\n", strings.Join(names, ", "))
 	}
 	for _, t := range tasks {
-		if t.AllRules != nil && *t.AllRules {
+		if t.AllRules != nil && *t.AllRules && !lo.builtin.None() {
 			return fail("%s: `allRules = true` is not supported yet", t.Project)
 		}
+	}
+	// --detekt-config and --baseline replace the tasks' own (on copies: the model stays as read).
+	for i, t := range tasks {
+		c := *t
+		if lo.detektConfig != "" {
+			c.Config = []string{lo.detektConfig}
+		}
+		if lo.baseline != "" {
+			c.Baseline = &lo.baseline
+		}
+		tasks[i] = &c
 	}
 	// detekt's Gradle plugin passes --analysis-mode full to tasks with a non-empty classpath
 	// (detektMain, detektTest, ...) and light otherwise (detekt).
@@ -303,29 +371,48 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		}
 		return len(t.Classpath.Value) > 0
 	}
-	// detekt ignores a configured baseline file that does not exist.
-	loaded := map[string]map[string]bool{}
-	taskBaseline := map[*project.DetektTask]map[string]bool{}
+	// detekt ignores a configured baseline file that does not exist; the stale check cannot.
+	loaded := map[string]*lint.Baseline{}
+	var baselines []*lint.Baseline
+	taskBaseline := map[*project.DetektTask]*lint.Baseline{}
 	anyBaseline := false
 	for _, t := range tasks {
-		if t.Baseline == nil || !isFile(*t.Baseline) {
+		if t.Baseline == nil {
 			continue
 		}
-		ids, ok := loaded[*t.Baseline]
+		if !isFile(*t.Baseline) {
+			switch {
+			case lo.failOnStale:
+				return fail("--fail-on-stale-baseline: %s:%s: baseline %s does not exist", t.Project, t.Task, *t.Baseline)
+			case lo.baseline != "":
+				fmt.Fprintf(stderr, "warning: baseline %s does not exist: no finding is suppressed\n", lo.baseline)
+				lo.baseline = ""
+			}
+			continue
+		}
+		b, ok := loaded[*t.Baseline]
 		if !ok {
 			var err error
-			if ids, err = lint.LoadBaseline(*t.Baseline); err != nil {
+			if b, err = lint.LoadBaseline(*t.Baseline, rootDir); err != nil {
 				return fail("%s:%s: baseline: %v", t.Project, t.Task, err)
 			}
-			loaded[*t.Baseline] = ids
+			loaded[*t.Baseline] = b
+			baselines = append(baselines, b)
 		}
-		taskBaseline[t] = ids
+		taskBaseline[t] = b
 		anyBaseline = true
+	}
+	if lo.failOnStale && !anyBaseline {
+		return fail("--fail-on-stale-baseline (or failOnStaleBaseline of %s) needs a baseline: no linted detekt task has one (pass --baseline)", projectConfigFile)
 	}
 	providers := lint.Providers()
 	var plugins []*pluginRules
 	seenJars := map[string]bool{}
 	for _, t := range tasks {
+		if lo.builtin.None() {
+			// Without the built-in rules the detekt plugins' rule sets are not expected either.
+			break
+		}
 		if t.PluginClasspath.Failed {
 			fmt.Fprintf(stderr, "warning: %s:%s: the detekt plugin classpath could not be resolved by Gradle: %s\n", t.Project, t.Task, t.PluginClasspath.Error)
 			continue
@@ -447,7 +534,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		groupProviders := providers
 		var config *lint.Config
 		// The baselines of the tasks of each file (nil: a task without one).
-		baselines := map[string][]map[string]bool{}
+		baselines := map[string][]*lint.Baseline{}
 		if anyBaseline {
 			for _, t := range kg.tasks {
 				for _, f := range t.Sources {
@@ -483,7 +570,11 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 				g.perTask = append(g.perTask, set)
 			}
 		}
-		var err error
+		// The config configures the selected built-in rules and the custom rules.
+		groupProviders, err := lo.builtin.Filter(groupProviders)
+		if err != nil {
+			return fail("%v", err)
+		}
 		if k.full {
 			g.engine, err = lint.NewEngineWithTypes(groupProviders, config, k.base)
 		} else {
@@ -496,7 +587,13 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			// Every rule is ported; a gap here is a bug, never a silent pass.
 			return fail("rules without a Go implementation: %s", strings.Join(g.engine.Unsupported, ", "))
 		}
-		custom, err := customRules(kg.configs)
+		// The custom rules: the ktrs-rules.yml next to each config file, or at the root for
+		// tasks without one.
+		anchors := kg.configs
+		if len(anchors) == 0 {
+			anchors = []string{filepath.Join(rootDir, "detekt.yml")}
+		}
+		custom, err := customRules(anchors)
 		if err != nil {
 			return fail("%v", err)
 		}
@@ -529,9 +626,9 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			}
 		}
 		// Baseline ids need the issues' signatures (part of the cached results).
-		g.engine.Signatures = slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
-		// The custom rules' files (customRules loads the ktrs-rules.yml next to each config).
-		for _, c := range kg.configs {
+		g.engine.Signatures = lo.writeBaseline != "" || slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
+		// The custom rules' files (customRules loads the ktrs-rules.yml next to each anchor).
+		for _, c := range anchors {
 			rules := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName)
 			if !isFile(rules) {
 				continue
@@ -550,18 +647,23 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		}
 		g.typed = anyFull && k.full && g.engine.TypeAwareRuleCount() > 0
 		key.str(k.base).u64(boolU64(k.buildUpon)).u64(boolU64(k.autoCorrect)).u64(boolU64(k.full)).u64(boolU64(g.typed)).u64(uint64(k.dialect)).u64(boolU64(g.engine.Signatures))
+		// The built-in rules selected (the providers above) are part of the results.
+		key.str(lo.builtin.String())
 		g.key = key.finish()
 		out = append(out, g)
+	}
+	if !slices.ContainsFunc(out, func(g *lintGroup) bool { return g.engine.RuleCount() > 0 }) {
+		return skipped("no rule is active (built-in rules are off unless selected: builtinRules of " + projectConfigFile + ", --builtin-rules; custom rules: " + lint.CustomRulesFileName + ")")
 	}
 	for _, w := range engineWarnings {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	warnPlugins(unimplemented, stderr)
-	if len(unportedAlpha7) > 0 {
+	if len(unportedAlpha7) > 0 && !lo.builtin.None() {
 		list := slices.Sorted(maps.Keys(unportedAlpha7))
 		fmt.Fprintf(stderr, "warning: detekt 2.0.0-alpha.7+: %d active rules have no ktrs implementation and are not checked: %s (deactivate them in ktrs.yml)\n", len(list), strings.Join(list, ", "))
 	}
-	if len(unportedDetekt1) > 0 {
+	if len(unportedDetekt1) > 0 && !lo.builtin.None() {
 		list := slices.Sorted(func(yield func(string) bool) {
 			for u := range unportedDetekt1 {
 				if !yield(u) {
@@ -571,7 +673,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		})
 		fmt.Fprintf(stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s (deactivate them in ktrs.yml)\n", len(list), strings.Join(list, ", "))
 	}
-	return out, len(tasks), true
+	return lintPlan{groups: out, nTasks: len(tasks), baselines: baselines, rootDir: rootDir}, true
 }
 
 func boolU64(b bool) uint64 {
@@ -634,8 +736,10 @@ type resolution struct {
 
 // runLint lints the files of groups that have no cached result. It returns the exit code and,
 // when the lint succeeded, every file's result (by group and file).
-func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPath string, typedFiles map[string]bool, out *Output, write bool, nTasks int, pl *pipelinedLint, contentKeys map[string]Key, stderr io.Writer) (int, [][]*fileLint) {
+func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath string, typedFiles map[string]bool, out *Output, lo lintOptions, pl *pipelinedLint, contentKeys map[string]Key, stderr io.Writer) (int, [][]*fileLint) {
 	t0 := time.Now()
+	groups, write := plan.groups, lo.fix
+	var toBaseline []lint.Issue
 	typed := res.typed
 	if res.failed && len(typedFiles) > 0 {
 		var err error
@@ -754,20 +858,34 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 				rewritten[p] = true
 			}
 		}
+		// --write-baseline writes every finding, also those a baseline suppresses.
+		if lo.writeBaseline != "" {
+			toBaseline = append(toBaseline, issues...)
+		}
 		// BaselineResultMapping.filterByBaseline: after the rules ran (auto-corrections apply).
+		// Every baseline that lists the finding records the match (the stale check).
 		issues = slices.DeleteFunc(issues, func(i lint.Issue) bool {
 			lists := g.baselines[i.Path]
-			if len(lists) == 0 {
-				return false
-			}
-			id := i.BaselineID()
-			for _, ids := range lists {
-				if !ids[id] {
-					return false
+			all := len(lists) > 0
+			var seen []*lint.Baseline
+			for _, b := range lists {
+				switch {
+				case b == nil:
+					all = false
+				case slices.Contains(seen, b):
+				default:
+					seen = append(seen, b)
+					if !b.Suppresses(&i, write) {
+						all = false
+					}
 				}
 			}
-			return true
+			return all
 		})
+		if lo.writeBaseline != "" {
+			// The new baseline applies to this run: what it lists is not reported.
+			issues = slices.DeleteFunc(issues, func(i lint.Issue) bool { return !(write && i.AutoCorrected) })
+		}
 		failed = failed || g.fails(issues)
 		allIssues = append(allIssues, issues...)
 		results = append(results, groupResults)
@@ -793,7 +911,29 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 			corrected++
 		}
 	}
-	fmt.Fprintf(stderr, "%d detekt tasks, %d files, %d issues (%d auto-corrected, %d files rewritten) in %v\n", nTasks, nFiles, len(allIssues), corrected, fixedFiles, time.Since(t0))
+	fmt.Fprintf(stderr, "%d detekt tasks, %d files, %d issues (%d auto-corrected, %d files rewritten) in %v\n", plan.nTasks, nFiles, len(allIssues), corrected, fixedFiles, time.Since(t0))
+	if lo.writeBaseline != "" {
+		n, err := lint.WriteBaseline(lo.writeBaseline, plan.rootDir, toBaseline, write)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: --write-baseline: %v\n", err)
+			return 2, nil
+		}
+		fmt.Fprintf(stderr, "wrote baseline %s with %d findings\n", lo.writeBaseline, n)
+	}
+	if lo.failOnStale {
+		stale := 0
+		for _, b := range plan.baselines {
+			for _, e := range b.Stale() {
+				fmt.Fprintf(stderr, "error: stale baseline entry: %s (%s)\n", e, b.Path)
+				out.StaleBaselineEntry(b.Path, e)
+				stale++
+			}
+		}
+		if stale > 0 {
+			fmt.Fprintf(stderr, "%d stale baseline entries suppressed no finding: remove them (or regenerate the baseline with --write-baseline)\n", stale)
+			failed = true
+		}
+	}
 	if failed {
 		return 1, results
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agatan/ktrs/internal/gitbase"
+	"github.com/agatan/ktrs/internal/lint"
 	"github.com/agatan/ktrs/internal/project"
 	"github.com/agatan/ktrs/internal/resolve/body"
 	"github.com/agatan/ktrs/internal/syntax"
@@ -30,6 +31,23 @@ type Options struct {
 	// JdkHome is the JDK whose classes are on every classpath (--jdk-home; empty: JAVA_HOME,
 	// else the system's default JDK).
 	JdkHome string
+	// BuiltinRules selects the built-in (detekt, ktlint) rules that run next to the custom rules
+	// (--builtin-rules, --custom-only; nil: `builtinRules` of ktrs.yml, default none). Without
+	// detekt tasks in the model the rules lint the compilations' Kotlin sources, with type
+	// resolution.
+	BuiltinRules *lint.BuiltinRules
+	// DetektConfig replaces the detekt config files of every linted task (--detekt-config;
+	// empty: the tasks' own, and detekt.yml at the project root for the compilations linted
+	// without detekt tasks).
+	DetektConfig string
+	// Baseline replaces the baseline of every linted task (--baseline; empty: the tasks' own).
+	Baseline string
+	// WriteBaseline writes the lint findings to this baseline (--write-baseline: ktrs's format,
+	// detekt's for a .xml path); they are then not reported.
+	WriteBaseline string
+	// FailOnStaleBaseline: baseline entries that suppressed no finding fail the run
+	// (--fail-on-stale-baseline; also `failOnStaleBaseline: true` of ktrs.yml).
+	FailOnStaleBaseline bool
 	// Version is the ktrs version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
@@ -108,12 +126,29 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	uncheckedCompilations := len(p.Failed) > 0
 	// Pass/fail follows the project's detekt autoCorrect like Gradle; files are only written
 	// with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.
-	var groups []*lintGroup
-	nTasks := 0
+	var plan lintPlan
 	groupsOK := true
+	lo := lintOptions{fix: o.Fix, detektConfig: o.DetektConfig, baseline: o.Baseline, writeBaseline: o.WriteBaseline, failOnStale: o.FailOnStaleBaseline}
+	if !o.TypesOnly {
+		settings, err := lint.LoadProjectSettings(filepath.Join(model.RootDir, projectConfigFile))
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2
+		}
+		lo.builtin = settings.BuiltinRules
+		if o.BuiltinRules != nil {
+			lo.builtin = *o.BuiltinRules
+		}
+		lo.failOnStale = lo.failOnStale || settings.FailOnStaleBaseline
+	}
+	// Without detekt tasks the rules lint the compilations' sources; a model exported without
+	// them (-Pktrs.typesOnly) can still run the custom rules alone.
+	compilations := len(o.DetektTasks) == 0 && ((len(model.Detekt) == 0 && !model.DetektOmitted) || (model.DetektOmitted && lo.builtin.None()))
 	switch {
 	case o.TypesOnly:
 		fmt.Fprintln(stderr, "lint skipped (--types-only)")
+	case compilations:
+		plan, groupsOK = prepareLint(compilationTasks(p), nil, model.RootDir, lo, stderr)
 	case model.DetektOmitted:
 		// Never a pass: whether the project has detekt tasks is unknown.
 		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pktrs.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
@@ -130,26 +165,25 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			groupsOK = false
 			break
 		}
-		groups, nTasks, groupsOK = prepareLint(model.Detekt, selection, model.RootDir, o.Fix, stderr)
-		if !groupsOK || o.BaseRef == "" {
-			break
-		}
-		rev, err := gitbase.Open(model.RootDir, o.BaseRef)
-		if err != nil {
+		plan, groupsOK = prepareLint(model.Detekt, selection, model.RootDir, lo, stderr)
+	}
+	groups := plan.groups
+	if groupsOK && o.BaseRef != "" {
+		if rev, err := gitbase.Open(model.RootDir, o.BaseRef); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			groupsOK = false
-			break
-		}
-		defer func() {
-			if err := rev.Close(); err != nil {
-				fmt.Fprintf(stderr, "error: --base-ref %s: %v\n", o.BaseRef, err)
-				code = 2
+		} else {
+			defer func() {
+				if err := rev.Close(); err != nil {
+					fmt.Fprintf(stderr, "error: --base-ref %s: %v\n", o.BaseRef, err)
+					code = 2
+				}
+			}()
+			for _, g := range groups {
+				g.engine.BaseRevision = rev
+				// The base versions of the files are part of the results: the commit keys them.
+				g.key = newHasher("base-ref").key(g.key).str(rev.Commit).finish()
 			}
-		}()
-		for _, g := range groups {
-			g.engine.BaseRevision = rev
-			// The base versions of the files are part of the results: the commit keys them.
-			g.key = newHasher("base-ref").key(g.key).str(rev.Commit).finish()
 		}
 	}
 	// Type resolution (a compilation to check, a lint with type resolution) without the JDK's
@@ -324,7 +358,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			// from the cache; without it every file is linted afresh.
 			pl = nil
 		}
-		lintResult, results = runLint(groups, cached, res, modelPath, typedFiles, out, o.Fix, nTasks, pl, contentKeys, stderr)
+		lintResult, results = runLint(plan, cached, res, modelPath, typedFiles, out, lo, pl, contentKeys, stderr)
 		if results != nil && fp != nil && !o.Fix && useCache && !changedDuringRun {
 			entries := map[Key]*fileLint{}
 			for gi, keys := range lintKeys {

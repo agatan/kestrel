@@ -35,6 +35,16 @@ type document struct {
 	Lint []jsonLintIssue `json:"lint"`
 	// InternalErrors are the files whose analysis crashed (a ktrs failure, never a pass).
 	InternalErrors []string `json:"internalErrors"`
+	// StaleBaseline are the baseline entries that suppressed no finding
+	// (--fail-on-stale-baseline; they fail the lint).
+	StaleBaseline []jsonStaleEntry `json:"staleBaseline"`
+}
+
+type jsonStaleEntry struct {
+	// Baseline is the baseline file.
+	Baseline string `json:"baseline"`
+	// Entry is detekt's id, or the quoted rule, file and signature of ktrs's format.
+	Entry string `json:"entry"`
 }
 
 type summary struct {
@@ -94,7 +104,14 @@ func (o *Output) println(line string) {
 
 // NewOutput writes to w (stdout).
 func NewOutput(format Format, version string, w io.Writer) *Output {
-	return &Output{format: format, w: w, doc: document{Version: version, Diagnostics: []jsonDiagnostic{}, Lint: []jsonLintIssue{}, InternalErrors: []string{}}}
+	return &Output{format: format, w: w, doc: document{Version: version, Diagnostics: []jsonDiagnostic{}, Lint: []jsonLintIssue{}, InternalErrors: []string{},
+		StaleBaseline: []jsonStaleEntry{}}}
+}
+
+// StaleBaselineEntry is a baseline entry that suppressed no finding (reported on stderr; the
+// JSON document lists it too).
+func (o *Output) StaleBaselineEntry(baseline, entry string) {
+	o.doc.StaleBaseline = append(o.doc.StaleBaseline, jsonStaleEntry{Baseline: baseline, Entry: entry})
 }
 
 // TypeDiagnostic is a type-check diagnostic, in report order.

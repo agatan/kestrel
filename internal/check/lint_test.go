@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/agatan/ktrs/internal/harness"
+	"github.com/agatan/ktrs/internal/lint"
 )
 
 // lintProject writes a project whose detekt tasks use every lint feature of `ktrs check`: a
@@ -193,7 +194,7 @@ func TestCheckLint(t *testing.T) {
 	lintProject(t, dir)
 	run := func(dir string, f Format, fix bool) string {
 		var out, errOut bytes.Buffer
-		code := Run(dir, Options{Format: f, Fix: fix, Version: "test"}, &out, &errOut)
+		code := Run(dir, Options{Format: f, Fix: fix, Version: "test", BuiltinRules: &lint.AllBuiltinRules}, &out, &errOut)
 		if code == 2 {
 			t.Fatalf("ktrs check: exit 2\n%s", errOut.String())
 		}
@@ -213,7 +214,7 @@ func TestCheckLint(t *testing.T) {
 	fixDir := filepath.Join(t.TempDir(), "p")
 	lintProject(t, fixDir)
 	var out, errOut bytes.Buffer
-	code := Run(fixDir, Options{Format: FormatText, Fix: true, Version: "test"}, &out, &errOut)
+	code := Run(fixDir, Options{Format: FormatText, Fix: true, Version: "test", BuiltinRules: &lint.AllBuiltinRules}, &out, &errOut)
 	if !strings.Contains(errOut.String(), "files rewritten") || strings.Contains(errOut.String(), " 0 files rewritten") {
 		t.Errorf("--fix rewrote nothing:\n%s", errOut.String())
 	}
@@ -277,7 +278,7 @@ func TestFixOfTwoGroupsKeepsBothCorrections(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := Run(dir, Options{Format: FormatText, Fix: true, Version: "test"}, &stdout, &stderr); code == 2 {
+	if code := Run(dir, Options{Format: FormatText, Fix: true, Version: "test", BuiltinRules: &lint.AllBuiltinRules}, &stdout, &stderr); code == 2 {
 		t.Fatalf("exit 2\n%s", stderr.String())
 	}
 	got, err := os.ReadFile(src)
@@ -339,7 +340,7 @@ fun batch(b: Batch) = b.forEach { Items.insert(it) }
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := Run(dir, Options{Format: FormatText, Version: "test"}, &stdout, &stderr); code == 2 {
+	if code := Run(dir, Options{Format: FormatText, Version: "test", BuiltinRules: &lint.AllBuiltinRules}, &stdout, &stderr); code == 2 {
 		t.Fatalf("exit 2\n%s", stderr.String())
 	}
 	got := stdout.String()

@@ -53,7 +53,7 @@ func TestLintBaseline(t *testing.T) {
 	}
 	run := func(extra ...string) (int, string, string) {
 		var out, errOut bytes.Buffer
-		args := append([]string{"lint", "--base", dir}, extra...)
+		args := append([]string{"lint", "--base", dir, "--builtin-rules", "all"}, extra...)
 		code := Run(Env{Args: append(args, src), Stdout: &out, Stderr: &errOut})
 		return code, out.String(), errOut.String()
 	}
@@ -125,9 +125,9 @@ func TestBadArgumentsExit2(t *testing.T) {
 		{"lint missing path", []string{"lint", "--base", dir, filepath.Join(dir, "does-not-exist")}, 2, "does-not-exist"},
 		{"lint missing among valid", []string{"lint", "--base", dir, src, filepath.Join(dir, "nope.kt")}, 2, "nope.kt"},
 		// -1: linted (exit 0 or 1 by the findings), not rejected.
-		{"lint valid file", []string{"lint", "--base", dir, src}, -1, "1 files"},
-		{"lint valid dir", []string{"lint", "--base", dir, dir}, -1, "1 files"},
-		{"lint no path", []string{"lint", "--base", dir}, 0, "0 files"},
+		{"lint valid file", []string{"lint", "--base", dir, "--builtin-rules", "all", src}, -1, "1 files"},
+		{"lint valid dir", []string{"lint", "--base", dir, "--builtin-rules", "all", dir}, -1, "1 files"},
+		{"lint no path", []string{"lint", "--base", dir, "--builtin-rules", "all"}, 0, "0 files"},
 		{"lint --base eats a flag", []string{"lint", "--base", "--bogus", src}, 2, "--base: stat --bogus"},
 		{"lint --base not a directory", []string{"lint", "--base", src, src}, 2, "is not a directory"},
 		{"lint --base without value", []string{"lint", "--base"}, 2, "usage:"},
@@ -159,7 +159,7 @@ func TestLintEndOfOptions(t *testing.T) {
 	t.Chdir(dir)
 	run := func(args ...string) (int, string) {
 		var out, errOut bytes.Buffer
-		code := Run(Env{Args: append([]string{"lint", "--base", dir}, args...), Stdout: &out, Stderr: &errOut})
+		code := Run(Env{Args: append([]string{"lint", "--base", dir, "--builtin-rules", "all"}, args...), Stdout: &out, Stderr: &errOut})
 		return code, errOut.String()
 	}
 	if code, stderr := run("--", "-dash.kt"); code == 2 || !strings.Contains(stderr, "1 files") {

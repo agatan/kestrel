@@ -16,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 rm -rf "$project/build/ktrs/go-cache"
 set +e
 GOMAXPROCS=1 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="$tmp/cg.out" \
-    "$ktrs" check "$project" > "$tmp/out" 2> "$tmp/err"
+    "$ktrs" check "$project" --builtin-rules all > "$tmp/out" 2> "$tmp/err"
 rc=$?
 set -e
 [ $rc -le 1 ] || { tail -30 "$tmp/err" >&2; echo "ktrs check exited $rc under valgrind" >&2; exit 1; }

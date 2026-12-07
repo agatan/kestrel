@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"github.com/agatan/ktrs/internal/lint"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,7 +82,8 @@ func TestPrepareLintWithSelection(t *testing.T) {
 	dir := t.TempDir()
 	tasks := scopeTasks()
 	var stderr bytes.Buffer
-	groups, n, ok := prepareLint(tasks, []string{"detekt"}, dir, false, &stderr)
+	plan, ok := prepareLint(tasks, []string{"detekt"}, dir, lintOptions{builtin: lint.AllBuiltinRules}, &stderr)
+	groups, n := plan.groups, plan.nTasks
 	if !ok || n != 2 || len(groups) != 1 {
 		t.Fatalf("ok %v, %d tasks, %d groups\n%s", ok, n, len(groups), stderr.String())
 	}
@@ -92,11 +94,11 @@ func TestPrepareLintWithSelection(t *testing.T) {
 		t.Errorf("stderr:\n%s", stderr.String())
 	}
 	stderr.Reset()
-	if _, _, ok := prepareLint(tasks, []string{"detektNope"}, dir, false, &stderr); ok || !strings.Contains(stderr.String(), "detektNope") {
+	if _, ok := prepareLint(tasks, []string{"detektNope"}, dir, lintOptions{}, &stderr); ok || !strings.Contains(stderr.String(), "detektNope") {
 		t.Errorf("unknown task: ok %v\n%s", ok, stderr.String())
 	}
 	stderr.Reset()
-	if _, _, ok := prepareLint(nil, []string{"detekt"}, dir, false, &stderr); ok {
+	if _, ok := prepareLint(nil, []string{"detekt"}, dir, lintOptions{}, &stderr); ok {
 		t.Errorf("selection without detekt tasks passed\n%s", stderr.String())
 	}
 }
