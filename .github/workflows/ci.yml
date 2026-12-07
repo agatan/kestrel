@@ -43,10 +43,29 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # The conformance suite reads the full JDK 17 and 21 images (FULL_JDK_17/_21, the
+      # testsWithJava17/21 suites); JDK 21 comes last, so it is JAVA_HOME.
       - uses: actions/setup-java@v5
+        id: jdk17
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-java@v5
+        id: jdk21
         with:
           distribution: temurin
           java-version: '21'
+      # Without these the tests fall back to Homebrew's macOS paths.
+      - name: Point the tests at the JDKs
+        env:
+          JDK17: ${{ steps.jdk17.outputs.path }}
+          JDK21: ${{ steps.jdk21.outputs.path }}
+        run: |
+          {
+            echo "KESTREL_JDK17_HOME=$JDK17"
+            echo "KESTREL_JDK21_HOME=$JDK21"
+            echo "KESTREL_JDK_IMAGE=$JDK21/lib/modules"
+          } >> "$GITHUB_ENV"
       - name: Cache test jars
         uses: actions/cache@v4
         with:
