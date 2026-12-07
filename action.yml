@@ -8,8 +8,8 @@ branding:
 inputs:
   version:
     description: >-
-      The kestrel release to run (v0.4.1, 0.4.1 or latest). Default: the tag this action is used
-      at (`uses: owner/kestrel@v0.4.1`), or the latest release for a branch or commit.
+      The kestrel release to run (v0.4.2, 0.4.2 or latest). Default: the tag this action is used
+      at (`uses: owner/kestrel@v0.4.2`), or the latest release for a branch or commit.
     default: ''
   repository:
     description: >-

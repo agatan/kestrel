@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the kestrel version (`[workspace.package] version` of Cargo.toml; a test keeps them equal).
-const Version = "0.4.1"
+const Version = "0.4.2"
 
 const usageText = `usage:
   kestrel --version

@@ -122,7 +122,7 @@ kestrel migrate-detekt --from config/detekt/detekt.yml --dry-run   # detekt.yml 
 
 Exit codes: `0` clean, `1` findings, `2` no verdict (load error, bad option, script throw, bad git ref).
 
-CI on GitHub: the kestrel repository is a composite action (`uses: <owner>/kestrel@v0.4.1`, with
+CI on GitHub: the kestrel repository is a composite action (`uses: <owner>/kestrel@v0.4.2`, with
 `reporter: github-pr-review` for inline review comments). It exports the model through the
 release's init script, runs `kestrel check`, and turns on `--fail-on-stale-baseline` when
 `.kestrel/baseline.json` exists. `mode: lint` runs `kestrel lint` without Gradle.

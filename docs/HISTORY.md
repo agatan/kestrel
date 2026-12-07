@@ -9,6 +9,28 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## v0.4.2: checkstyle stdout, build/ excludes, action report guard (2026-12-08)
+
+Goal: the GitHub Action's reviewdog reporter posts kestrel's findings on projects with compiler
+warnings, and migrated configs do not lint generated sources.
+
+- **`kestrel check --format checkstyle`** printed kotlinc's diagnostics (`w: file://...
+  is deprecated`) on stdout before the XML. reviewdog (latest, `-f=checkstyle`) reads such a
+  report as no findings and exits 0, so nothing was posted and the step passed. `check.Output` now prints the diagnostics
+  and internal errors on stderr under checkstyle; text and JSON are unchanged. Tests:
+  `internal/check` `TestCheckstyleOutputPrintsDiagnosticsOnStderr`, `internal/cli`
+  `TestCheckCheckstyleStdoutIsXMLAlone` (a real `@Deprecated` call; both fail without the fix).
+- **`kestrel migrate-detekt`** writes `excludes: [build/**, **/build/**]`, merged into a
+  top-level `excludes` list of the input without duplicates. `**/build/**` alone does not match a
+  root-level `build/` (measured with `lint.Glob`), hence both. A source package directory named
+  `build` is excluded too.
+- **action.yml**: the Run step posts only a report that starts with `<?xml` and ends with
+  `</checkstyle>` (this also guards older releases pinned with `version:`); a reviewdog parse
+  error is an error, not the fork-token warning; either fails the last step after kestrel's own
+  exit code. `actions/cache`, `cache/restore` and `cache/save` v4 -> v5 (node24), also in
+  `ci.yml`. Checked with actionlint 1.7.12 (workflows) and shellcheck 0.11.0 on every `run:`
+  block of action.yml.
+
 ## Config boundary: .kestrel/ first, detekt dialect presets (2026-12-07)
 
 Goal: `.kestrel/config.yml`, `.kestrel/rules.yml` and `.kestrel/baseline.json` are the one

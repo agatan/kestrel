@@ -140,7 +140,7 @@ Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on th
 `kestrel-<target>.tar.gz` (the `kestrel` executable only), the Gradle plugin jar
 `kestrel-gradle-plugin-<version>.jar`, the init script `kestrel-init.gradle` that applies it, and a
 `.sha256` file for each (`sha256sum -c` format). They also publish the Gradle plugin to GitHub
-Packages with the tag's version without `v`. Latest release: **v0.4.1**.
+Packages with the tag's version without `v`. Latest release: **v0.4.2**.
 
 ### 1. GitHub Actions
 
@@ -152,7 +152,7 @@ steps:
   - uses: actions/checkout@v5
   - uses: actions/setup-java@v5
     with: { distribution: temurin, java-version: '21' }
-  - uses: agatan/kestrel@v0.4.1
+  - uses: agatan/kestrel@v0.4.2
     with: { reporter: github-pr-review }
 ```
 
@@ -175,7 +175,7 @@ when kestrel's checkstyle report is not XML or reviewdog cannot parse it. Inputs
 | `fail-on-stale-baseline` | `auto` | `auto`: on when the project's `.kestrel/baseline.json` exists (the working directory, or the `--base` / project directory in `args`) or `args` name a `--baseline` |
 | `cache` | `true` | Cache the release assets and restore `build/kestrel/cache` |
 | `cache-save` | `auto` | Save the check cache. `auto`: not on pull request events (they restore the entry of the base branch), otherwise yes |
-| `version` | the action's tag | The release to run (`v0.4.1`, `latest`); a branch or commit ref runs the latest release |
+| `version` | the action's tag | The release to run (`v0.4.2`, `latest`); a branch or commit ref runs the latest release |
 | `repository` | the action's repository | `owner/name` whose releases provide kestrel |
 | `token` | `github.token` | Downloads the release assets (for a private repository it needs read access) and posts the review |
 
@@ -327,7 +327,7 @@ Go and JDK setup, test data, heavy-command rules and the conformance suite are i
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
 (`KestrelHeadersTest` uses `bin/kestrel` or `-Pkestrel.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
-plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.4.1; override with
+plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.4.2; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
 set `kestrel { binary = "/path/to/kestrel/bin/kestrel" }`.
 
