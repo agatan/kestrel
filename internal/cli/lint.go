@@ -132,7 +132,7 @@ func lintCommand(env Env, args []string) (code int) {
 	}
 	// kestrel.yml in the base directory: the kestrel options (builtinRules, failOnStaleBaseline); its
 	// rule configuration is for kestrel check (kestrel lint takes --config).
-	settings, err := lint.LoadProjectSettings(filepath.Join(baseDir, lint.ProjectConfigFile))
+	settings, err := lint.LoadProjectSettings(lint.ProjectConfig(baseDir))
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
@@ -146,6 +146,11 @@ func lintCommand(env Env, args []string) (code int) {
 		}
 	}
 	builtin := !selection.None()
+	if baselinePath == nil {
+		if d := lint.DefaultBaseline(baseDir); d != "" {
+			baselinePath = &d
+		}
+	}
 	if failOnStale && writeBaselinePath != nil {
 		fmt.Fprintln(env.Stderr, "error: kestrel lint: --write-baseline and --fail-on-stale-baseline cannot be combined: the run replaces the baseline it would check")
 		return 2
@@ -153,7 +158,7 @@ func lintCommand(env Env, args []string) (code int) {
 	// --write-baseline replaces the baseline: failOnStaleBaseline of kestrel.yml does not apply.
 	failOnStale = failOnStale || (settings.FailOnStaleBaseline && writeBaselinePath == nil)
 	if failOnStale && baselinePath == nil {
-		fmt.Fprintln(env.Stderr, "error: kestrel lint: --fail-on-stale-baseline (or failOnStaleBaseline of kestrel.yml) needs --baseline")
+		fmt.Fprintln(env.Stderr, "error: kestrel lint: --fail-on-stale-baseline (or failOnStaleBaseline of .kestrel/config.yml) needs --baseline or .kestrel/baseline.json")
 		return 2
 	}
 	var user *lint.Config
@@ -214,12 +219,13 @@ func lintCommand(env Env, args []string) (code int) {
 		}()
 		engine.BaseRevision = rev
 	}
-	// Custom rules (kestrel-rules.yml next to the detekt config, or in the base directory).
+	// Custom rules: --rules, .kestrel/rules.yml of the base directory, and the kestrel-rules.yml
+	// next to the detekt config (or in the base directory).
 	anchor := joinPath(baseDir, "detekt.yml")
 	if configPath != nil {
 		anchor = *configPath
 	}
-	custom, err := customRules(rulesFiles, []string{anchor})
+	custom, err := customRules(rulesFiles, lint.CustomRulesFiles(baseDir, []string{anchor}))
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
@@ -352,12 +358,11 @@ func lintCommand(env Env, args []string) (code int) {
 	return lintExitCode(issues)
 }
 
-// customRules are the custom rules (kestrel-rules.yml): the --rules files plus the kestrel-rules.yml
-// next to each detekt config file.
-func customRules(explicit, configs []string) ([]lint.CustomRule, error) {
+// customRules are the custom rules of the --rules files plus the project's rules files.
+func customRules(explicit, project []string) ([]lint.CustomRule, error) {
 	files := slices.Clone(explicit)
-	for _, c := range configs {
-		if f := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName); fileExists(f) && !slices.Contains(files, f) {
+	for _, f := range project {
+		if !slices.Contains(files, f) {
 			files = append(files, f)
 		}
 	}

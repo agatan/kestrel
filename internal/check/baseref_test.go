@@ -90,3 +90,62 @@ func TestCheckBaseRef(t *testing.T) {
 		t.Errorf("invalid ref: exit %d, stderr %s", code, errOut.String())
 	}
 }
+
+// A source directory that is a symbolic link: retargeting it keeps the file's path and contents
+// but changes the base file it is compared with, so the cached result of the other target is
+// not reused.
+func TestCheckBaseRefFollowsARetargetedSourceLink(t *testing.T) {
+	dir := t.TempDir()
+	const v1 = "package com.example.api\n\nclass Api {\n    fun listFoos(page: Int = 1): Int = page\n}\n"
+	const v2 = "package com.example.api\n\nclass Api {\n    fun listFoos(page: Int = 1): Int = page\n\n    fun listBars(page: Int = 1): Int = page\n}\n"
+	cfg := filepath.Join(dir, "config/detekt.yml")
+	src := filepath.Join(dir, "src/Api.kt")
+	writeTree(t, dir, map[string]string{
+		"config/detekt.yml": "style:\n  active: false\n",
+		"config/kestrel-rules.yml": `rules:
+  - id: NewApiNullDefaults
+    message: "new API: parameter defaults must be null"
+    match:
+      kind: VALUE_PARAMETER
+      new: true
+      regex: '='
+      not:
+        regex: '=\s*null$'
+`,
+		"a/Api.kt":   v1,
+		"b/Api.kt":   v2,
+		".gitignore": "build/\nsrc\n",
+	})
+	writeModel(t, dir, map[string]any{"rootDir": dir, "gradleVersion": "9", "compilations": []any{},
+		"detekt": []any{map[string]any{"project": ":lib", "task": "detekt", "sources": []string{src}, "config": []string{cfg}, "buildUponDefaultConfig": true}}})
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "base")
+	writeTree(t, dir, map[string]string{"a/Api.kt": v2})
+	link := func(target string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(dir, "src")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "src")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func() (int, string) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		code := Run(dir, Options{Format: FormatText, BaseRef: "HEAD", Version: "test"}, &out, &errOut)
+		if code == 2 {
+			t.Fatalf("exit 2\n%s", errOut.String())
+		}
+		return code, out.String()
+	}
+	link("a")
+	if code, out := run(); code != 1 || !strings.Contains(out, "NewApiNullDefaults") {
+		t.Fatalf("src -> a (base without listBars): exit %d, report %q", code, out)
+	}
+	link("b")
+	if code, out := run(); code != 0 || strings.Contains(out, "NewApiNullDefaults") {
+		t.Fatalf("src -> b (base with listBars): exit %d, report %q", code, out)
+	}
+}

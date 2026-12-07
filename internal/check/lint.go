@@ -25,11 +25,7 @@ import (
 	"github.com/agatan/kestrel/internal/project"
 )
 
-// projectConfigFile is the project's kestrel configuration file (overrides the detekt
-// configuration).
-const projectConfigFile = lint.ProjectConfigFile
-
-// lintOptions are what the command line and kestrel.yml ask of the lint stage.
+// lintOptions are what the command line and .kestrel/config.yml ask of the lint stage.
 type lintOptions struct {
 	// fix writes the auto-corrections (--fix).
 	fix bool
@@ -125,7 +121,7 @@ func lintTasks(detekt []project.DetektTask, selection []string) ([]*project.Dete
 	}
 	for j, name := range selection {
 		if !matched[j] {
-			return nil, fmt.Errorf("detekt task %q (--detekt-task or `detektTasks` of %s) matches no detekt task of the model", name, projectConfigFile)
+			return nil, fmt.Errorf("detekt task %q (--detekt-task or `detektTasks` of %s) matches no detekt task of the model", name, lint.ProjectConfigName)
 		}
 	}
 	return out, nil
@@ -137,7 +133,7 @@ func detektTaskSelection(rootDir string, cli []string) ([]string, error) {
 	if len(cli) > 0 {
 		return cli, nil
 	}
-	pc := filepath.Join(rootDir, projectConfigFile)
+	pc := lint.ProjectConfig(rootDir)
 	if !isFile(pc) {
 		return nil, nil
 	}
@@ -418,7 +414,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		anyBaseline = true
 	}
 	if lo.failOnStale && !anyBaseline {
-		return fail("--fail-on-stale-baseline (or failOnStaleBaseline of %s) needs a baseline: no linted detekt task has one (pass --baseline)", projectConfigFile)
+		return fail("--fail-on-stale-baseline (or failOnStaleBaseline of %s) needs a baseline: no linted detekt task has one (pass --baseline, or write %s)", lint.ProjectConfigName, lint.DefaultBaselineName)
 	}
 	providers := lint.Providers()
 	var plugins []*pluginRules
@@ -509,9 +505,9 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			}
 			user = cfg
 		}
-		// kestrel.yml at the project root overrides the detekt configuration (same format): rules
+		// .kestrel/config.yml (kestrel.yml) overrides the detekt configuration (same format): rules
 		// switched on or off, parameters, for kestrel only.
-		if pc := filepath.Join(rootDir, projectConfigFile); isFile(pc) {
+		if pc := lint.ProjectConfig(rootDir); isFile(pc) {
 			text, err := os.ReadFile(pc)
 			if err != nil {
 				return fail("%s: %v", pc, err)
@@ -602,13 +598,14 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			// Every rule is ported; a gap here is a bug, never a silent pass.
 			return fail("rules without a Go implementation: %s", strings.Join(g.engine.Unsupported, ", "))
 		}
-		// The custom rules: the kestrel-rules.yml next to each config file, or at the root for
-		// tasks without one.
+		// The custom rules: .kestrel/rules.yml, and the kestrel-rules.yml next to each config
+		// file (at the root for tasks without one).
 		anchors := kg.configs
 		if len(anchors) == 0 {
 			anchors = []string{filepath.Join(rootDir, "detekt.yml")}
 		}
-		custom, err := customRules(anchors)
+		rulesFiles := lint.CustomRulesFiles(rootDir, anchors)
+		custom, err := customRules(rulesFiles)
 		if err != nil {
 			return fail("%v", err)
 		}
@@ -642,12 +639,8 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		}
 		// Baseline ids need the issues' signatures (part of the cached results).
 		g.engine.Signatures = lo.writeBaseline != "" || slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
-		// The custom rules' files (customRules loads the kestrel-rules.yml next to each anchor).
-		for _, c := range anchors {
-			rules := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName)
-			if !isFile(rules) {
-				continue
-			}
+		// The custom rules' files.
+		for _, rules := range rulesFiles {
 			inputs, err := lint.CustomRuleInputFiles(rules)
 			if err != nil {
 				return fail("%v", err)
@@ -668,7 +661,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		out = append(out, g)
 	}
 	if !slices.ContainsFunc(out, func(g *lintGroup) bool { return g.engine.RuleCount() > 0 }) {
-		return skipped("no rule is active (built-in rules are off unless selected: builtinRules of " + projectConfigFile + ", --builtin-rules; custom rules: " + lint.CustomRulesFileName + ")")
+		return skipped("no rule is active (built-in rules are off unless selected: builtinRules of " + lint.ProjectConfigName + ", --builtin-rules; custom rules: " + lint.ProjectRulesName + ")")
 	}
 	for _, w := range engineWarnings {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
@@ -703,14 +696,8 @@ func isFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// customRules are the custom rules of the kestrel-rules.yml next to each detekt config file.
-func customRules(configs []string) ([]lint.CustomRule, error) {
-	var files []string
-	for _, c := range configs {
-		if f := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName); isFile(f) && !slices.Contains(files, f) {
-			files = append(files, f)
-		}
-	}
+// customRules are the custom rules of the rules files.
+func customRules(files []string) ([]lint.CustomRule, error) {
 	var rules []lint.CustomRule
 	for _, f := range files {
 		loaded, err := lint.LoadCustomRules(f)

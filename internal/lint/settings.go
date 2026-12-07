@@ -6,11 +6,11 @@ import (
 	"os"
 )
 
-// ProjectConfigFile is the project's kestrel configuration file: detekt rule overrides (`kestrel
-// check`) and the kestrel options of ProjectSettings.
-const ProjectConfigFile = "kestrel.yml"
+// ProjectConfigName names the project's kestrel configuration file (ProjectConfig) in messages:
+// detekt rule overrides (`kestrel check`) and the kestrel options of ProjectSettings.
+const ProjectConfigName = ConfigDir + "/" + configFile
 
-// ProjectSettings are the kestrel options of kestrel.yml (not rule configuration).
+// ProjectSettings are the kestrel options of .kestrel/config.yml (not rule configuration).
 type ProjectSettings struct {
 	// BuiltinRules are the built-in rules that run (`builtinRules`: a list of presets, rule sets
 	// and rules, or true for all, false for none; default none: custom rules only).
@@ -20,7 +20,7 @@ type ProjectSettings struct {
 	FailOnStaleBaseline bool
 }
 
-// ProjectSettingsOf reads the kestrel options of a parsed kestrel.yml (nil: none). A value of the
+// ProjectSettingsOf reads the kestrel options of a parsed .kestrel/config.yml (nil: none). A value of the
 // wrong type is an error, never the default.
 func ProjectSettingsOf(cfg *Config) (ProjectSettings, error) {
 	var s ProjectSettings
@@ -57,7 +57,7 @@ func ProjectSettingsOf(cfg *Config) (ProjectSettings, error) {
 	return s, nil
 }
 
-// LoadProjectSettings reads the kestrel options of the kestrel.yml at path; a missing file is the
+// LoadProjectSettings reads the kestrel options of the configuration file at path; a missing file is the
 // defaults.
 func LoadProjectSettings(path string) (ProjectSettings, error) {
 	text, err := os.ReadFile(path)

@@ -41,7 +41,8 @@ type Options struct {
 	// empty: the tasks' own, and detekt.yml at the project root for the compilations linted
 	// without detekt tasks).
 	DetektConfig string
-	// Baseline replaces the baseline of every linted task (--baseline; empty: the tasks' own).
+	// Baseline replaces the baseline of every linted task (--baseline; empty:
+	// .kestrel/baseline.json when it exists, else the tasks' own).
 	Baseline string
 	// WriteBaseline writes the lint findings to this baseline (--write-baseline: kestrel's format,
 	// detekt's for a .xml path); they are then not reported.
@@ -52,6 +53,11 @@ type Options struct {
 	// ExplainCache prints on stderr why each session missed the type-check cache
 	// (--explain-cache).
 	ExplainCache bool
+	// NoStatCache hashes every jar, class directory, executable and JDK image by content: their
+	// size and modification time recorded in the cache (files.json), which a checkout or restore
+	// with fixed timestamps can repeat for other contents, are not trusted (--no-stat-cache,
+	// CI=true). Source files are keyed by inode and change time as well and stay memoized.
+	NoStatCache bool
 	// Version is the kestrel version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
@@ -134,12 +140,15 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	groupsOK := true
 	lo := lintOptions{fix: o.Fix, detektConfig: o.DetektConfig, baseline: o.Baseline, writeBaseline: o.WriteBaseline, failOnStale: o.FailOnStaleBaseline}
 	if !o.TypesOnly {
-		settings, err := lint.LoadProjectSettings(filepath.Join(model.RootDir, projectConfigFile))
+		settings, err := lint.LoadProjectSettings(lint.ProjectConfig(model.RootDir))
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 2
 		}
 		lo.builtin = settings.BuiltinRules
+		if lo.baseline == "" {
+			lo.baseline = lint.DefaultBaseline(model.RootDir)
+		}
 		if o.BuiltinRules != nil {
 			lo.builtin = *o.BuiltinRules
 		}
@@ -147,28 +156,28 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		// to that run (the flag together with it is an error).
 		lo.failOnStale = lo.failOnStale || (settings.FailOnStaleBaseline && o.WriteBaseline == "")
 	}
-	// Without detekt tasks the rules lint the compilations' sources; a model exported without
-	// them (-Pkestrel.typesOnly) can still run the custom rules alone.
-	// A detekt task selection (--detekt-task, detektTasks of kestrel.yml) names detekt tasks: without
-	// them in the model it fails (prepareLint), it never falls back to the compilations.
+	// Without detekt tasks in the model (none in the project, or left out of the export:
+	// kestrelModel collects them only for detektTasks of .kestrel/config.yml or
+	// -Pkestrel.includeDetekt) the rules lint the compilations' sources, configured by
+	// .kestrel/config.yml over detekt.yml at the root.
+	// A detekt task selection (--detekt-task, detektTasks of .kestrel/config.yml) names detekt
+	// tasks: without them in the model it fails, it never falls back to the compilations.
 	var selection []string
 	selectionErr := error(nil)
 	if !o.TypesOnly {
 		selection, selectionErr = detektTaskSelection(model.RootDir, o.DetektTasks)
 	}
-	compilations := selectionErr == nil && len(selection) == 0 && ((len(model.Detekt) == 0 && !model.DetektOmitted) || (model.DetektOmitted && lo.builtin.None()))
 	switch {
 	case o.TypesOnly:
 		fmt.Fprintln(stderr, "lint skipped (--types-only)")
 	case selectionErr != nil:
 		fmt.Fprintf(stderr, "error: %v\n", selectionErr)
 		groupsOK = false
-	case compilations:
-		plan, groupsOK = prepareLint(compilationTasks(p), nil, model.RootDir, lo, stderr)
-	case model.DetektOmitted:
-		// Never a pass: whether the project has detekt tasks is unknown.
-		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pkestrel.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
+	case len(selection) > 0 && model.DetektOmitted:
+		fmt.Fprintln(stderr, "error: the detekt task selection (--detekt-task, detektTasks of .kestrel/config.yml) names detekt tasks, but the model was exported without them: export it again (kestrelModel collects them for detektTasks, or with -Pkestrel.includeDetekt)")
 		groupsOK = false
+	case len(selection) == 0 && len(model.Detekt) == 0:
+		plan, groupsOK = prepareLint(compilationTasks(p), nil, model.RootDir, lo, stderr)
 	default:
 		if err := model.ListDetektSources(); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
@@ -178,8 +187,10 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		plan, groupsOK = prepareLint(model.Detekt, selection, model.RootDir, lo, stderr)
 	}
 	groups := plan.groups
+	// rev is the base revision (--base-ref; nil: none).
+	var rev *gitbase.Revision
 	if groupsOK && o.BaseRef != "" {
-		if rev, err := gitbase.Open(model.RootDir, o.BaseRef); err != nil {
+		if rev, err = gitbase.Open(model.RootDir, o.BaseRef); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			groupsOK = false
 		} else {
@@ -217,7 +228,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	for i := range analyze {
 		analyze[i] = true
 	}
-	fp, err := fingerprints(p, jdk, lintFiles, st)
+	fp, err := fingerprints(p, jdk, lintFiles, st, !o.NoStatCache)
 	var parsed map[string]*syntax.Tree
 	if err != nil {
 		warn("the check cache is not used: " + err.Error())
@@ -245,6 +256,16 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 				continue
 			}
 			h := newHasher("lint").key(fp.environment).key(g.key).str(f).key(fp.contents.keys[f])
+			if rev != nil {
+				// The base version is read by the file's repository path, which a symbolic link
+				// of its directory decides: a retargeted link is another base file.
+				rel, inside, err := rev.RepoPath(f)
+				if err != nil {
+					// Not cached: the lint reads the base itself and reports the error.
+					continue
+				}
+				h.u64(boolU64(inside)).str(rel)
+			}
 			if g.typed {
 				for _, s := range containing[f] {
 					h.key(fp.sessions[s].key())
@@ -416,7 +437,13 @@ type fingerprintSet struct {
 
 // fingerprints are the cache keys of the sessions and the contents of their sources and of the
 // linted files.
-func fingerprints(p *project.Project, jdk string, lintFiles []string, st *store) (*fingerprintSet, error) {
+// fingerprints keys the inputs; trustBinaryStat reuses the content key of a binary input whose
+// recorded size and modification time are unchanged.
+func fingerprints(p *project.Project, jdk string, lintFiles []string, st *store, trustBinaryStat bool) (*fingerprintSet, error) {
+	knownBinaries := st.binaries
+	if !trustBinaryStat {
+		knownBinaries = nil
+	}
 	names := map[string]bool{}
 	for _, s := range p.Sessions {
 		if names[s.Name] {
@@ -436,7 +463,7 @@ func fingerprints(p *project.Project, jdk string, lintFiles []string, st *store)
 		bins = append(bins, s.BinaryClasspath...)
 	}
 	slices.Sort(bins)
-	b, err := binaryKeys(slices.Compact(bins), st.binaries)
+	b, err := binaryKeys(slices.Compact(bins), knownBinaries)
 	if err != nil {
 		return nil, err
 	}

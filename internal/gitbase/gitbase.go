@@ -106,6 +106,13 @@ func (r *Revision) File(path string) (repoPath string, text []byte, ok bool, err
 	return rel, text, true, nil
 }
 
+// RepoPath is path relative to the repository's top level, in git's form, the path File reads
+// in the base revision; inside is false for a file outside the repository. It follows symbolic
+// links of the file's directory, so it changes when a linked source directory is retargeted.
+func (r *Revision) RepoPath(path string) (rel string, inside bool, err error) {
+	return r.relative(path)
+}
+
 // relative is path relative to the repository's top level, in git's form.
 func (r *Revision) relative(path string) (string, bool, error) {
 	abs, err := filepath.Abs(path)

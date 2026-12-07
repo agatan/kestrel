@@ -24,24 +24,30 @@ const usageText = `usage:
              [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF] [--jdk-home DIR]
              [--builtin-rules LIST | --custom-only] [--detekt-config detekt.yml]
              [--baseline FILE] [--write-baseline FILE] [--fail-on-stale-baseline]
-             [--explain-cache]
+             [--explain-cache] [--no-stat-cache]
       Type-check (kotlinc's diagnostics) and lint (custom rules, with type resolution) a
       Gradle project from its model (build/kestrel/model.json). ` + "`./gradlew kestrelCheck`" + ` (Gradle
       plugin ` + "`dev.kestrel`" + ` on the root project) runs the source generators (KSP, ...), exports
-      the model and runs this; run kestrel check directly to re-check after edits. Custom rules:
-      kestrel-rules.yml next to detekt.yml (or at the project root). The lint follows the detekt
-      tasks of the model, or lints the compilations' sources when there are none.
+      the model and runs this; run kestrel check directly to re-check after edits. Project files in .kestrel/:
+      config.yml (kestrel options and rule overrides), rules.yml (custom rules) and baseline.json
+      (the baseline when --baseline is not given); kestrel.yml and kestrel-rules.yml at the root
+      are read when the .kestrel/ file is absent, and a kestrel-rules.yml next to a task's
+      detekt.yml applies to that task. The lint follows the detekt tasks of the model, or lints
+      the compilations' sources when there are none.
       --builtin-rules  the built-in detekt/ktlint rules that run (default: builtinRules of
-                       kestrel.yml, else none): all, detekt, ktlint, rule sets (potential-bugs),
+                       .kestrel/config.yml, else none): all, detekt, ktlint, rule sets (potential-bugs),
                        rules (style:MagicNumber), comma-separated, or none; --custom-only is none
       --detekt-config  the detekt config of every linted task (configures the custom rules too)
-      --baseline       the baseline of every linted task (kestrel's or detekt's format)
+      --baseline       the baseline of every linted task (kestrel's or detekt's format; default:
+                       .kestrel/baseline.json when it exists, else the tasks' own)
       --write-baseline write the lint findings to this baseline (kestrel's format; detekt's XML for
                        a .xml path); they are not reported
       --fail-on-stale-baseline  baseline entries that suppressed no finding fail the run (exit 1;
-                       also failOnStaleBaseline: true of kestrel.yml); for full runs only
+                       also failOnStaleBaseline: true of .kestrel/config.yml); for full runs only
       --explain-cache  print on stderr the cache hits and why each missed session missed
                        (changed sources, classpath entries, upstream sessions, settings)
+      --no-stat-cache  hash every input by content instead of trusting the size and modification
+                       time recorded in the cache (the default when CI=true)
       --fix            write detekt/ktlint and custom rule auto-corrections to the files
                        (alias --auto-correct)
       --types-only     kotlinc's diagnostics only: skip the lint (alias --no-lint); the exit code
@@ -52,7 +58,7 @@ const usageText = `usage:
       --detekt-task    lint only these detekt tasks of the model, by name (detekt, detektMain)
                        or path (:app:detektMain), repeatable, to match what CI runs; the plain
                        detekt task lints without type resolution. Default: detektTasks of
-                       kestrel.yml, else every task with a classpath (or every task if none has one)
+                       .kestrel/config.yml, else every task with a classpath (or every task if none has one)
       --base-ref       compare with this git revision (origin/main, a commit): custom rules'
                        new:/changed: matchers and ctx.base see each file's version there
       --jdk-home       the JDK whose classes resolve java.* references (default: JAVA_HOME,
@@ -63,12 +69,13 @@ const usageText = `usage:
             [--detekt-version 1.23.8] [--base-ref GIT-REF] [--builtin-rules LIST | --custom-only]
             [--write-baseline FILE] [--fail-on-stale-baseline] [--] <paths...>
       Lint files without a Gradle project: the custom rules, plus the built-in rules
-      --builtin-rules (or builtinRules of kestrel.yml in the base directory) selects, configured by
-      detekt's default config unless --config.
+      --builtin-rules (or builtinRules of .kestrel/config.yml in the base directory) selects,
+      configured by detekt's default config unless --config.
       --base dir is the project directory (path filters are relative to it; detekt.yml and
-      kestrel-rules.yml are looked up there);
+      .kestrel/ are looked up there: rules.yml, config.yml, baseline.json);
       --base-ref compares with a git revision (custom rules' new:/changed:, ctx.base).
-      --baseline reads a baseline (kestrel's or detekt's format): its findings are not reported;
+      --baseline reads a baseline (kestrel's or detekt's format; default: .kestrel/baseline.json
+      when it exists): its findings are not reported;
       --write-baseline writes the findings to one; --fail-on-stale-baseline fails the run
       (exit 1) on baseline entries that suppressed no finding.
       --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does;
@@ -139,13 +146,14 @@ type checkOptions struct {
 	// baseRef is --base-ref (nil: not given).
 	baseRef *string
 	jdkHome string
-	// builtinRules is --builtin-rules (--custom-only: none; nil: kestrel.yml's).
+	// builtinRules is --builtin-rules (--custom-only: none; nil: .kestrel/config.yml's).
 	builtinRules  *lint.BuiltinRules
 	detektConfig  string
 	baseline      string
 	writeBaseline string
 	failOnStale   bool
 	explainCache  bool
+	noStatCache   bool
 }
 
 func checkCommand(env Env, args []string) int {
@@ -215,6 +223,8 @@ func checkCommand(env Env, args []string) int {
 			opts.failOnStale = true
 		case a == "--explain-cache":
 			opts.explainCache = true
+		case a == "--no-stat-cache":
+			opts.noStatCache = true
 		case flagValue(args, &i, "--builtin-rules", &builtinRules, &bad):
 			if builtinRules == "" {
 				continue
@@ -305,7 +315,7 @@ func checkCommand(env Env, args []string) int {
 	}
 	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, DetektTasks: opts.detektTasks, BaseRef: baseRef, JdkHome: opts.jdkHome,
 		BuiltinRules: opts.builtinRules, DetektConfig: opts.detektConfig, Baseline: opts.baseline, WriteBaseline: opts.writeBaseline, FailOnStaleBaseline: opts.failOnStale, ExplainCache: opts.explainCache,
-		Version: Version}, env.Stdout, env.Stderr)
+		NoStatCache: opts.noStatCache || os.Getenv("CI") == "true", Version: Version}, env.Stdout, env.Stderr)
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,

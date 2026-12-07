@@ -64,7 +64,7 @@ func TestDetektTaskSelectionFromKestrelYml(t *testing.T) {
 	if got, err := detektTaskSelection(dir, nil); err != nil || got != nil {
 		t.Errorf("no kestrel.yml: %v %v", got, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, projectConfigFile), []byte("detektTasks: ['detekt', ':app:detektMain']\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "kestrel.yml"), []byte("detektTasks: ['detekt', ':app:detektMain']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := detektTaskSelection(dir, nil); err != nil || !slices.Equal(got, []string{"detekt", ":app:detektMain"}) {
@@ -127,7 +127,7 @@ func TestDetektTaskSelectorsAreValidated(t *testing.T) {
 		{"detektTasks: 'a,,b'\n", nil},
 		{"detektTasks: {a: b}\n", nil},
 	} {
-		if err := os.WriteFile(filepath.Join(dir, projectConfigFile), []byte(c.yml), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "kestrel.yml"), []byte(c.yml), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		got, err := detektTaskSelection(dir, nil)
@@ -144,7 +144,7 @@ func TestDetektTaskSelectorsAreValidated(t *testing.T) {
 // A null detektTasks is unset, as null settings are everywhere in the detekt configuration.
 func TestDetektTasksNullIsUnset(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, projectConfigFile), []byte("detektTasks:\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "kestrel.yml"), []byte("detektTasks:\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := detektTaskSelection(dir, nil); err != nil || got != nil {

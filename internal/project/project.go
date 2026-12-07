@@ -30,8 +30,8 @@ type GradleModel struct {
 	Failed []FailedCompilation
 	// Detekt are the detekt Gradle tasks.
 	Detekt []DetektTask
-	// DetektOmitted: the export left the detekt tasks out (-Pkestrel.typesOnly), so Detekt being
-	// empty does not mean the project has no detekt.
+	// DetektOmitted: the export left the detekt tasks out (no detektTasks configured,
+	// -Pkestrel.typesOnly), so Detekt being empty does not mean the project has no detekt.
 	DetektOmitted bool
 }
 

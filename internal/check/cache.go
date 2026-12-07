@@ -531,74 +531,131 @@ type filesFile struct {
 	Abi [][2]string `json:"abi"`
 }
 
-// loadStore loads the cache of a project directory. An unreadable cache file is reported and
-// treated as empty (the results are recomputed).
+// loadStore loads the cache of a project directory. A cache file of another format is a miss;
+// one that cannot be read, or whose contents are not what this format writes (missing fields,
+// malformed keys, entries without a result), is reported and treated as empty: its results are
+// recomputed, never reused in part.
 func loadStore(projectDir string, warn func(string)) *store {
 	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, binaries: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
 	var types typesFile
 	if ok, err := readJSON(filepath.Join(s.dir, "types.json"), &types); err != nil {
 		warn("ignoring the type-check cache: " + err.Error())
 	} else if ok && types.Format == cacheFormat {
-		for _, e := range types.Sessions {
-			if e.Report == nil {
-				// A damaged entry (`"report": null`): not a result, the session is analyzed again.
-				continue
-			}
-			s.sessions[e.Name] = cachedSession{e.Inputs, e.Report}
+		if sessions, err := types.parse(); err != nil {
+			warn("ignoring the type-check cache: types.json: " + err.Error())
+		} else {
+			s.sessions = sessions
 		}
 	}
 	var lf lintCacheFile
 	if ok, err := readJSON(filepath.Join(s.dir, "lint.json"), &lf); err != nil {
 		warn("ignoring the lint cache: " + err.Error())
 	} else if ok && lf.Format == cacheFormat {
-		for _, e := range lf.Files {
-			k, err := parseKey(e.Key)
-			if err != nil {
-				warn("ignoring the lint cache: " + err.Error())
-				s.lint = map[Key]*fileLint{}
-				break
-			}
-			if e.Lint == nil {
-				// A damaged entry: the file is linted again.
-				continue
-			}
-			s.lint[k] = e.Lint
+		if results, err := lf.parse(); err != nil {
+			warn("ignoring the lint cache: lint.json: " + err.Error())
+		} else {
+			s.lint = results
 		}
 	}
 	var files filesFile
 	if ok, err := readJSON(filepath.Join(s.dir, "files.json"), &files); err != nil {
 		warn("ignoring the file hash cache: " + err.Error())
 	} else if ok && files.Format == cacheFormat {
-		err := func() error {
-			for _, table := range []struct {
-				rows [][3]string
-				into map[string]knownFile
-			}{{files.Files, s.files}, {files.Binaries, s.binaries}} {
-				for _, f := range table.rows {
-					st, err1 := parseKey(f[1])
-					c, err2 := parseKey(f[2])
-					if err := errors.Join(err1, err2); err != nil {
-						return err
-					}
-					table.into[f[0]] = knownFile{st, c}
-				}
-			}
-			for _, a := range files.Abi {
-				c, err1 := parseKey(a[0])
-				k, err2 := parseKey(a[1])
-				if err := errors.Join(err1, err2); err != nil {
-					return err
-				}
-				s.abi[c] = k
-			}
-			return nil
-		}()
-		if err != nil {
-			warn("ignoring the file hash cache: " + err.Error())
+		if err := files.parse(s); err != nil {
+			warn("ignoring the file hash cache: files.json: " + err.Error())
 			s.files, s.binaries, s.abi = map[string]knownFile{}, map[string]knownFile{}, map[Key]Key{}
 		}
 	}
 	return s
+}
+
+// parse is the sessions of types.json by name; an entry without a name, an input key or a
+// report is an error.
+func (f *typesFile) parse() (map[string]cachedSession, error) {
+	out := make(map[string]cachedSession, len(f.Sessions))
+	for i, e := range f.Sessions {
+		in := e.Inputs
+		switch {
+		case e.Name == "":
+			return nil, fmt.Errorf("session %d has no name", i)
+		case e.Report == nil:
+			return nil, fmt.Errorf("session %s has no report", e.Name)
+		case slices.Contains([]Key{in.Environment, in.Settings, in.Classpath, in.Sources, in.Exports, in.Upstream}, Key{}):
+			return nil, fmt.Errorf("session %s lacks an input key", e.Name)
+		}
+		if _, dup := out[e.Name]; dup {
+			return nil, fmt.Errorf("session %s is listed twice", e.Name)
+		}
+		for _, d := range e.Report.Diagnostics {
+			if d.Path == "" || d.Range[0] > d.Range[1] {
+				return nil, fmt.Errorf("session %s has a malformed diagnostic", e.Name)
+			}
+		}
+		out[e.Name] = cachedSession{e.Inputs, e.Report}
+	}
+	return out, nil
+}
+
+// parse is the lint results of lint.json by key; an entry without a valid key or a result, or
+// an issue or fact without its rule and file, is an error.
+func (f *lintCacheFile) parse() (map[Key]*fileLint, error) {
+	out := make(map[Key]*fileLint, len(f.Files))
+	for _, e := range f.Files {
+		k, err := parseKey(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		if e.Lint == nil {
+			return nil, fmt.Errorf("entry %s has no result", e.Key)
+		}
+		for _, i := range e.Lint.Issues {
+			if i.Rule == "" || i.Path == "" {
+				return nil, fmt.Errorf("entry %s has an issue without its rule or file", e.Key)
+			}
+			for _, ed := range i.Edits {
+				if ed.Start > ed.End {
+					return nil, fmt.Errorf("entry %s has a malformed edit", e.Key)
+				}
+			}
+		}
+		for _, fact := range e.Lint.Facts {
+			if fact.Rule == "" || fact.Path == "" || fact.Start > fact.End {
+				return nil, fmt.Errorf("entry %s has a malformed fact", e.Key)
+			}
+		}
+		out[k] = e.Lint
+	}
+	return out, nil
+}
+
+// parse fills the file memo of s from files.json; a row with an empty path or a malformed key is
+// an error.
+func (f *filesFile) parse(s *store) error {
+	for _, table := range []struct {
+		rows [][3]string
+		into map[string]knownFile
+	}{{f.Files, s.files}, {f.Binaries, s.binaries}} {
+		for _, row := range table.rows {
+			st, err1 := parseKey(row[1])
+			c, err2 := parseKey(row[2])
+			if err := errors.Join(err1, err2); err != nil {
+				return err
+			}
+			if row[0] == "" || c == (Key{}) {
+				return fmt.Errorf("a row has no path or content key")
+			}
+			table.into[row[0]] = knownFile{st, c}
+		}
+	}
+	for _, a := range f.Abi {
+		c, err1 := parseKey(a[0])
+		k, err2 := parseKey(a[1])
+		if err := errors.Join(err1, err2); err != nil {
+			return err
+		}
+		s.abi[c] = k
+	}
+	return nil
 }
 
 func readJSON(path string, v any) (bool, error) {
