@@ -70,9 +70,10 @@ const usageText = `usage:
             [--write-baseline FILE] [--fail-on-stale-baseline] [--] <paths...>
       Lint files without a Gradle project: the custom rules, plus the built-in rules
       --builtin-rules (or builtinRules of .kestrel/config.yml in the base directory) selects,
-      configured by detekt's default config unless --config.
-      --base dir is the project directory (path filters are relative to it; detekt.yml and
-      .kestrel/ are looked up there: rules.yml, config.yml, baseline.json);
+      configured by .kestrel/config.yml over --config over detekt's default config.
+      --base dir is the project directory (path filters are relative to it; .kestrel/ is
+      looked up there: config.yml (kestrel options, rule configuration, detektVersion,
+      excludes), rules.yml, baseline.json);
       --base-ref compares with a git revision (custom rules' new:/changed:, ctx.base).
       --baseline reads a baseline (kestrel's or detekt's format; default: .kestrel/baseline.json
       when it exists): its findings are not reported;
@@ -80,7 +81,23 @@ const usageText = `usage:
       (exit 1) on baseline entries that suppressed no finding.
       --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does;
       2.0.0-alpha.7 (and later 2.x) uses that release's defaults and rule sets (default:
-      2.0.0-alpha.6).
+      detektVersion of .kestrel/config.yml, else 2.0.0-alpha.6).
+
+  kestrel migrate-detekt --from detekt.yml [--from FILE...] [--detekt-version VERSION]
+            [--out .kestrel/config.yml] [--dry-run] [--force]
+      Write a .kestrel/config.yml from detekt configs (later --from files override earlier
+      ones), so kestrel check and kestrel lint need no detekt.yml: builtinRules from the rule
+      sets detekt runs (not those with active: false; ktlint when the config has its rule set),
+      the rule sets' and rules' configuration as written. Left out, and reported on stderr:
+      detekt-only sections (config, processors, reports; build but for 1.x), rule sets of
+      detekt plugins (kept as comments: port them to .kestrel/rules.yml; a rule set of
+      .kestrel/rules.yml is carried over), unknown rules. The file is read back before it is
+      written.
+      --detekt-version  the detekt release of the config (1.23.8, 2.0.0-alpha.6,
+                        2.0.0-alpha.7): its rule sets, written as detektVersion
+      --out             the file to write (default .kestrel/config.yml); an existing file is
+                        kept unless --force
+      --dry-run         print the config on stdout instead of writing it
 `
 
 // Env is the process boundary: arguments without the program name, and the output streams.
@@ -106,6 +123,8 @@ func Run(env Env) int {
 		return checkCommand(env, args[1:])
 	case "lint":
 		return lintCommand(env, args[1:])
+	case "migrate-detekt":
+		return migrateDetektCommand(env, args[1:])
 	case "headers":
 		fmt.Fprintf(env.Stderr, "error: kestrel %s is not available in this version (the experimental command of the former Rust implementation, docs/GO_REWRITE.md)\n", args[0])
 		return 2
