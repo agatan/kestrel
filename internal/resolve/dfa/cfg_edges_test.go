@@ -28,10 +28,15 @@ func TestManyLabeledIncomingEdges(t *testing.T) {
 		}
 		return time.Since(start)
 	}
+	// The fastest of three runs drops GC pauses and preemption on a loaded runner. 8x the
+	// edges is 8x the time if linear and 64x if quadratic; fail between the two.
+	best := func(n int) time.Duration {
+		return min(run(n), run(n), run(n))
+	}
 	run(1000)
-	small, large := run(20000), run(160000)
+	small, large := best(20000), best(160000)
 	t.Logf("%v, %v", small, large)
-	if large > 15*small {
+	if large > 32*small {
 		t.Fatalf("labeled incoming edges are quadratic: %v for 20,000, %v for 160,000", small, large)
 	}
 }
