@@ -111,3 +111,24 @@ func TestBuiltinRulesValidate(t *testing.T) {
 		t.Errorf("typo: %v", err)
 	}
 }
+
+func TestProjectSettingsDetektVersion(t *testing.T) {
+	for text, want := range map[string]string{"detektVersion: 2.0.0-alpha.7": "2.0.0-alpha.7", "detektVersion: '1.23.8'": "1.23.8", "detektVersion: 1.23": "1.23", "": ""} {
+		cfg, err := ParseConfig(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, err := ProjectSettingsOf(cfg); err != nil || s.DetektVersion != want {
+			t.Errorf("%q: %q %v", text, s.DetektVersion, err)
+		}
+	}
+	for _, bad := range []string{"detektVersion: true", "detektVersion: 3.0.0", "detektVersion: [1.23.8]", "detektVersion: latest"} {
+		cfg, err := ParseConfig(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ProjectSettingsOf(cfg); err == nil || !strings.Contains(err.Error(), "detektVersion") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}

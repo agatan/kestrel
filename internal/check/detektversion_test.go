@@ -28,7 +28,7 @@ func TestCheckLintDetektVersionDefaults(t *testing.T) {
 			task.DetektVersion = &project.Resolved[string]{Value: *version}
 		}
 		var stderr bytes.Buffer
-		plan, ok := prepareLint([]project.DetektTask{task}, nil, dir, lintOptions{builtin: lint.AllBuiltinRules}, &stderr)
+		plan, ok := prepareLint([]project.DetektTask{task}, nil, dir, lintOptions{builtin: lint.AllBuiltinRules, project: &lint.ProjectFile{}}, &stderr)
 		groups := plan.groups
 		if !ok || len(groups) != 1 {
 			t.Fatalf("prepareLint: %v\n%s", ok, stderr.String())

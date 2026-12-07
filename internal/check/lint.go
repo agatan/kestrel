@@ -40,6 +40,9 @@ type lintOptions struct {
 	writeBaseline string
 	// failOnStale: unused baseline entries fail the lint (--fail-on-stale-baseline).
 	failOnStale bool
+	// project is .kestrel/config.yml: rule configuration over the detekt config, excludes, and
+	// detektVersion, the dialect of tasks whose model has no detekt version.
+	project *lint.ProjectFile
 }
 
 // lintPlan is the prepared lint stage.
@@ -224,9 +227,19 @@ const (
 	dialectDetekt2Alpha7
 )
 
-func detekt1Dialect(t *project.DetektTask) (dialect, error) {
+// detekt1Dialect is the dialect of t's detekt version; fallback (detektVersion of
+// .kestrel/config.yml, "": detekt 2.0.0-alpha.6) is the version of a task the model has none for
+// (the compilations' sources, older models). A 1.x fallback has detekt-formatting, as
+// `kestrel lint --detekt-version 1.x` does.
+func detekt1Dialect(t *project.DetektTask, fallback string) (dialect, error) {
 	v := t.DetektVersion
 	if v == nil {
+		switch {
+		case lint.IsDetekt1(fallback):
+			return dialectDetekt1Formatting, nil
+		case lint.IsDetekt2Alpha7OrLater(fallback):
+			return dialectDetekt2Alpha7, nil
+		}
 		return dialectDetekt2, nil
 	}
 	if v.Failed {
@@ -456,7 +469,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 	}
 	var groups []*keyed
 	for _, t := range tasks {
-		d, err := detekt1Dialect(t)
+		d, err := detekt1Dialect(t, lo.project.Settings.DetektVersion)
 		if err != nil {
 			return fail("%v", err)
 		}
@@ -506,26 +519,9 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			user = cfg
 		}
 		// .kestrel/config.yml (kestrel.yml) overrides the detekt configuration (same format): rules
-		// switched on or off, parameters, for kestrel only.
-		if pc := lint.ProjectConfig(rootDir); isFile(pc) {
-			text, err := os.ReadFile(pc)
-			if err != nil {
-				return fail("%s: %v", pc, err)
-			}
-			key.str(pc).bytes(text)
-			cfg, err := lint.ParseConfig(string(text))
-			if err != nil {
-				return fail("%s: %v", pc, err)
-			}
-			// excludes: files (globs relative to the project root) kestrel does not lint.
-			var excludes []*lint.Glob
-			for _, g := range cfg.StringList("excludes", nil) {
-				glob, err := lint.NewGlob(g)
-				if err != nil {
-					return fail("%s: excludes: %v", pc, err)
-				}
-				excludes = append(excludes, glob)
-			}
+		// switched on or off, parameters, for kestrel only; its excludes are not linted.
+		if pf := lo.project; pf.Config != nil {
+			key.str(pf.Path).bytes(pf.Text)
 			files = slices.DeleteFunc(files, func(f string) bool {
 				// Path::strip_prefix: by components.
 				rel := f
@@ -534,12 +530,9 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 				} else if f == rootDir {
 					rel = ""
 				}
-				return slices.ContainsFunc(excludes, func(g *lint.Glob) bool { return g.Matches(rel) })
+				return pf.Excluded(rel)
 			})
-			if user != nil {
-				cfg = cfg.WithFallback(user)
-			}
-			user = cfg
+			user = pf.Over(user)
 		}
 		// detekt 1.x: its rules (1.x ids and defaults) on the ported rules, its config dialect.
 		groupProviders := providers

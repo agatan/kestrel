@@ -130,12 +130,16 @@ func lintCommand(env Env, args []string) (code int) {
 	if c, err := canonicalize(baseDir); err == nil {
 		baseDir = c
 	}
-	// kestrel.yml in the base directory: the kestrel options (builtinRules, failOnStaleBaseline); its
-	// rule configuration is for kestrel check (kestrel lint takes --config).
-	settings, err := lint.LoadProjectSettings(lint.ProjectConfig(baseDir))
+	// .kestrel/config.yml in the base directory: the kestrel options (builtinRules,
+	// failOnStaleBaseline, detektVersion, excludes) and rule configuration over --config.
+	project, err := lint.LoadProjectFile(baseDir)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
+	}
+	settings := project.Settings
+	if detektVersion == nil && settings.DetektVersion != "" {
+		detektVersion = &settings.DetektVersion
 	}
 	// Custom rules only unless built-in rules are selected (--builtin-rules over kestrel.yml).
 	selection := settings.BuiltinRules
@@ -172,6 +176,7 @@ func lintCommand(env Env, args []string) (code int) {
 			return 2
 		}
 	}
+	user = project.Over(user)
 	// detekt 1.x (--detekt-version 1.x): its config dialect, with the detekt-formatting plugin.
 	detekt1 := detektVersion != nil && lint.IsDetekt1(*detektVersion)
 	providers := lint.Providers()
@@ -279,6 +284,10 @@ func lintCommand(env Env, args []string) (code int) {
 		engine.Signatures = true
 	}
 	files := lint.CollectFiles(paths, func(w string) { fmt.Fprintf(env.Stderr, "warning: %s\n", w) })
+	if files, err = withoutExcluded(files, baseDir, project); err != nil {
+		fmt.Fprintf(env.Stderr, "error: %v\n", err)
+		return 2
+	}
 	sources, err := readAll(files)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
@@ -356,6 +365,26 @@ func lintCommand(env Env, args []string) (code int) {
 		return 0
 	}
 	return lintExitCode(issues)
+}
+
+// withoutExcluded are files without those `excludes` of the project file lists (globs relative
+// to the canonical base directory).
+func withoutExcluded(files []string, baseDir string, project *lint.ProjectFile) ([]string, error) {
+	if !project.HasExcludes() {
+		return files, nil
+	}
+	var out []string
+	for _, f := range files {
+		abs, err := canonicalize(f)
+		if err != nil {
+			return nil, err
+		}
+		if rel, err := filepath.Rel(baseDir, abs); err == nil && filepath.IsLocal(rel) && project.Excluded(filepath.ToSlash(rel)) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // customRules are the custom rules of the --rules files plus the project's rules files.

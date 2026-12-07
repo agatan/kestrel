@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 )
 
 // ProjectConfigName names the project's kestrel configuration file (ProjectConfig) in messages:
@@ -18,6 +20,21 @@ type ProjectSettings struct {
 	// FailOnStaleBaseline: baseline entries that suppressed no finding fail the run
 	// (`failOnStaleBaseline`, default false; --fail-on-stale-baseline).
 	FailOnStaleBaseline bool
+	// DetektVersion is the detekt release whose config dialect the rule configuration is read in
+	// (`detektVersion`: 1.x, 2.0.0-alpha.6, 2.0.0-alpha.7, ...; "": the model's version under
+	// `kestrel check`, else 2.0.0-alpha.6). --detekt-version of `kestrel lint` overrides it.
+	DetektVersion string
+}
+
+// detektVersionPattern: a detekt 1.x or 2.x release, as detektVersion and --detekt-version take it.
+var detektVersionPattern = regexp.MustCompile(`^[12]\.[0-9A-Za-z.\-]+$`)
+
+// ValidDetektVersion reports a detekt version kestrel has no config dialect for.
+func ValidDetektVersion(v string) error {
+	if !detektVersionPattern.MatchString(v) {
+		return fmt.Errorf("detekt version %q: expected a 1.x or 2.x release (1.23.8, 2.0.0-alpha.6, 2.0.0-alpha.7)", v)
+	}
+	return nil
 }
 
 // ProjectSettingsOf reads the kestrel options of a parsed .kestrel/config.yml (nil: none). A value of the
@@ -54,26 +71,76 @@ func ProjectSettingsOf(cfg *Config) (ProjectSettings, error) {
 		}
 		s.FailOnStaleBaseline = v.Bool
 	}
+	if v := cfg.Raw("detektVersion"); v != nil {
+		str, ok := scalarString(v)
+		if !ok || v.Kind == YBool {
+			return s, fmt.Errorf("detektVersion must be a detekt version (1.23.8, 2.0.0-alpha.7)")
+		}
+		if err := ValidDetektVersion(str); err != nil {
+			return s, fmt.Errorf("detektVersion: %w", err)
+		}
+		s.DetektVersion = str
+	}
 	return s, nil
 }
 
-// LoadProjectSettings reads the kestrel options of the configuration file at path; a missing file is the
-// defaults.
-func LoadProjectSettings(path string) (ProjectSettings, error) {
-	text, err := os.ReadFile(path)
+// ProjectFile is the project's .kestrel/config.yml (or kestrel.yml), parsed once for `kestrel check`
+// and `kestrel lint`: the kestrel options, and rule configuration in detekt's format that
+// overrides the detekt config (rules switched on or off, parameters, for kestrel only).
+type ProjectFile struct {
+	// Path is the file (ProjectConfig); Text is its content (nil: no file).
+	Path string
+	Text []byte
+	// Config is the parsed file (nil: no file).
+	Config   *Config
+	Settings ProjectSettings
+	// excludes are the files kestrel does not lint (`excludes`: globs relative to the project root).
+	excludes []*Glob
+}
+
+// LoadProjectFile reads the project file of the project at root; a missing file is the defaults.
+func LoadProjectFile(root string) (*ProjectFile, error) {
+	pf := &ProjectFile{Path: ProjectConfig(root)}
+	text, err := os.ReadFile(pf.Path)
 	if errors.Is(err, os.ErrNotExist) {
-		return ProjectSettings{}, nil
+		return pf, nil
 	}
 	if err != nil {
-		return ProjectSettings{}, err
+		return nil, err
 	}
 	cfg, err := ParseConfig(string(text))
 	if err != nil {
-		return ProjectSettings{}, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", pf.Path, err)
 	}
-	s, err := ProjectSettingsOf(cfg)
-	if err != nil {
-		return s, fmt.Errorf("%s: %w", path, err)
+	if pf.Settings, err = ProjectSettingsOf(cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", pf.Path, err)
 	}
-	return s, nil
+	for _, g := range cfg.StringList("excludes", nil) {
+		glob, err := NewGlob(g)
+		if err != nil {
+			return nil, fmt.Errorf("%s: excludes: %w", pf.Path, err)
+		}
+		pf.excludes = append(pf.excludes, glob)
+	}
+	pf.Text, pf.Config = text, cfg
+	return pf, nil
+}
+
+// Over is the rule configuration user (nil: none) with the project file's on top.
+func (pf *ProjectFile) Over(user *Config) *Config {
+	switch {
+	case pf.Config == nil:
+		return user
+	case user == nil:
+		return pf.Config
+	}
+	return pf.Config.WithFallback(user)
+}
+
+// HasExcludes: `excludes` lists files.
+func (pf *ProjectFile) HasExcludes() bool { return len(pf.excludes) > 0 }
+
+// Excluded: the file at rel (relative to the project root, `/`-separated) is in `excludes`.
+func (pf *ProjectFile) Excluded(rel string) bool {
+	return slices.ContainsFunc(pf.excludes, func(g *Glob) bool { return g.Matches(rel) })
 }

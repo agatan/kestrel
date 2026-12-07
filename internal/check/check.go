@@ -140,12 +140,13 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	groupsOK := true
 	lo := lintOptions{fix: o.Fix, detektConfig: o.DetektConfig, baseline: o.Baseline, writeBaseline: o.WriteBaseline, failOnStale: o.FailOnStaleBaseline}
 	if !o.TypesOnly {
-		settings, err := lint.LoadProjectSettings(lint.ProjectConfig(model.RootDir))
+		pf, err := lint.LoadProjectFile(model.RootDir)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 2
 		}
-		lo.builtin = settings.BuiltinRules
+		settings := pf.Settings
+		lo.project, lo.builtin = pf, settings.BuiltinRules
 		if lo.baseline == "" {
 			lo.baseline = lint.DefaultBaseline(model.RootDir)
 		}
