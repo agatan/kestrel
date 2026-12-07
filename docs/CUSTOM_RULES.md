@@ -24,12 +24,12 @@ without a build step. Type information is what makes rules precise (ruleguard).
 
 `kestrel lint` and `kestrel check` run the custom rules and, by default, no built-in detekt/ktlint
 rule, so kestrel can run next to an existing detekt job. Select built-in rules in
-`.kestrel/config.yml` (project root; for `kestrel lint` the `--base` directory; `kestrel.yml` at
-the root when it is absent) or with `--builtin-rules` (which wins):
+`.kestrel/config.yml` (project root; for `kestrel lint` the `--base` directory) or with
+`--builtin-rules` (which wins):
 
 ```yaml
 # .kestrel/config.yml
-builtinRules: [potential-bugs, style:MagicNumber]   # presets: all, detekt, ktlint; true = all, false/[] = none
+builtinRules: [potential-bugs, style:MagicNumber]   # presets: all, detekt, detekt-2.0-alpha.7, ktlint; true = all, false/[] = none
 ```
 
 ```sh
@@ -39,34 +39,30 @@ kestrel check . --custom-only                            # custom rules only, wh
 ```
 
 An entry is a preset (`all`; `detekt`: every detekt rule set; `ktlint`: the ktlint wrapper, or
-detekt 1.x's `formatting`), a rule set (`potential-bugs`) or a rule as reports print it
-(`style:MagicNumber`); one that matches no built-in rule is an error. `.kestrel/config.yml` on top
-of the detekt config (`--config` for `kestrel lint`, the tasks' configs or `--detekt-config` for
-`kestrel check`) configures the selected built-in rules and every custom rule: `active`, `autoCorrect`,
+detekt 1.x's `formatting`), a dialect preset (`detekt-1.x`, `detekt-2.0-alpha.6`,
+`detekt-2.0-alpha.7`: `detekt`, with the rule configuration read in that detekt release's dialect,
+its rule sets and defaults; the default dialect is 2.0.0-alpha.6, and two dialect presets together
+are an error), a rule set (`potential-bugs`) or a rule as reports print it (`style:MagicNumber`);
+one that matches no built-in rule is an error. `.kestrel/config.yml` configures the selected
+built-in rules and every custom rule: `active`, `autoCorrect`,
 `excludes`/`includes`, `severity` and the rules' options, under the rule set of the rule
 (`custom` unless the rules file sets `ruleSet:`):
 
 ```yaml
-# detekt.yml
+# .kestrel/config.yml
 custom:
   NoSleep:
     excludes: ['**/test/**']
 ```
 
-`kestrel check` lints the files of the model's detekt tasks; a model without detekt tasks is
-linted per compilation: its Kotlin sources, with type resolution, so typed custom rules and the
-built-in rules work without detekt at all. `kestrelModel` exports the detekt tasks only when
-`detektTasks` of `.kestrel/config.yml` selects some or `-Pkestrel.includeDetekt` is given. The
-compilations' config is `.kestrel/config.yml` over `--detekt-config`, else over `detekt.yml` at
-the root if present; their rules are `.kestrel/rules.yml` (else `kestrel-rules.yml` at the root). Without any active rule `kestrel check` skips the
-lint (`no rule is active: lint skipped`), and `kestrel lint` exits 2.
+`kestrel check` lints per compilation: its Kotlin sources, with type resolution, so typed custom
+rules and the built-in rules work without detekt at all. Without any active rule `kestrel check`
+skips the lint (`no rule is active: lint skipped`), and `kestrel lint` exits 2.
 
 ### Moving off detekt.yml: `kestrel migrate-detekt`
 
-`.kestrel/config.yml` takes detekt's config format, so it can hold all of a project's rule
-configuration; `detektVersion` names the detekt release whose dialect it is written in (rule sets
-and defaults of `1.x`, `2.0.0-alpha.6` (default) or `2.0.0-alpha.7`). `kestrel migrate-detekt`
-writes it from the existing detekt configs:
+`.kestrel/config.yml` takes detekt's config format, so it holds all of a project's rule
+configuration. `kestrel migrate-detekt` writes it from the existing detekt configs:
 
 ```sh
 kestrel migrate-detekt --from config/detekt/detekt.yml --detekt-version 2.0.0-alpha.7 --dry-run
@@ -75,7 +71,9 @@ kestrel check --write-baseline .kestrel/baseline.json
 ```
 
 `builtinRules` lists the rule sets detekt runs under the config (the `detekt` preset when all run;
-not those with `active: false`; `ktlint` when the config has the ktlint wrapper's rule set), and
+not those with `active: false`; `ktlint` when the config has the ktlint wrapper's rule set). With
+`--detekt-version` it is that release's dialect preset instead (`[detekt-2.0-alpha.7, ktlint]`),
+and the rule sets detekt does not run keep their `active: false`. Then
 every rule set's and rule's settings are carried over as written (regexes and quoting included;
 the file is read back before it is written). Left out, and reported on stderr: detekt's run
 settings (`config`, `processors`, `console-reports`, `output-reports`, and `build` except for 1.x,
@@ -84,6 +82,23 @@ plugins. Those stay in the file as comments: port their rules to `.kestrel/rules
 their configuration back under the rule set. A rule set `.kestrel/rules.yml` already defines is
 carried over. Later `--from` files override earlier ones; `--out` writes elsewhere, an existing
 file is kept unless `--force`.
+
+### Legacy detekt compatibility
+
+Existing setups that read detekt's files directly keep working; new setups use the `.kestrel/`
+files above, and `kestrel migrate-detekt` moves an old one over.
+
+- `kestrel lint --config detekt.yml` and `kestrel check --detekt-config FILE`: a detekt config
+  under `.kestrel/config.yml`. A `kestrel-rules.yml` next to it applies to its files.
+- `kestrel check --detekt-task NAME` and `detektTasks:` lint the model's detekt tasks (each with
+  its `detekt.yml` and baseline) instead of the compilations; `kestrelModel` exports them only
+  for `detektTasks` or `-Pkestrel.includeDetekt`. Without detekt tasks, `detekt.yml` at the root
+  is read under `.kestrel/config.yml`.
+- `kestrel lint --detekt-version` and `detektVersion:` select the config dialect. A dialect preset
+  of `builtinRules` replaces them; `--detekt-version` wins over the preset, and a `detektVersion:`
+  of another dialect than the preset is an error.
+- `--baseline` and `--write-baseline` read and write detekt's `baseline.xml` for a `.xml` path.
+- `kestrel.yml` and `kestrel-rules.yml` at the root are read when the `.kestrel/` file is absent.
 
 ### Baselines: `--write-baseline`, `--baseline`, `--fail-on-stale-baseline`
 
@@ -98,10 +113,9 @@ kestrel lint --base . --fail-on-stale-baseline src/
 
 - `--write-baseline FILE` writes every finding of the run (also those `--baseline` suppresses;
   never `@Suppress`-ed ones nor those `--auto-correct`/`--fix` corrected) and reports none, so
-  re-running with `--baseline FILE` reports nothing. The file is kestrel's format unless it ends
-  in `.xml`, which writes detekt's `baseline.xml` (each id once, existing
-  `<ManuallySuppressedIssues>` kept). A file of the other format at `FILE` is an error, never
-  overwritten.
+  re-running with `--baseline FILE` reports nothing. (Legacy: a path ending in `.xml` writes
+  detekt's `baseline.xml`, each id once, existing `<ManuallySuppressedIssues>` kept; a file of the
+  other format at `FILE` is an error, never overwritten.)
 - kestrel's format, one finding per line and sorted (the same findings always write the same
   file):
 
@@ -120,10 +134,9 @@ kestrel lint --base . --fail-on-stale-baseline src/
   (enclosing classes and the element; two-phase findings use the element `reportAt` names).
   No line numbers: an edit elsewhere in the file keeps the entry. `count` is the number of
   identical findings it covers (default 1).
-- `--baseline FILE` reads either format (detekt's when the file starts with `<`). As in
-  detekt, a listed finding is not reported however often it occurs. For `kestrel check` it
-  replaces the detekt tasks' own baselines. Without it `.kestrel/baseline.json` applies when it
-  exists, else the tasks' baselines.
+- `--baseline FILE` reads a baseline (also detekt's, when the file starts with `<`). As in
+  detekt, a listed finding is not reported however often it occurs. Without it
+  `.kestrel/baseline.json` applies when it exists (legacy detekt tasks: else their own baselines).
 - `--fail-on-stale-baseline` (or `failOnStaleBaseline: true` in `.kestrel/config.yml`) makes each entry
   that suppressed no finding an error: `error: stale baseline entry: "custom:NoSleep"
   "src/main/kotlin/com/example/Jobs.kt" "Thread.sleep(10)" (.kestrel/baseline.json)` on stderr
@@ -139,20 +152,19 @@ kestrel lint --base . --fail-on-stale-baseline src/
   few files (or `kestrel check --detekt-task` on some tasks) leaves the other files' entries unused
   and reports them as stale.
 
-## Design: two tiers, both configured in YAML next to detekt.yml
+## Design: two tiers, both configured in YAML in `.kestrel/`
 
 ### Tier 1 — declarative pattern rules (`.kestrel/rules.yml`) — implemented
 
 Rules live in `.kestrel/rules.yml` at the project root (loaded automatically for every linted
 file by `kestrel check`, and by `kestrel lint` from `--base dir`), or are passed with `--rules
-file.yml` (repeatable). A `kestrel-rules.yml` next to a detekt config is loaded for the tasks of
-that config (`kestrel check`) or for `kestrel lint --config detekt.yml`; at the root it is read
-only without `.kestrel/rules.yml`.
+file.yml` (repeatable). (Legacy: a `kestrel-rules.yml` next to a detekt config applies to that
+config's files; at the root it is read only without `.kestrel/rules.yml`.)
 
 ```yaml
-ruleSet: custom              # rule set id used in detekt.yml, @Suppress and reports (default: custom)
+ruleSet: custom              # rule set id used in .kestrel/config.yml, @Suppress and reports (default: custom)
 rules:
-  - id: NoLocalDateNow       # rule id: @Suppress("NoLocalDateNow"), detekt.yml key
+  - id: NoLocalDateNow       # rule id: @Suppress("NoLocalDateNow"), .kestrel/config.yml key
     message: "Use LocalDate.now(clock) with an injected Clock"
     severity: error          # error (default) | warning | info
     active: true             # default true
@@ -188,7 +200,7 @@ rules:
 Worked examples (forbid `Any?.toString()`, forbid Exposed transactions inside `*Repository*`
 classes), tested by `internal/harness/customlint_test.go`: `docs/examples/kestrel-rules.yml`.
 
-`detekt.yml` configures custom rules like built-in ones and wins over the rules file
+`.kestrel/config.yml` configures custom rules like built-in ones and wins over the rules file
 (`custom: { NoLocalDateNow: { active: false } }`, `severity`, `excludes`, ...). Findings are
 reported, suppressed (`@Suppress`, `@file:Suppress`, aliases) and fail the build exactly like
 detekt findings.
@@ -284,12 +296,12 @@ rules:
 | `removeImport: a.b.C` (or a list) | removes the exact `import a.b.C` (not aliased, not a star import) when the fixed file no longer mentions `C`: no occurrence of the word `C` outside the import and the spans the fix replaces (code, strings, comments and KDoc count), and none in the fix's replacement texts. Imports of names Kotlin calls without writing them (operators such as `plus`/`get`/`contains`/`compareTo`/`plusAssign`, `getValue`/`setValue`/`provideDelegate`, `invoke`, `iterator`/`next`/`hasNext`, `componentN`) are never removed. Conservative: each fix sees only its own edits, so when one run fixes several uses, the import stays (remove it by hand or with ktlint's `NoUnusedImports`); a fix that writes `C` and a fix that removes the import of `C` are not made in the same run (the one whose first edit comes first is) |
 
 Templates can use the rule's options: `${options.name}` is the option `name` of the rule's
-effective configuration, the rule's detekt.yml entry over its own `options:` mapping:
+effective configuration, the rule's .kestrel/config.yml entry over its own `options:` mapping:
 
 ```yaml
   - id: InjectClock
     message: pass the clock
-    options: { clockName: clock }            # defaults; detekt.yml `custom: { InjectClock: { clockName: c } }` wins
+    options: { clockName: clock }            # defaults; .kestrel/config.yml `custom: { InjectClock: { clockName: c } }` wins
     match: { pattern: LocalDate.now() }
     fix: "LocalDate.now(${options.clockName})"
 ```
@@ -311,7 +323,7 @@ rejected when the file is loaded, as are unknown keys.
 
 Detekt settings apply: `@Suppress("Id")` and the other suppressions drop the finding with its
 fix, baselined findings are still corrected (as detekt does), and `autoCorrect: false` on the
-rule in detekt.yml turns the correction off (the rule's default is `true`). A corrected
+rule in .kestrel/config.yml turns the correction off (the rule's default is `true`). A corrected
 finding does not fail the build; a finding whose fix is not made does.
 
 All edits of one fix apply together or not at all. Fixes apply in one pass, in offset order;
@@ -472,7 +484,7 @@ scripts: ['rules/*.js', 'rules/*.ts']
 ```js
 // rules/noSecretInLogs.js
 export default {
-  id: "NoSecretInLogs",                 // rule id (detekt.yml key, @Suppress name)
+  id: "NoSecretInLogs",                 // rule id (.kestrel/config.yml key, @Suppress name)
   description: "Secrets must not be logged",
   requiresTypes: true,                  // needs ctx.semantic: runs only with type resolution
   // optional: active (default true), severity, aliases (a name or a list: more @Suppress names,
@@ -482,7 +494,7 @@ export default {
     CALL_EXPRESSION(node, ctx) {
       const call = ctx.semantic.call(node);
       if (!call || !call.symbol.containingClass?.startsWith("org.slf4j.")) return;
-      const words = ctx.options.words ?? ["password", "token"];   // detekt.yml options
+      const words = ctx.options.words ?? ["password", "token"];   // .kestrel/config.yml options
       for (const arg of node.arguments) {
         if (words.some((w) => arg.text.toLowerCase().includes(w))) ctx.report(arg, `do not log ${arg.text}`);
       }
@@ -498,7 +510,7 @@ API (all handles are lazy: properties call into kestrel when read):
   (qualified expressions), `arguments` (call argument expressions), `comments` /
   `getComments({ maxBlankLines })` (see below), `is(kind)`, `equals(other)`.
 - `ctx.report(node, message, fix?)` (a node, comment or KDoc; fixes: see below); `ctx.options`:
-  the rule's detekt.yml entry as an object; `ctx.file`: the linted file (see below);
+  the rule's .kestrel/config.yml entry as an object; `ctx.file`: the linted file (see below);
   `ctx.semantic` (`null` unless `requiresTypes`), mirroring the resolver's semantic view (`internal/resolve/semantic`):
   - `call(node)` → `{ kind: "function" | "variable" | "reference", fqName, symbol,
     dispatchReceiver, extensionReceiver, dispatchReceiverKind, extensionReceiverKind,
@@ -718,7 +730,7 @@ Node helpers (syntax only, no types needed; `null`/`[]` on nodes they do not app
 | `body` | function/accessor/constructor block or expression, class `CLASS_BODY`, lambda/`init` block, loop body |
 | `isExpressionBody` | a function or accessor declared with `= expression` |
 
-`ctx.option(name, default)`: the detekt.yml option or `default` when unset; with a list default, a
+`ctx.option(name, default)`: the .kestrel/config.yml option or `default` when unset; with a list default, a
 string value is split on commas (`forbidden: 'a, b'` → `["a", "b"]`); keys that are not set (also `toString` and other `Object.prototype` names) give `default`. `ctx.options` keeps strings,
 numbers, lists and maps as JS values.
 
@@ -852,14 +864,14 @@ rules:
   - id: ForbiddenCallInTests           # a script rule with other options
     extends: ForbiddenCall
     includes: ['**/test/**']
-    options: { names: [sleep] }        # seen as ctx.options, under the instance's detekt.yml entry
+    options: { names: [sleep] }        # seen as ctx.options, under the instance's .kestrel/config.yml entry
 ```
 
 The instance inherits the base's behaviour: `match`, `fix`, `message`, `description` and
 `severity` of a pattern rule (`message`/`description`/`severity` can be overridden; `match` and
 `fix` cannot), the script, its exported `severity` and its `autoCorrect` default of a script rule.
-It does not inherit `active`, `includes`, `excludes`, `aliases`, the detekt.yml options of the
-base, nor the base's detekt.yml entry, also along a chain of `extends`: each instance is
+It does not inherit `active`, `includes`, `excludes`, `aliases`, the .kestrel/config.yml options of the
+base, nor the base's .kestrel/config.yml entry, also along a chain of `extends`: each instance is
 configured, suppressed (`@Suppress("ForbiddenImportTest")`) and reported under its own id. The
 `options:` of a pattern instance are merged over the base's `options:` defaults (for
 `${options.name}` in the inherited `fix`); a script instance's `options:` are its own. Each script instance runs in a

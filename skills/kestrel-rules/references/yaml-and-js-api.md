@@ -8,22 +8,21 @@ classpath); typed rules are skipped under `kestrel lint`.
 
 | Top-level key | Meaning |
 |---|---|
-| `ruleSet` | rule set id (default `custom`): detekt.yml section, report suffix `[custom:Id]` |
+| `ruleSet` | rule set id (default `custom`): `.kestrel/config.yml` section, report suffix `[custom:Id]` |
 | `rules` | list of pattern rules and `extends` instances |
 | `scripts` | script paths relative to the file; `*` globs in the file name (`rules/*.js`, `.ts`, `.mjs`, `.mts`) |
 | `lib` | directories whose files are never registered as rules |
 
 Loaded automatically: `.kestrel/rules.yml` of the project root (`kestrel check`) or `--base dir`
-(`kestrel lint`) for every linted file, plus a `kestrel-rules.yml` next to the detekt config
-(`kestrel check`'s tasks, `kestrel lint --config detekt.yml`; at the root only without
-`.kestrel/rules.yml`); more with `--rules file.yml|rule.js` (repeatable). The same rule id twice is
+(`kestrel lint`) for every linted file (legacy: a `kestrel-rules.yml` next to a detekt config, or
+at the root without `.kestrel/rules.yml`); more with `--rules file.yml|rule.js` (repeatable). The same rule id twice is
 an error.
 
 ### Pattern rule keys
 
 | Key | Meaning |
 |---|---|
-| `id` | required; alphanumeric, starts with a letter; the `@Suppress` name and detekt.yml key |
+| `id` | required; alphanumeric, starts with a letter; the `@Suppress` name and `.kestrel/config.yml` key |
 | `message` | required; may use `$X` / `$$$X` of the match |
 | `description` | why the rule exists |
 | `severity` | `error` (default) \| `warning` \| `info` |
@@ -40,7 +39,7 @@ an error.
 `description`, `active`, `severity`, `includes`, `excludes`, `aliases`, `options`. Inherits `match`,
 `fix`, `message`, `description`, `severity` (pattern) or the script, its `severity` and
 `autoCorrect` default (script). Does **not** inherit `active`, `includes`, `excludes`, `aliases`,
-nor the base's detekt.yml entry. Pattern `options:` merge over the base's; script instance
+nor the base's `.kestrel/config.yml` entry. Pattern `options:` merge over the base's; script instance
 `options:` are its own and seen as `ctx.options`. Built-in rules cannot be extended.
 
 ## 2. Matchers (`match:`)
@@ -141,7 +140,7 @@ scripts `\p{Han}`, `\p{Hiragana}`, `\p{Katakana}`. Exclusions: `{ regex: foo, no
 | `removeImport: a.b.C` or list | remove exact import when the fixed file no longer mentions `C`; never operator-convention names |
 
 Templates: `$X` = bound text; `$$$X` = source from first to last bound node (empty for none);
-`${options.name}` = effective option (detekt.yml entry over `options:`), string/number/bool only.
+`${options.name}` = effective option (`.kestrel/config.yml` entry over `options:`), string/number/bool only.
 Other `$` text is literal, so Kotlin string templates pass through.
 
 Application: `--auto-correct` (`kestrel lint`) / `--fix` (`kestrel check`). All edits of a fix

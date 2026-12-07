@@ -426,5 +426,5 @@ kestrel lint --base . src/                          # expect the listed findings
 git init -q && git add -A && git commit -qm before  # scratch repo, to see what the fixes change
 kestrel lint --base . --auto-correct src/; git diff # exit 1 while unfixable findings remain
 kestrel lint --base . --auto-correct src/           # second run: only non-fixable findings remain
-kestrel check . --detekt-task detektMain            # typed recipes (1, 6), in a Gradle project
+kestrel check .                                     # typed recipes (1, 6), in a Gradle project
 ```

@@ -1,6 +1,6 @@
 # kestrel status (single snapshot)
 
-Last updated: 2026-12-07 (v0.4.1 prepared, tag not yet pushed: `kestrel lint` reads rule configuration, `detektVersion` and `excludes` from `.kestrel/config.yml` (over `--config`), `kestrel check` takes `detektVersion` for tasks without a model detekt version, and `kestrel migrate-detekt` writes `.kestrel/config.yml` from `detekt.yml`; HISTORY.md "v0.4.1: kestrel migrate-detekt". Earlier updates: HISTORY.md "v0.4.0: .kestrel/, GitHub Action" and the sections before it.)
+Last updated: 2026-12-07 (config boundary: `.kestrel/` files are the one configuration surface, `builtinRules` dialect presets (`detekt-2.0-alpha.7`) replace `detektVersion`, which `kestrel migrate-detekt` no longer writes; detekt-reading flags are listed as legacy; HISTORY.md "Config boundary". Earlier: HISTORY.md "v0.4.1: kestrel migrate-detekt" and the sections before it.)
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).

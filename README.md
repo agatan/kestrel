@@ -21,8 +21,8 @@ diagnostics match kotlinc's; it is not yet a replacement for `compileKotlin` as 
 | Command | What it does |
 |---|---|
 | `./gradlew kestrelCheck` | Gradle task of the `dev.kestrel` plugin: runs the source generators (KSP, ...), exports the project model to `build/kestrel/model.json`, runs `kestrel check` |
-| `kestrel check [project-dir]` | Type check (kotlinc's diagnostics) and lint (your custom rules, plus the built-in detekt/ktlint rules you select; with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--detekt-task NAME` lints only the named detekt tasks, `--base-ref origin/main` lets custom rules compare with a git revision ([CUSTOM_RULES.md](docs/CUSTOM_RULES.md#base-revision---base-ref-git-ref)), `--jdk-home DIR` picks the JDK; lint options below |
-| `kestrel lint <paths...>` | Lint files without a Gradle project (custom rules plus the selected built-in rules, configured by `.kestrel/config.yml` over `--config` over detekt's default config). `--format text\|checkstyle`, `--auto-correct`, `--rules FILE`, lint options below, `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: `detektVersion` of `.kestrel/config.yml`, else the 2.0.0-alpha.6 defaults), `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules); unknown options and missing paths exit 2, `--` ends the options |
+| `kestrel check [project-dir]` | Type check (kotlinc's diagnostics) and lint (your custom rules, plus the built-in detekt/ktlint rules you select; with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--base-ref origin/main` lets custom rules compare with a git revision ([CUSTOM_RULES.md](docs/CUSTOM_RULES.md#base-revision---base-ref-git-ref)), `--jdk-home DIR` picks the JDK; lint options below |
+| `kestrel lint <paths...>` | Lint files without a Gradle project (custom rules plus the selected built-in rules, configured by `.kestrel/config.yml` over detekt's default config). `--format text\|checkstyle`, `--auto-correct`, `--rules FILE`, lint options below, `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules); unknown options and missing paths exit 2, `--` ends the options |
 | `kestrel migrate-detekt --from detekt.yml` | Writes `.kestrel/config.yml` from a detekt config, so `kestrel check` and `kestrel lint` need no `detekt.yml`; reports what it left out (see "Moving off `detekt.yml`") |
 
 Exit codes: 0 clean, 1 findings (or stale baseline entries with `--fail-on-stale-baseline`),
@@ -36,13 +36,13 @@ kestrel reads its project files from `.kestrel/` at the project root (for `kestr
 
 | File | Contents |
 |---|---|
-| `.kestrel/config.yml` | kestrel options (`builtinRules`, `failOnStaleBaseline`, `detektVersion`, `detektTasks`, `excludes`) and rule configuration in detekt's format (`style: { MaxLineLength: { maxLineLength: 140 } }`) over `detekt.yml`, for `kestrel check` and `kestrel lint`. `kestrel migrate-detekt` writes it from a `detekt.yml` |
+| `.kestrel/config.yml` | kestrel options (`builtinRules`, `failOnStaleBaseline`, `excludes`) and rule configuration in detekt's format (`style: { MaxLineLength: { maxLineLength: 140 } }`), for `kestrel check` and `kestrel lint`. `kestrel migrate-detekt` writes it from a `detekt.yml` |
 | `.kestrel/rules.yml` | Custom rules ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)). Its `scripts:` and `lib:` paths are relative to `.kestrel/`. It applies to every linted task |
 | `.kestrel/baseline.json` | The baseline when `--baseline` is not given (write it with `--write-baseline .kestrel/baseline.json`) |
 
-The root files of earlier releases are still read when the `.kestrel/` file is absent:
-`kestrel.yml` for `.kestrel/config.yml` and `kestrel-rules.yml` for `.kestrel/rules.yml`. A
-`kestrel-rules.yml` next to a detekt task's `detekt.yml` applies to that task.
+These three files are the whole configuration. Projects that still have a `detekt.yml` move it
+over with `kestrel migrate-detekt`; the flags and keys that read detekt's files directly are listed
+under "Legacy detekt compatibility".
 
 ### Lint options (`kestrel check` and `kestrel lint`)
 
@@ -52,7 +52,7 @@ select them, so kestrel can sit next to an existing detekt job without duplicati
 
 ```yaml
 # .kestrel/config.yml
-builtinRules: [potential-bugs, style:MagicNumber]   # or: all | detekt | ktlint | true | false
+builtinRules: [potential-bugs, style:MagicNumber]   # or: all | detekt | detekt-2.0-alpha.7 | ktlint | true | false
 failOnStaleBaseline: true
 style:
   MagicNumber:
@@ -61,23 +61,19 @@ style:
 
 | Option | Meaning |
 |---|---|
-| `--builtin-rules LIST` | Built-in rules that run, over `builtinRules` of `.kestrel/config.yml`: presets `all`, `detekt` (every detekt rule set), `ktlint` (the ktlint wrapper); rule sets (`potential-bugs`); rules as reports print them (`style:MagicNumber`); comma-separated; `none` for none. A name that matches nothing is an error. The selected rules still follow the detekt config (`active`, options) |
+| `--builtin-rules LIST` | Built-in rules that run, over `builtinRules` of `.kestrel/config.yml`: presets `all`, `detekt` (every detekt rule set), `ktlint` (the ktlint wrapper); dialect presets `detekt-1.x`, `detekt-2.0-alpha.6`, `detekt-2.0-alpha.7` (`detekt`, with the rule configuration read in that release's dialect: its rule sets and defaults; two of them together are an error); rule sets (`potential-bugs`); rules as reports print them (`style:MagicNumber`); comma-separated; `none` for none. A name that matches nothing is an error. The selected rules still follow the rule configuration (`active`, options) |
 | `--custom-only` | Same as `--builtin-rules none` (overrides `.kestrel/config.yml`) |
-| `--detekt-config FILE` | (`kestrel check`) the detekt config of every linted task; it configures custom rules too (`active`, `autoCorrect`, `excludes`, options). `kestrel lint` takes `--config` |
-| `--baseline FILE` | Findings the baseline lists are not reported. Reads kestrel's format and detekt's `baseline.xml`. Default: `.kestrel/baseline.json` when it exists. For `kestrel check` it replaces the detekt tasks' baselines |
-| `--write-baseline FILE` | Writes the run's findings (not `@Suppress`-ed ones, not those `--auto-correct`/`--fix` removed) to `FILE` and reports none of them: kestrel's format, or detekt's XML when `FILE` ends in `.xml`. Re-running with `--baseline FILE` reports nothing |
+| `--baseline FILE` | Findings the baseline lists are not reported. Default: `.kestrel/baseline.json` when it exists |
+| `--write-baseline FILE` | Writes the run's findings (not `@Suppress`-ed ones, not those `--auto-correct`/`--fix` removed) to `FILE` and reports none of them. Re-running with `--baseline FILE` reports nothing |
 | `--fail-on-stale-baseline` | Every baseline entry that suppressed no finding is an error (`error: stale baseline entry: ...` on stderr, `staleBaseline` in `--format json`), and the run exits 1. Needs a baseline (exit 2 without one or when the file is missing). Meant for full runs: a run over part of the project leaves the other files' entries unused |
 
-Without detekt tasks in the model, `kestrel check` lints the compilations' Kotlin sources with
-type resolution: the custom rules and the selected built-in rules, configured by
-`.kestrel/config.yml` over `detekt.yml` at the root when it exists. `kestrelModel` exports the
-detekt tasks only when `detektTasks` of `.kestrel/config.yml` selects some or
-`-Pkestrel.includeDetekt` is given, so a project needs neither detekt's Gradle plugin nor its
-config. With no rule at all `kestrel check` skips the lint; `kestrel lint` exits 2. `kestrel lint`
-reads `.kestrel/config.yml` of `--base` over `--config` the same way, so neither command needs a
-`detekt.yml`. `detektVersion` (`1.23.8`, `2.0.0-alpha.6` (default), `2.0.0-alpha.7`) is the detekt
-release the rule configuration is written for: its rule sets and defaults apply. `kestrel lint
---detekt-version` overrides it; under `kestrel check` a detekt task's own detekt version wins.
+`kestrel check` lints the compilations' Kotlin sources with type resolution: the custom rules and
+the selected built-in rules, configured by `.kestrel/config.yml`. `kestrel lint` reads
+`.kestrel/config.yml` of `--base` the same way. Neither needs detekt's Gradle plugin or a
+`detekt.yml`. With no rule at all `kestrel check` skips the lint; `kestrel lint` exits 2. The rule
+configuration is read in detekt 2.0.0-alpha.6's dialect unless `builtinRules` names a dialect
+preset (`detekt-1.x`, `detekt-2.0-alpha.7`); under `kestrel check` a detekt task's own detekt
+version wins.
 
 ### Moving off `detekt.yml`: `kestrel migrate-detekt`
 
@@ -89,9 +85,11 @@ kestrel check --write-baseline .kestrel/baseline.json
 
 It writes `.kestrel/config.yml` (`--out FILE`; an existing file is kept unless `--force`;
 `--dry-run` prints it instead) from one or more detekt configs (`--from`, repeatable: later files
-override earlier ones): `detektVersion`, `builtinRules` for the rule sets detekt runs under the
-config (not those with `active: false`; `ktlint` when the config has its rule set), and every rule
-set's and rule's settings as written. It reads the file back before writing it. On stderr it
+override earlier ones): `builtinRules` for the rule sets detekt runs under the config (not those
+with `active: false`; `ktlint` when the config has its rule set), and every rule set's and rule's
+settings as written. With `--detekt-version` the selection is that release's dialect preset
+(`builtinRules: [detekt-2.0-alpha.7, ktlint]`), and the rule sets detekt does not run keep their
+`active: false`. It reads the file back before writing it. On stderr it
 reports what it left out: detekt's run settings (`config`, `processors`, the reports, and `build`
 except for detekt 1.x), rules the detekt release does not have, and the rule sets of detekt
 plugins, which stay in the file as comments to port to `.kestrel/rules.yml`
@@ -114,6 +112,21 @@ line numbers: edits elsewhere in the file keep it valid); `count` is how many fi
 kestrel check . --write-baseline .kestrel/baseline.json   # snapshot today's findings
 kestrel check . --fail-on-stale-baseline                  # CI: new findings or stale entries fail
 ```
+
+### Legacy detekt compatibility
+
+These read detekt's files directly. They keep existing setups working; new setups use
+`.kestrel/config.yml` (`kestrel migrate-detekt` writes it from a `detekt.yml`).
+
+| Flag or key | Meaning |
+|---|---|
+| `kestrel lint --config detekt.yml` | A detekt config under `.kestrel/config.yml` (a `kestrel-rules.yml` next to it applies too) |
+| `kestrel check --detekt-config FILE` | The detekt config of every linted task, under `.kestrel/config.yml` |
+| `kestrel check --detekt-task NAME`, `detektTasks:` | Lint these detekt tasks of the model (names or paths) instead of the compilations; `kestrelModel` exports detekt tasks only for `detektTasks` or `-Pkestrel.includeDetekt`. Each task's `detekt.yml` and baseline apply under `.kestrel/config.yml` and `--baseline` |
+| `kestrel lint --detekt-version 1.23.8`, `detektVersion:` | The config dialect. Use a dialect preset of `builtinRules` instead. `--detekt-version` wins over the preset; a `detektVersion:` of another dialect than the preset is an error |
+| `--baseline FILE.xml`, `--write-baseline FILE.xml` | Read and write detekt's `baseline.xml` |
+| `detekt.yml` at the root | Read under `.kestrel/config.yml` by `kestrel check` when the model has no detekt tasks |
+| `kestrel.yml`, `kestrel-rules.yml` | Read at the root when the `.kestrel/` file is absent; a `kestrel-rules.yml` next to a detekt task's `detekt.yml` applies to that task |
 
 Supported platforms of the released binary: macOS ARM64, Linux x86_64 and Linux ARM64 (GNU).
 Needs a JDK (`--jdk-home DIR`, else `JAVA_HOME`, else the system's default JDK: `/usr/libexec/java_home`
@@ -265,16 +278,13 @@ The agent then uses it when you ask it to add, debug or review `.kestrel/config.
   build cache hit the KSP step compiles the modules it depends on; this dominates the end-to-end
   time. `-Pkestrel.skipGenerators` runs none of it. The `kestrel` CLI itself never starts Gradle.
 - **Project settings.** `.kestrel/config.yml` holds kestrel-only settings in detekt config format
-  (rules on/off, parameters; overrides the detekt config) plus `excludes` (globs relative to the
-  root, files not linted), `detektTasks` (the detekt tasks to lint, as `--detekt-task`),
+  (rules on/off, parameters) plus `excludes` (globs relative to the root, files not linted),
   `builtinRules` and `failOnStaleBaseline` (see "Project files" and "Lint options"). Custom
   rules: `.kestrel/rules.yml` ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)).
-- **Lint.** Built-in rules run only when selected (`builtinRules`). `kestrelModel` leaves the
-  detekt tasks out unless `detektTasks` selects some (or `-Pkestrel.includeDetekt`): the rules
-  then lint the compilations. With detekt tasks kestrel lints every one with type resolution, so typed rules a project's plain
-  `detekt` task never ran can report existing violations. To lint what CI runs, select the tasks:
-  `kestrel check --detekt-task detekt` (the plain tasks, without type resolution) or
-  `--detekt-task detektMain,:app:detektTest` (names or paths), or `detektTasks` in `.kestrel/config.yml`. detekt 1.x configs are read as detekt
+- **Lint.** Built-in rules run only when selected (`builtinRules`). The rules lint the
+  compilations. With detekt tasks (legacy `detektTasks`, `--detekt-task`) kestrel lints each
+  with type resolution (the plain `detekt` task without), so typed rules a project's plain
+  `detekt` task never ran can report existing violations. detekt 1.x configs are read as detekt
   1.23.8. Rules shipped in detekt plugin jars (JVM) do not run; `kestrel check` warns about their
   active rules, and they can be ported as custom rules.
 - **Incremental cache** (`build/kestrel/cache/`): output and exit code are byte-identical to an

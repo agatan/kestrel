@@ -51,33 +51,30 @@ Layout (everything under `.kestrel/` at the project root; `kestrel lint`: the `-
     baseline.json     # the baseline when --baseline is not given
 ```
 
-Older layouts still load: `kestrel.yml` / `kestrel-rules.yml` at the root are read when the
-`.kestrel/` file is absent, and a `kestrel-rules.yml` next to a detekt task's `detekt.yml` applies
-to that task. Do not keep both `.kestrel/config.yml` and `kestrel.yml`: the root one is ignored.
+These three files are the whole configuration. Write new settings there, never into a
+`detekt.yml`; see "Legacy detekt compatibility" below for projects that still have one.
 
 `.kestrel/config.yml`:
 
 ```yaml
 builtinRules: [style:MaxLineLength]   # default []: custom rules only; or all | detekt | ktlint | potential-bugs
-detektVersion: 2.0.0-alpha.7          # config dialect: 1.x, 2.0.0-alpha.6 (default), 2.0.0-alpha.7
-style:                                # built-in rule options, detekt.yml format
+# builtinRules: [detekt-2.0-alpha.7, ktlint]  # dialect preset: detekt's rule sets read in that
+#   release's dialect (detekt-1.x, detekt-2.0-alpha.6 (default), detekt-2.0-alpha.7); one per list
+style:                                # built-in rule options, detekt's config format
   MaxLineLength: { maxLineLength: 140 }
 excludes: ['**/generated/**', 'build/**']  # files never linted (globs relative to the root)
 failOnStaleBaseline: true     # stale baseline entries fail the run; needs a baseline, else exit 2
-custom:                       # custom rule overrides as in detekt.yml
+custom:                       # custom rule overrides, same format
   UseInjectedClock: { clockName: clock, excludes: ['**/test/**'] }
-# detektTasks: [detekt, ':app:detektMain']  # lint these Gradle detekt tasks instead of the
-#   compilations (= --detekt-task); kestrelModel then exports the detekt tasks
 ```
 
-Without `detektTasks` (the default), `kestrelModel` leaves Gradle's detekt tasks out and
 `kestrel check` lints every compilation's sources with the rules above: no detekt plugin or
 `detekt.yml` needed.
 
 `.kestrel/rules.yml`:
 
 ```yaml
-ruleSet: custom                 # id for detekt.yml, @Suppress, reports (default: custom)
+ruleSet: custom                 # id for config.yml, @Suppress, reports (default: custom)
 scripts: ['rules/*.js', 'rules/*.ts']
 lib: ['rules/lib']
 rules:
@@ -89,13 +86,23 @@ rules:
 
 The rule configuration configures custom rules like built-ins and **wins** over the rules file:
 `custom: { NoPrintln: { active: false, severity: warning, autoCorrect: false, excludes: [...] } }`.
-Both commands read it from `.kestrel/config.yml` on top of the detekt config: for `kestrel check`
-the detekt tasks', `--detekt-config`, or `detekt.yml` at the root when the model has no detekt
-tasks; for `kestrel lint` only `--config detekt.yml` (a `detekt.yml` in `--base` is not picked
-up). A project can drop `detekt.yml` and keep everything in `.kestrel/config.yml`;
-`kestrel migrate-detekt --from detekt.yml [--detekt-version 2.0.0-alpha.7]` writes it from an
-existing one (rule sets of detekt plugins become comments to port to `.kestrel/rules.yml`, unknown
-rules are reported and left out; `--dry-run` prints it, `--force` overwrites).
+Both commands read it from `.kestrel/config.yml`.
+
+Migrating from detekt: `kestrel migrate-detekt --from detekt.yml [--detekt-version 2.0.0-alpha.7]`
+writes `.kestrel/config.yml` from an existing `detekt.yml` (with `--detekt-version`, builtinRules
+gets that release's dialect preset; rule sets of detekt plugins become comments to port to
+`.kestrel/rules.yml`, unknown rules are reported and left out; `--dry-run` prints it, `--force`
+overwrites). Then delete the detekt-specific flags from the project's kestrel invocations.
+
+Legacy detekt compatibility (still read, never the place for new settings):
+`kestrel lint --config detekt.yml` and `kestrel check --detekt-config FILE` (a detekt config
+under `.kestrel/config.yml`); `--detekt-task NAME` / `detektTasks:` (lint Gradle detekt tasks,
+each with its `detekt.yml`, instead of the compilations; `detekt.yml` at the root is read when
+there are none); `--detekt-version` / `detektVersion:` (the dialect: use a builtinRules dialect
+preset; a `detektVersion:` of another dialect than the preset exits 2); `.xml` baselines (detekt's
+`baseline.xml`); `kestrel.yml` / `kestrel-rules.yml` at the root when the `.kestrel/` file is
+absent, and a `kestrel-rules.yml` next to a task's `detekt.yml`. Do not keep both
+`.kestrel/config.yml` and `kestrel.yml`: the root one is ignored.
 
 Commands:
 
@@ -108,7 +115,7 @@ kestrel lint --rules extra.yml --rules one.js src/
 kestrel lint --base-ref origin/main src/   # enable new:/changed:/ctx.base
 ./gradlew kestrelCheck                     # export model + type check + lint (typed rules run)
 kestrel check . --fix                      # inner loop on the exported model (--auto-correct alias)
-kestrel check . --detekt-task detektMain --base-ref origin/main
+kestrel check . --base-ref origin/main
 kestrel migrate-detekt --from config/detekt/detekt.yml --dry-run   # detekt.yml -> .kestrel/config.yml
 ./gradlew kestrelCheck -Pkestrel.baseRef=origin/main -Pkestrel.fix
 ```
@@ -131,7 +138,7 @@ kestrel check . --baseline other.json                     # another baseline rep
 
 The baseline is kestrel's JSON (`{"kestrelBaseline": 1, "issues": [{"rule": "custom:NoSleep",
 "file": "src/...", "signature": "...", "count": 2}]}`: no line numbers, sorted, one entry per
-line); a `.xml` path reads and writes detekt's `baseline.xml` instead. `--fail-on-stale-baseline` (or
+line). `--fail-on-stale-baseline` (or
 `failOnStaleBaseline: true`) without a baseline exits 2; the flag with `--write-baseline` exits
 2 too, while `failOnStaleBaseline: true` is ignored on a `--write-baseline` run. Run the stale check over every file the baseline covers: a
 partial run reports the other files' entries as stale. Baselined findings are still
@@ -148,7 +155,7 @@ findings carry the anchor's signature, so they baseline like any other.
    nullable/aliased/imported-vs-qualified spelling, a non-ASCII string, a multi-line argument list.
 4. **Run it** with the narrowest scope:
    - syntax-only: `kestrel lint --base fixture fixture/src` (`fixture/.kestrel/rules.yml`, or `--rules`);
-   - typed: put the fixture in a module and run `kestrel check . --detekt-task <typed task>`.
+   - typed: put the fixture in a module and run `kestrel check .`.
    Check exit code and that each finding's `line:col` is the node you meant.
 5. **Add `fix:`** only when the edit is unambiguous. Then:
    - `--auto-correct` once → inspect `git diff` (imports sorted in? indentation? trailing commas?);
@@ -171,10 +178,10 @@ Load & config
 - [ ] **Unknown keys are load errors** (YAML rule keys, `fix:` keys, `extends` entries, and JS
   default-export keys — only `id, description, requiresTypes, active, severity, aliases, visit,
   collect, finish`). No `options`, `autoCorrect` or `meta` in a JS export; options come from
-  detekt.yml / `.kestrel/config.yml` or an `extends:` instance.
+  `.kestrel/config.yml` or an `extends:` instance.
 - [ ] `aliases` (YAML or JS) is a name or list of non-empty names **without commas**.
 - [ ] Rule ids are alphanumeric and start with a letter; ids are global across rules files.
-- [ ] `.kestrel/rules.yml` (and a `kestrel-rules.yml` next to the detekt config) is
+- [ ] `.kestrel/rules.yml` (and a legacy `kestrel-rules.yml` next to a detekt config) is
   **auto-loaded**; also passing it with `--rules` → "rule … is already defined by another rules
   file".
 - [ ] A Tier-1 matcher must name what to visit: `kind`, `pattern`, `call`, or a kind-implying key;
@@ -218,7 +225,7 @@ Fixes
   past `max_line_length` are rewrapped by ktlint, possibly over **several runs** — rerun
   `--auto-correct` until nothing new is corrected.
 - [ ] A fix that changes nothing → finding reported as not correctable. Suppressed findings lose
-  their fix; `autoCorrect: false` in detekt.yml disables it.
+  their fix; `autoCorrect: false` in `.kestrel/config.yml` disables it.
 
 Scripts
 - [ ] `ctx.semantic` is `null` unless `requiresTypes: true`; calls/`whenInfo` can return `null` — guard.

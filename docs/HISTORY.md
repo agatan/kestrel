@@ -9,6 +9,25 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Config boundary: .kestrel/ first, detekt dialect presets (2026-12-07)
+
+Goal: `.kestrel/config.yml`, `.kestrel/rules.yml` and `.kestrel/baseline.json` are the one
+configuration surface; flags and keys that read detekt's files directly are legacy.
+
+- **Dialect presets** (`internal/lint/builtin.go`): `builtinRules` takes `detekt-1.x`,
+  `detekt-2.0-alpha.6` and `detekt-2.0-alpha.7`, the `detekt` preset with the rule configuration
+  read in that release's dialect. Two dialects in one selection exit 2. The dialect resolves as
+  `--detekt-version`, then the effective selection's preset (`--builtin-rules` over
+  `.kestrel/config.yml`), then the legacy `detektVersion` key; a `detektVersion` of another
+  dialect than the file's preset exits 2.
+- **`kestrel migrate-detekt --detekt-version`** writes the dialect preset (plus `ktlint` when
+  configured) instead of `detektVersion` and a rule-set list: the rule sets detekt does not run
+  keep their `active: false`, so the preset runs the same rules (the CLI test lints with the
+  generated file).
+- **Help text, README, CUSTOM_RULES.md, skills/kestrel-rules**: `--config`, `--detekt-config`,
+  `--detekt-task`/`detektTasks`, `--detekt-version`/`detektVersion`, XML baselines and the root
+  `kestrel.yml`/`kestrel-rules.yml` moved to a "Legacy detekt compatibility" block.
+
 ## v0.4.1: kestrel migrate-detekt, .kestrel/config.yml for kestrel lint (2026-12-07)
 
 Goal: a project drops `detekt.yml` and configures `kestrel lint` and `kestrel check` only through

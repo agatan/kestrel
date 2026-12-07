@@ -122,8 +122,9 @@ absent in older models, which keep the detekt 2 reading).
   (libraries and stdlib of Kotlin 2.2+, metadata > 2.1), does not apply compiler plugins
   (all-open) or treats JSpecify annotations as warnings.
 
-`kestrel lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting);
-`--detekt-version 2.0.0-alpha.7` selects the alpha.7 defaults (the default is alpha.6).
+`kestrel lint` with `builtinRules: [detekt-1.x]` reads the rule configuration the same way (with
+detekt-formatting); `detekt-2.0-alpha.7` selects the alpha.7 defaults (the default is alpha.6).
+The legacy `--detekt-version` flag and `detektVersion` key select the same dialects.
 
 What a user of detekt 1.x sees: on a project compiled with Kotlin 2.2 or newer, detekt 1.23.8 cannot
 resolve the stdlib or any library, so its type-resolution rules (`detektMain`/`detektTest`) skip
