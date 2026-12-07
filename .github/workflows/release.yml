@@ -79,8 +79,51 @@ jobs:
           # The release job attaches these to the GitHub Release, which keeps them for good.
           retention-days: 7
 
+  # The Gradle plugin jar and the init script that applies it: a build adopts kestrel without
+  # building the plugin (the composite action at the repository root downloads both).
+  gradle-plugin:
+    needs: [verify-version, test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Build the plugin jar
+        run: gradle -p gradle-plugin jar --no-daemon "-Pversion=${GITHUB_REF_NAME#v}"
+      - name: Package jar, init script and checksums
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          jar="kestrel-gradle-plugin-$version.jar"
+          mkdir -p dist
+          cp "gradle-plugin/build/libs/$jar" dist/
+          cp gradle-plugin/kestrel-init.gradle dist/
+          cd dist
+          for f in "$jar" kestrel-init.gradle; do sha256sum "$f" > "$f.sha256"; done
+          sha256sum -c --strict ./*.sha256
+          unzip -p "$jar" dev/kestrel/gradle/version.properties | grep -qx "version=$version"
+      # The init script applies the packaged jar to a build that does not apply dev.kestrel.
+      - name: Smoke-test the init script
+        run: |
+          project="$RUNNER_TEMP/consumer"
+          mkdir -p "$project/sub"
+          printf "rootProject.name = 'consumer'\ninclude 'sub'\n" > "$project/settings.gradle"
+          : > "$project/build.gradle"
+          gradle -p "$project" --no-daemon --init-script "$PWD/dist/kestrel-init.gradle" kestrelModel
+          test -s "$project/build/kestrel/model.json"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kestrel-gradle-plugin
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
   release:
-    needs: build
+    needs: [build, gradle-plugin]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

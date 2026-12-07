@@ -1,0 +1,316 @@
+name: kestrel
+description: Type-check (kotlinc's diagnostics) and lint a Kotlin/Gradle project with kestrel.
+author: kestrel
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  version:
+    description: >-
+      The kestrel release to run (v0.4.0, 0.4.0 or latest). Default: the tag this action is used
+      at (`uses: owner/kestrel@v0.4.0`), or the latest release for a branch or commit.
+    default: ''
+  repository:
+    description: >-
+      The owner/name repository whose GitHub Releases provide kestrel. Default: the repository
+      this action is used from.
+    default: ''
+  token:
+    description: The token that downloads the release assets and, with a reporter, posts the review.
+    default: ${{ github.token }}
+  mode:
+    description: >-
+      check (default): export the Gradle model with kestrelModel and run `kestrel check` (type
+      check and lint, needs a JDK). lint: run `kestrel lint` on `paths` without Gradle.
+    default: check
+  working-directory:
+    description: The project directory (the Gradle root in check mode).
+    default: .
+  gradle-args:
+    description: Whitespace-separated arguments for Gradle before the kestrelModel task (check mode).
+    default: --no-daemon
+  skip-model:
+    description: true when an earlier step already wrote build/kestrel/model.json (check mode).
+    default: 'false'
+  paths:
+    description: Whitespace-separated files and directories `kestrel lint` lints (lint mode).
+    default: .
+  args:
+    description: Whitespace-separated extra arguments for `kestrel check` or `kestrel lint`.
+    default: ''
+  fail-on-stale-baseline:
+    description: >-
+      Fail on baseline entries that suppress no finding: true, false, or auto (default: true when
+      .kestrel/baseline.json exists or args name a --baseline).
+    default: auto
+  cache:
+    description: Cache the kestrel release assets and restore the check cache (build/kestrel/cache).
+    default: 'true'
+  cache-save:
+    description: >-
+      Save the check cache after the run: true, false, or auto (default: false for pull request
+      events, which then only restore, true otherwise, such as a push to the default branch).
+    default: auto
+  reporter:
+    description: >-
+      none (default): the findings in the log. github-pr-review or github-pr-check: also post
+      them on the pull request with reviewdog (from kestrel's checkstyle report).
+    default: none
+
+outputs:
+  exit-code:
+    description: kestrel's exit code (0 passed, 1 findings or a stale baseline entry, 2 not checked).
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the kestrel release
+      id: resolve
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_REPORTER: ${{ inputs.reporter }}
+        INPUT_STALE: ${{ inputs.fail-on-stale-baseline }}
+        INPUT_CACHE_SAVE: ${{ inputs.cache-save }}
+        INPUT_SKIP_MODEL: ${{ inputs.skip-model }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        ACTION_REPOSITORY: ${{ github.action_repository }}
+        ACTION_REF: ${{ github.action_ref }}
+        ACTION_PATH: ${{ github.action_path }}
+        EVENT_NAME: ${{ github.event_name }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        die() { echo "::error title=kestrel::$*"; exit 1; }
+        case "$INPUT_MODE" in check|lint) ;; *) die "mode must be check or lint, not '$INPUT_MODE'" ;; esac
+        case "$INPUT_REPORTER" in none|github-pr-review|github-pr-check) ;; *) die "reporter must be none, github-pr-review or github-pr-check, not '$INPUT_REPORTER'" ;; esac
+        case "$INPUT_STALE" in true|false|auto) ;; *) die "fail-on-stale-baseline must be true, false or auto, not '$INPUT_STALE'" ;; esac
+        case "$INPUT_CACHE_SAVE" in true|false|auto) ;; *) die "cache-save must be true, false or auto, not '$INPUT_CACHE_SAVE'" ;; esac
+        case "$INPUT_SKIP_MODEL" in true|false) ;; *) die "skip-model must be true or false, not '$INPUT_SKIP_MODEL'" ;; esac
+        case "$INPUT_CACHE" in true|false) ;; *) die "cache must be true or false, not '$INPUT_CACHE'" ;; esac
+
+        # The repository and ref this action runs from: the github context, else the checkout
+        # path of a remote action (_actions/<owner>/<name>/<ref>), else this repository (uses: ./).
+        repo=$INPUT_REPOSITORY
+        [ -n "$repo" ] || repo=$ACTION_REPOSITORY
+        ref=$ACTION_REF
+        rest=${ACTION_PATH#*/_actions/}
+        if [ "$rest" != "$ACTION_PATH" ]; then
+          owner=${rest%%/*}
+          rest=${rest#*/}
+          [ -n "$repo" ] || repo="$owner/${rest%%/*}"
+          [ -n "$ref" ] || ref=${rest#*/}
+        fi
+        [ -n "$repo" ] || repo=$GITHUB_REPOSITORY
+        [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "repository must be owner/name, not '$repo'"
+
+        version=$INPUT_VERSION
+        if [ -z "$version" ]; then
+          if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then version=$ref; else version=latest; fi
+        fi
+        if [ "$version" = latest ]; then
+          version=$(gh release view --repo "$repo" --json tagName --jq .tagName) || die "cannot find the latest release of $repo"
+        fi
+        case "$version" in v*) ;; *) version="v$version" ;; esac
+        [[ "$version" =~ ^v[0-9A-Za-z._+-]+$ ]] || die "invalid version '$version'"
+
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64) target=x86_64-unknown-linux-gnu ;;
+          Linux/ARM64) target=aarch64-unknown-linux-gnu ;;
+          macOS/ARM64) target=aarch64-apple-darwin ;;
+          *) die "no kestrel release for $RUNNER_OS/$RUNNER_ARCH (supported: Linux X64 and ARM64, macOS ARM64)" ;;
+        esac
+
+        save=$INPUT_CACHE_SAVE
+        if [ "$save" = auto ]; then
+          case "$EVENT_NAME" in pull_request|pull_request_target) save=false ;; *) save=true ;; esac
+        fi
+
+        {
+          echo "repository=$repo"
+          echo "version=$version"
+          echo "target=$target"
+          echo "tools=$RUNNER_TOOL_CACHE/kestrel/$version/$target/$INPUT_MODE"
+          echo "cache-save=$save"
+        } >> "$GITHUB_OUTPUT"
+        echo "kestrel $version ($target) from $repo"
+
+    - name: Restore the kestrel release assets
+      id: tools-cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.resolve.outputs.tools }}
+        key: kestrel-tools-${{ steps.resolve.outputs.repository }}-${{ steps.resolve.outputs.version }}-${{ steps.resolve.outputs.target }}-${{ inputs.mode }}
+
+    - name: Download the kestrel release assets
+      if: steps.tools-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ steps.resolve.outputs.repository }}
+        VERSION: ${{ steps.resolve.outputs.version }}
+        TARGET: ${{ steps.resolve.outputs.target }}
+        TOOLS: ${{ steps.resolve.outputs.tools }}
+        MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        die() { echo "::error title=kestrel::$*"; exit 1; }
+        download=$(mktemp -d)
+        archive="kestrel-$TARGET.tar.gz"
+        assets=("$archive")
+        if [ "$MODE" = check ]; then
+          assets+=("kestrel-gradle-plugin-${VERSION#v}.jar" kestrel-init.gradle)
+        fi
+        patterns=()
+        for a in "${assets[@]}"; do patterns+=(--pattern "$a" --pattern "$a.sha256"); done
+        gh release download "$VERSION" --repo "$REPO" --dir "$download" "${patterns[@]}" ||
+          die "cannot download ${assets[*]} (and .sha256) from release $VERSION of $REPO"
+        cd "$download"
+        sums=()
+        for a in "${assets[@]}"; do sums+=("$a.sha256"); done
+        if command -v sha256sum > /dev/null; then
+          sha256sum -c --strict "${sums[@]}"
+        else
+          shasum -a 256 -c --strict "${sums[@]}"
+        fi
+        [ "$(tar -tzf "$archive")" = kestrel ] || die "$archive must contain only the kestrel executable"
+        mkdir -p "$TOOLS"
+        tar -xzf "$archive" -C "$TOOLS" kestrel
+        if [ "$MODE" = check ]; then
+          mv "kestrel-gradle-plugin-${VERSION#v}.jar" kestrel-init.gradle "$TOOLS/"
+        fi
+        rm -rf "$download"
+
+    - name: Add kestrel to the path
+      shell: bash
+      env:
+        TOOLS: ${{ steps.resolve.outputs.tools }}
+      run: |
+        set -euo pipefail
+        "$TOOLS/kestrel" --version
+        echo "$TOOLS" >> "$GITHUB_PATH"
+
+    - name: Restore the check cache
+      id: check-cache
+      if: inputs.cache == 'true' && inputs.mode == 'check'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.working-directory }}/build/kestrel/cache
+        key: kestrel-check-${{ steps.resolve.outputs.version }}-${{ steps.resolve.outputs.target }}-${{ inputs.working-directory }}-${{ github.sha }}
+        restore-keys: |
+          kestrel-check-${{ steps.resolve.outputs.version }}-${{ steps.resolve.outputs.target }}-${{ inputs.working-directory }}-
+
+    - name: Export the Gradle model (kestrelModel)
+      if: inputs.mode == 'check' && inputs.skip-model != 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TOOLS: ${{ steps.resolve.outputs.tools }}
+        GRADLE_ARGS: ${{ inputs.gradle-args }}
+      run: |
+        set -eo pipefail
+        if [ -x ./gradlew ]; then
+          gradle=./gradlew
+        elif command -v gradle > /dev/null; then
+          gradle=gradle
+        else
+          echo "::error title=kestrel::no ./gradlew or gradle in $PWD: check mode exports the model with Gradle (or use mode: lint)"
+          exit 1
+        fi
+        set -f
+        # shellcheck disable=SC2206 # whitespace-separated by contract
+        extra=($GRADLE_ARGS)
+        set +f
+        "$gradle" ${extra[@]+"${extra[@]}"} --init-script "$TOOLS/kestrel-init.gradle" kestrelModel
+
+    - name: Run kestrel
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        MODE: ${{ inputs.mode }}
+        ARGS: ${{ inputs.args }}
+        LINT_PATHS: ${{ inputs.paths }}
+        STALE: ${{ inputs.fail-on-stale-baseline }}
+        REPORTER: ${{ inputs.reporter }}
+      run: |
+        # kestrel's exit code is an output: the cache is saved and the review posted before a
+        # later step fails with it.
+        set +e -o pipefail
+        set -f
+        # shellcheck disable=SC2206 # whitespace-separated by contract
+        extra=($ARGS)
+        # shellcheck disable=SC2206
+        paths=($LINT_PATHS)
+        set +f
+        if [ "$STALE" = auto ]; then
+          STALE=false
+          if [ -f .kestrel/baseline.json ]; then STALE=true; fi
+          for a in ${extra[@]+"${extra[@]}"}; do
+            case "$a" in --baseline|--baseline=*) STALE=true ;; esac
+          done
+          for a in ${extra[@]+"${extra[@]}"}; do
+            case "$a" in --write-baseline|--write-baseline=*|--fail-on-stale-baseline|--types-only|--no-lint) STALE=false ;; esac
+          done
+        fi
+        cmd=(kestrel "$MODE")
+        if [ "$MODE" = lint ]; then cmd+=(--base .); fi
+        if [ "$STALE" = true ]; then cmd+=(--fail-on-stale-baseline); fi
+        cmd+=(${extra[@]+"${extra[@]}"})
+        if [ "$REPORTER" != none ]; then cmd+=(--format checkstyle); fi
+        if [ "$MODE" = lint ]; then cmd+=(-- ${paths[@]+"${paths[@]}"}); fi
+        echo "${cmd[*]}"
+        if [ "$REPORTER" = none ]; then
+          "${cmd[@]}"
+          code=$?
+        else
+          report="$RUNNER_TEMP/kestrel-checkstyle.xml"
+          "${cmd[@]}" > "$report"
+          code=$?
+          cat "$report"
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Set up reviewdog
+      if: inputs.reporter != 'none' && steps.run.outputs.report != ''
+      uses: reviewdog/action-setup@v1
+
+    - name: Post the findings with reviewdog
+      if: inputs.reporter != 'none' && steps.run.outputs.report != ''
+      shell: bash
+      # The report's paths are relative to the project directory.
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        REVIEWDOG_GITHUB_API_TOKEN: ${{ inputs.token }}
+        REPORTER: ${{ inputs.reporter }}
+        REPORT: ${{ steps.run.outputs.report }}
+      run: |
+        set +e -o pipefail
+        # kestrel's exit code decides the step; a review that cannot be posted (a fork's
+        # read-only token) is a warning.
+        if ! reviewdog -f=checkstyle -name=kestrel -reporter="$REPORTER" -filter-mode=added -fail-level=none < "$REPORT"; then
+          echo "::warning title=kestrel::reviewdog could not post the findings; they are in the log of the kestrel step"
+        fi
+
+    - name: Save the check cache
+      if: inputs.cache == 'true' && inputs.mode == 'check' && steps.resolve.outputs.cache-save == 'true' && steps.run.outputs.exit-code != '2' && steps.check-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.working-directory }}/build/kestrel/cache
+        key: ${{ steps.check-cache.outputs.cache-primary-key }}
+
+    - name: Fail on kestrel's exit code
+      shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.exit-code }}
+      run: |
+        if [ "$CODE" != 0 ]; then
+          echo "::error title=kestrel::kestrel exited with $CODE"
+          exit "$CODE"
+        fi
