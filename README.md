@@ -22,7 +22,8 @@ diagnostics match kotlinc's; it is not yet a replacement for `compileKotlin` as 
 |---|---|
 | `./gradlew kestrelCheck` | Gradle task of the `dev.kestrel` plugin: runs the source generators (KSP, ...), exports the project model to `build/kestrel/model.json`, runs `kestrel check` |
 | `kestrel check [project-dir]` | Type check (kotlinc's diagnostics) and lint (your custom rules, plus the built-in detekt/ktlint rules you select; with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--detekt-task NAME` lints only the named detekt tasks, `--base-ref origin/main` lets custom rules compare with a git revision ([CUSTOM_RULES.md](docs/CUSTOM_RULES.md#base-revision---base-ref-git-ref)), `--jdk-home DIR` picks the JDK; lint options below |
-| `kestrel lint <paths...>` | Lint files without a Gradle project (custom rules plus the selected built-in rules, configured by detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules FILE`, lint options below, `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: the 2.0.0-alpha.6 defaults), `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules); unknown options and missing paths exit 2, `--` ends the options |
+| `kestrel lint <paths...>` | Lint files without a Gradle project (custom rules plus the selected built-in rules, configured by `.kestrel/config.yml` over `--config` over detekt's default config). `--format text\|checkstyle`, `--auto-correct`, `--rules FILE`, lint options below, `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: `detektVersion` of `.kestrel/config.yml`, else the 2.0.0-alpha.6 defaults), `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules); unknown options and missing paths exit 2, `--` ends the options |
+| `kestrel migrate-detekt --from detekt.yml` | Writes `.kestrel/config.yml` from a detekt config, so `kestrel check` and `kestrel lint` need no `detekt.yml`; reports what it left out (see "Moving off `detekt.yml`") |
 
 Exit codes: 0 clean, 1 findings (or stale baseline entries with `--fail-on-stale-baseline`),
 2 kestrel could not give a verdict (internal error, missing build output, unchecked session, a
@@ -35,7 +36,7 @@ kestrel reads its project files from `.kestrel/` at the project root (for `kestr
 
 | File | Contents |
 |---|---|
-| `.kestrel/config.yml` | kestrel options (`builtinRules`, `failOnStaleBaseline`, `detektTasks`, `excludes`) and, for `kestrel check`, rule configuration in detekt's format (`style: { MaxLineLength: { maxLineLength: 140 } }`) over `detekt.yml` |
+| `.kestrel/config.yml` | kestrel options (`builtinRules`, `failOnStaleBaseline`, `detektVersion`, `detektTasks`, `excludes`) and rule configuration in detekt's format (`style: { MaxLineLength: { maxLineLength: 140 } }`) over `detekt.yml`, for `kestrel check` and `kestrel lint`. `kestrel migrate-detekt` writes it from a `detekt.yml` |
 | `.kestrel/rules.yml` | Custom rules ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)). Its `scripts:` and `lib:` paths are relative to `.kestrel/`. It applies to every linted task |
 | `.kestrel/baseline.json` | The baseline when `--baseline` is not given (write it with `--write-baseline .kestrel/baseline.json`) |
 
@@ -73,7 +74,28 @@ type resolution: the custom rules and the selected built-in rules, configured by
 detekt tasks only when `detektTasks` of `.kestrel/config.yml` selects some or
 `-Pkestrel.includeDetekt` is given, so a project needs neither detekt's Gradle plugin nor its
 config. With no rule at all `kestrel check` skips the lint; `kestrel lint` exits 2. `kestrel lint`
-takes rule options from `--config` only, not from `.kestrel/config.yml`.
+reads `.kestrel/config.yml` of `--base` over `--config` the same way, so neither command needs a
+`detekt.yml`. `detektVersion` (`1.23.8`, `2.0.0-alpha.6` (default), `2.0.0-alpha.7`) is the detekt
+release the rule configuration is written for: its rule sets and defaults apply. `kestrel lint
+--detekt-version` overrides it; under `kestrel check` a detekt task's own detekt version wins.
+
+### Moving off `detekt.yml`: `kestrel migrate-detekt`
+
+```sh
+kestrel migrate-detekt --from config/detekt/detekt.yml --detekt-version 2.0.0-alpha.7 --dry-run
+kestrel migrate-detekt --from config/detekt/detekt.yml --detekt-version 2.0.0-alpha.7
+kestrel check --write-baseline .kestrel/baseline.json
+```
+
+It writes `.kestrel/config.yml` (`--out FILE`; an existing file is kept unless `--force`;
+`--dry-run` prints it instead) from one or more detekt configs (`--from`, repeatable: later files
+override earlier ones): `detektVersion`, `builtinRules` for the rule sets detekt runs under the
+config (not those with `active: false`; `ktlint` when the config has its rule set), and every rule
+set's and rule's settings as written. It reads the file back before writing it. On stderr it
+reports what it left out: detekt's run settings (`config`, `processors`, the reports, and `build`
+except for detekt 1.x), rules the detekt release does not have, and the rule sets of detekt
+plugins, which stay in the file as comments to port to `.kestrel/rules.yml`
+([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)).
 
 kestrel's baseline format is JSON with one finding per line, sorted, so diffs stay readable. An
 entry is the rule, the file relative to the project and detekt's signature of the element (no
@@ -104,7 +126,7 @@ Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on th
 `kestrel-<target>.tar.gz` (the `kestrel` executable only), the Gradle plugin jar
 `kestrel-gradle-plugin-<version>.jar`, the init script `kestrel-init.gradle` that applies it, and a
 `.sha256` file for each (`sha256sum -c` format). They also publish the Gradle plugin to GitHub
-Packages with the tag's version without `v`. Latest release: **v0.4.0**.
+Packages with the tag's version without `v`. Latest release: **v0.4.1**.
 
 ### 1. GitHub Actions
 
@@ -116,7 +138,7 @@ steps:
   - uses: actions/checkout@v5
   - uses: actions/setup-java@v5
     with: { distribution: temurin, java-version: '21' }
-  - uses: agatan/kestrel@v0.4.0
+  - uses: agatan/kestrel@v0.4.1
     with: { reporter: github-pr-review }
 ```
 
@@ -138,7 +160,7 @@ comments on the pull request through reviewdog. The job fails with kestrel's exi
 | `fail-on-stale-baseline` | `auto` | `auto`: on when the project's `.kestrel/baseline.json` exists (the working directory, or the `--base` / project directory in `args`) or `args` name a `--baseline` |
 | `cache` | `true` | Cache the release assets and restore `build/kestrel/cache` |
 | `cache-save` | `auto` | Save the check cache. `auto`: not on pull request events (they restore the entry of the base branch), otherwise yes |
-| `version` | the action's tag | The release to run (`v0.4.0`, `latest`); a branch or commit ref runs the latest release |
+| `version` | the action's tag | The release to run (`v0.4.1`, `latest`); a branch or commit ref runs the latest release |
 | `repository` | the action's repository | `owner/name` whose releases provide kestrel |
 | `token` | `github.token` | Downloads the release assets (for a private repository it needs read access) and posts the review |
 
@@ -293,7 +315,7 @@ Go and JDK setup, test data, heavy-command rules and the conformance suite are i
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
 (`KestrelHeadersTest` uses `bin/kestrel` or `-Pkestrel.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
-plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.4.0; override with
+plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.4.1; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
 set `kestrel { binary = "/path/to/kestrel/bin/kestrel" }`.
 

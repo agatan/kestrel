@@ -40,10 +40,9 @@ kestrel check . --custom-only                            # custom rules only, wh
 
 An entry is a preset (`all`; `detekt`: every detekt rule set; `ktlint`: the ktlint wrapper, or
 detekt 1.x's `formatting`), a rule set (`potential-bugs`) or a rule as reports print it
-(`style:MagicNumber`); one that matches no built-in rule is an error. The detekt config
-(`--config` for `kestrel lint`, the tasks' configs or `--detekt-config` for `kestrel check`)
-(under `kestrel check`, with `.kestrel/config.yml` on top) configures the selected built-in
-rules and every custom rule: `active`, `autoCorrect`,
+(`style:MagicNumber`); one that matches no built-in rule is an error. `.kestrel/config.yml` on top
+of the detekt config (`--config` for `kestrel lint`, the tasks' configs or `--detekt-config` for
+`kestrel check`) configures the selected built-in rules and every custom rule: `active`, `autoCorrect`,
 `excludes`/`includes`, `severity` and the rules' options, under the rule set of the rule
 (`custom` unless the rules file sets `ruleSet:`):
 
@@ -61,6 +60,30 @@ built-in rules work without detekt at all. `kestrelModel` exports the detekt tas
 compilations' config is `.kestrel/config.yml` over `--detekt-config`, else over `detekt.yml` at
 the root if present; their rules are `.kestrel/rules.yml` (else `kestrel-rules.yml` at the root). Without any active rule `kestrel check` skips the
 lint (`no rule is active: lint skipped`), and `kestrel lint` exits 2.
+
+### Moving off detekt.yml: `kestrel migrate-detekt`
+
+`.kestrel/config.yml` takes detekt's config format, so it can hold all of a project's rule
+configuration; `detektVersion` names the detekt release whose dialect it is written in (rule sets
+and defaults of `1.x`, `2.0.0-alpha.6` (default) or `2.0.0-alpha.7`). `kestrel migrate-detekt`
+writes it from the existing detekt configs:
+
+```sh
+kestrel migrate-detekt --from config/detekt/detekt.yml --detekt-version 2.0.0-alpha.7 --dry-run
+kestrel migrate-detekt --from config/detekt/detekt.yml --detekt-version 2.0.0-alpha.7   # writes .kestrel/config.yml
+kestrel check --write-baseline .kestrel/baseline.json
+```
+
+`builtinRules` lists the rule sets detekt runs under the config (the `detekt` preset when all run;
+not those with `active: false`; `ktlint` when the config has the ktlint wrapper's rule set), and
+every rule set's and rule's settings are carried over as written (regexes and quoting included;
+the file is read back before it is written). Left out, and reported on stderr: detekt's run
+settings (`config`, `processors`, `console-reports`, `output-reports`, and `build` except for 1.x,
+whose `maxIssues` kestrel applies), rules the dialect does not have, and the rule sets of detekt
+plugins. Those stay in the file as comments: port their rules to `.kestrel/rules.yml` and move
+their configuration back under the rule set. A rule set `.kestrel/rules.yml` already defines is
+carried over. Later `--from` files override earlier ones; `--out` writes elsewhere, an existing
+file is kept unless `--force`.
 
 ### Baselines: `--write-baseline`, `--baseline`, `--fail-on-stale-baseline`
 

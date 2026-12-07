@@ -1,6 +1,6 @@
 # kestrel status (single snapshot)
 
-Last updated: 2026-12-07 (v0.4.0 prepared, tag not yet pushed: project files in `.kestrel/` (`config.yml`, `rules.yml`, `baseline.json` as the default baseline; root `kestrel.yml`/`kestrel-rules.yml` still read when absent); `kestrelModel` exports the detekt tasks only for `detektTasks` or `-Pkestrel.includeDetekt`, and `kestrel check` runs the selected built-in rules on the compilations without them; `--no-stat-cache` (default under `CI=true`), repository paths in `--base-ref` lint keys, damaged cache files ignored whole; release assets add the Gradle plugin jar and `kestrel-init.gradle`; the repository is a composite GitHub Action (`action.yml`); the plugin installer accepts `sha256sum`-format checksums; HISTORY.md "v0.4.0: .kestrel/, GitHub Action". Earlier updates: HISTORY.md "Content-hash check cache" and the sections before it.)
+Last updated: 2026-12-07 (v0.4.1 prepared, tag not yet pushed: `kestrel lint` reads rule configuration, `detektVersion` and `excludes` from `.kestrel/config.yml` (over `--config`), `kestrel check` takes `detektVersion` for tasks without a model detekt version, and `kestrel migrate-detekt` writes `.kestrel/config.yml` from `detekt.yml`; HISTORY.md "v0.4.1: kestrel migrate-detekt". Earlier updates: HISTORY.md "v0.4.0: .kestrel/, GitHub Action" and the sections before it.)
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).
@@ -64,7 +64,7 @@ One table, latest value per measure. "Verified" means counted or run on the stat
 | C4 speed, cold `kestrel check` (release build, 12 threads) | pilot 0.40 s, Exposed 0.60 s, komga 0.41 s (the Rust kestrel: 0.35 / 0.49 / 0.42 s); unchanged and body edit at the Rust kestrel's numbers (pilot 0.01 s, 0.07 s) | Phase 13 parts 12-16, 2026-12-02 | `scripts/perf/`, GO_REWRITE.md |
 | C4 speed, end to end (private project through Gradle) | `kestrel check` cold 8-9 s; unchanged 0.3 s; body edit 0.7 s; `kestrelCheck` clean checkout without build cache 4 min 34 s, of which kestrel is 9 s (Rust kestrel) | 2026-11-10 | by hand |
 | CI (`.github/workflows/`) | No automatic trigger: `ci.yml` (Go: vet, build, tests, race, Gradle plugin, checker conformance, optional public corpus) runs by hand or as the release gate; `release.yml` runs by hand on a tag | 2026-12-02 | the workflows' `on:` |
-| Latest release | **v0.3.0 (2026-12-07)**, the first Go release; v0.3.1 (cache directory `build/kestrel/cache`, `sha256sum -c` checksum files); v0.3.2 (content-hash check cache, `--explain-cache`); v0.4.0 prepared (`.kestrel/`, GitHub Action, plugin jar and init script assets), tag not yet pushed | 2026-12-07 | `gh release list` |
+| Latest release | **v0.3.0 (2026-12-07)**, the first Go release; v0.3.1 (cache directory `build/kestrel/cache`, `sha256sum -c` checksum files); v0.3.2 (content-hash check cache, `--explain-cache`); v0.4.0 prepared (`.kestrel/`, GitHub Action, plugin jar and init script assets); v0.4.1 prepared (`kestrel migrate-detekt`, `.kestrel/config.yml` rule configuration for `kestrel lint`); tags not yet pushed | 2026-12-07 | `gh release list` |
 
 **Unverified / Drift Warnings (say so before relying on any row above):**
 - The private reference project was last checked before 2026-11-16, with the Rust kestrel, and is
@@ -165,8 +165,8 @@ reference project; which public projects join the corpus.
   (KSP needing compiled upstream classes) are ~30x the check; warm runs are 5.5 s of mostly
   configuration. The untyped lint workload is the exception (0.7 s).
 - **Lint parity is opt-in and partial.** Built-in rules run only when selected (`builtinRules:
-  all` in `.kestrel/config.yml` for C3). `kestrel lint` takes rule options from `--config` only,
-  not from `.kestrel/config.yml` (`kestrel check` reads both). detekt plugin jars (JVM) do not run (active ones are warned about;
+  all` in `.kestrel/config.yml` for C3). `kestrel migrate-detekt` moves a `detekt.yml` into
+  `.kestrel/config.yml` (read by both commands); plugin rule sets stay to port by hand. detekt plugin jars (JVM) do not run (active ones are warned about;
   port them as custom rules); 1.x configs are emulated for 1.23.8 where its logic is
   deterministic; K1-specific false positives of detekt 1.23 on Kotlin 2.2+ code are not
   reproduced; detekt 2.0.0-alpha.7's new rules (off by default, warned about when on) are not ported.

@@ -9,6 +9,25 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## v0.4.1: kestrel migrate-detekt, .kestrel/config.yml for kestrel lint (2026-12-07)
+
+Goal: a project drops `detekt.yml` and configures `kestrel lint` and `kestrel check` only through
+`.kestrel/config.yml`.
+
+- **One project file for both commands** (`lint.ProjectFile`, `internal/lint/settings.go`): parsed
+  once; its rule configuration lies over the detekt config (`kestrel lint`: over `--config`), its
+  `excludes` drop files (`kestrel lint`: relative to `--base`), and the new `detektVersion` picks
+  the config dialect (`kestrel lint`: under `--detekt-version`; `kestrel check`: for tasks the model
+  has no detekt version for, which includes the compilations' lint without detekt tasks; a 1.x
+  value has detekt-formatting as under `kestrel lint`).
+- **`kestrel migrate-detekt`** (`internal/lint/migrate.go`, `internal/cli/migrate.go`): reads
+  detekt configs with kestrel's YAML parser, merges later `--from` files over earlier ones, writes
+  `detektVersion`, `builtinRules` (the rule sets detekt runs under the config) and every known
+  rule set's settings; reports and leaves out detekt's run sections (`build` stays for 1.x),
+  rules the dialect lacks and plugin rule sets (kept as comments; a rule set of
+  `.kestrel/rules.yml` is carried over). `FormatYAML` quotes only what needs it, and the output
+  is parsed back and compared with the generated tree before it is written.
+
 ## v0.4.0: .kestrel/, GitHub Action (2026-12-07)
 
 Goal: a Kotlin/Gradle repository adopts kestrel in CI with a few lines of workflow YAML, without

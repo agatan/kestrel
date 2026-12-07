@@ -59,11 +59,12 @@ to that task. Do not keep both `.kestrel/config.yml` and `kestrel.yml`: the root
 
 ```yaml
 builtinRules: [style:MaxLineLength]   # default []: custom rules only; or all | detekt | ktlint | potential-bugs
-style:                                # built-in rule options, detekt.yml format (kestrel check)
+detektVersion: 2.0.0-alpha.7          # config dialect: 1.x, 2.0.0-alpha.6 (default), 2.0.0-alpha.7
+style:                                # built-in rule options, detekt.yml format
   MaxLineLength: { maxLineLength: 140 }
 excludes: ['**/generated/**', 'build/**']  # files never linted (globs relative to the root)
 failOnStaleBaseline: true     # stale baseline entries fail the run; needs a baseline, else exit 2
-custom:                       # custom rule overrides as in detekt.yml (kestrel check only)
+custom:                       # custom rule overrides as in detekt.yml
   UseInjectedClock: { clockName: clock, excludes: ['**/test/**'] }
 # detektTasks: [detekt, ':app:detektMain']  # lint these Gradle detekt tasks instead of the
 #   compilations (= --detekt-task); kestrelModel then exports the detekt tasks
@@ -88,11 +89,13 @@ rules:
 
 The rule configuration configures custom rules like built-ins and **wins** over the rules file:
 `custom: { NoPrintln: { active: false, severity: warning, autoCorrect: false, excludes: [...] } }`.
-`kestrel check` reads it from `.kestrel/config.yml` on top of the detekt config (the detekt
-tasks', `--detekt-config`, or `detekt.yml` at the root when the model has no detekt tasks).
-`kestrel lint` reads rule configuration only from `--config detekt.yml`: a `detekt.yml` in `--base`
-is not picked up, and `.kestrel/config.yml`'s rule options do not apply (only `builtinRules` and
-`failOnStaleBaseline` do).
+Both commands read it from `.kestrel/config.yml` on top of the detekt config: for `kestrel check`
+the detekt tasks', `--detekt-config`, or `detekt.yml` at the root when the model has no detekt
+tasks; for `kestrel lint` only `--config detekt.yml` (a `detekt.yml` in `--base` is not picked
+up). A project can drop `detekt.yml` and keep everything in `.kestrel/config.yml`;
+`kestrel migrate-detekt --from detekt.yml [--detekt-version 2.0.0-alpha.7]` writes it from an
+existing one (rule sets of detekt plugins become comments to port to `.kestrel/rules.yml`, unknown
+rules are reported and left out; `--dry-run` prints it, `--force` overwrites).
 
 Commands:
 
@@ -106,12 +109,13 @@ kestrel lint --base-ref origin/main src/   # enable new:/changed:/ctx.base
 ./gradlew kestrelCheck                     # export model + type check + lint (typed rules run)
 kestrel check . --fix                      # inner loop on the exported model (--auto-correct alias)
 kestrel check . --detekt-task detektMain --base-ref origin/main
+kestrel migrate-detekt --from config/detekt/detekt.yml --dry-run   # detekt.yml -> .kestrel/config.yml
 ./gradlew kestrelCheck -Pkestrel.baseRef=origin/main -Pkestrel.fix
 ```
 
 Exit codes: `0` clean, `1` findings, `2` no verdict (load error, bad option, script throw, bad git ref).
 
-CI on GitHub: the kestrel repository is a composite action (`uses: <owner>/kestrel@v0.4.0`, with
+CI on GitHub: the kestrel repository is a composite action (`uses: <owner>/kestrel@v0.4.1`, with
 `reporter: github-pr-review` for inline review comments). It exports the model through the
 release's init script, runs `kestrel check`, and turns on `--fail-on-stale-baseline` when
 `.kestrel/baseline.json` exists. `mode: lint` runs `kestrel lint` without Gradle.
