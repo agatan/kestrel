@@ -430,8 +430,8 @@ Tier-2 script, whose JavaScript regexes support lookaround and backreferences.
 
 ### Tier 2 — script rules (JavaScript / TypeScript) — implemented
 
-For logic that patterns can't express, a rule is a JavaScript (or TypeScript) module run by an
-embedded QuickJS engine inside kestrel — no Node, no build step. List the scripts in
+For logic that patterns can't express, a rule is a JavaScript (or TypeScript) module run by the
+goja engine (pure Go) embedded in kestrel — no Node, no build step. List the scripts in
 `kestrel-rules.yml` (paths relative to the file, `*` globs in the file name), or pass a script
 directly with `--rules rule.js`:
 

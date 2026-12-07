@@ -231,7 +231,7 @@ func lintCommand(env Env, args []string) (code int) {
 		}
 	}
 	if skippedTyped > 0 {
-		fmt.Fprintf(env.Stderr, "warning: %d custom rules need type resolution and are skipped (use `kestrel lint --model ... --task detektMain`)\n", skippedTyped)
+		fmt.Fprintf(env.Stderr, "warning: %d custom rules need type resolution and are skipped (run `kestrel check` to apply them)\n", skippedTyped)
 	}
 	if err := engine.AddCustomRules(custom, config); err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
