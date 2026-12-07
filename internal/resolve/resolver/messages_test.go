@@ -4,7 +4,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func TestFormatsMessages(t *testing.T) {

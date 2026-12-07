@@ -6,15 +6,15 @@ package resolver
 // of the CST. Phases run in parallel; every diagnostic carries its own file and is pushed to a
 // shared DiagnosticSink, whose TakeSorted yields a deterministic order without duplicates.
 //
-// The positioning strategies are ports of PositioningStrategies.kt over the ktrs CST.
+// The positioning strategies are ports of PositioningStrategies.kt over the kestrel CST.
 
 import (
 	"cmp"
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Severity is the diagnostic severity.
@@ -156,7 +156,7 @@ func (d *Diagnostic) RangeIn(tree *syntax.Tree, view TreeView) (uint32, uint32, 
 	return s, e, true
 }
 
-// childNodes are the non-trivia children of id (ktrs SyntaxTree.child_nodes).
+// childNodes are the non-trivia children of id (kestrel SyntaxTree.child_nodes).
 func childNodes(tree *syntax.Tree, id syntax.NodeID) []syntax.NodeID {
 	var out []syntax.NodeID
 	for c, ok := tree.FirstChild(id); ok; c, ok = tree.NextSibling(c) {

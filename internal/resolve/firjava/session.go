@@ -2,7 +2,7 @@ package firjava
 
 // The session a Java class is converted and enhanced in (FirSession as FirJavaFacade and
 // FirSignatureEnhancement see it), and the type environment Java code runs the type system
-// with (port of crates/ktrs_resolve/src/java/session.rs).
+// with (port of crates/kestrel_resolve/src/java/session.rs).
 //
 //   - Binary Java classes belong to the library session of the classpath that loaded them
 //     (LibrarySession: the classpath's JvmClassFileBasedSymbolProvider, the built-ins and the
@@ -17,9 +17,9 @@ package firjava
 import (
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/resolve/providers"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/providers"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // JavaFeature is a LanguageFeature the Java facade and enhancement branch on.

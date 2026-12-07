@@ -1,11 +1,11 @@
 package body
 
 // Traversal of resolved bodies (the reachable part of an arena: nodes replaced during
-// resolution are skipped), via crates/ktrs_resolve/src/body/model.rs.
+// resolution are skipped), via crates/kestrel_resolve/src/body/model.rs.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // IsErrorReference reports whether a call's callee is an error reference (calleeReference.isError).

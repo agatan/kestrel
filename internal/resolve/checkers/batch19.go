@@ -1,15 +1,15 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/explicit_api (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/explicit_api (kotlinc 2.4.21
 // FirExplicitApiDeclarationChecker).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 func declEffectiveVisibility(ctx *Context, s Sym) (effectiveVisibility, bool) {
@@ -188,7 +188,7 @@ func checkExplicitReturnType(state resolver.ExplicitApiMode, d *DeclNode, r *Rep
 	r.Report(d.Decl.Source, factory)
 }
 
-// ---- crates/ktrs_resolve/src/checkers/expression/java_nullability (kotlinc 2.4.21
+// ---- crates/kestrel_resolve/src/checkers/expression/java_nullability (kotlinc 2.4.21
 // Fir*JavaNullabilityWarningChecker).
 
 func enhancementWarnings(c sema.CallableSymbol) *firjava.EnhancementWarnings {

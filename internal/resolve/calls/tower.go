@@ -2,7 +2,7 @@ package calls
 
 // Tower resolution: a port of FirTowerResolver.kt, FirTowerResolveTask.kt,
 // TowerResolveManager.kt and FirInvokeResolveTowerExtension.kt via
-// crates/ktrs_resolve/src/calls/tower/mod.rs.
+// crates/kestrel_resolve/src/calls/tower/mod.rs.
 //
 // Tasks without coroutines: upstream resolver tasks are coroutines that suspend in requestGroup
 // before every tower level until their group is the smallest one queued (TowerResolveManager).
@@ -19,12 +19,12 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // towerContext is the mutable state shared by the tasks of one resolution.
@@ -221,7 +221,7 @@ type towerTask struct {
 	// interceptInvokeReceiver is interceptTowerGroup of InvokeReceiverResolveTask.
 	interceptInvokeReceiver bool
 	// predictedEmpty: invokeReceiverMayExist said this invoke receiver task finds nothing
-	// (made only with KTRS_VERIFY_TOWER_FUSION, to check it).
+	// (made only with KESTREL_VERIFY_TOWER_FUSION, to check it).
 	predictedEmpty    bool
 	onSuccessfulLevel *invokeReceiverMode
 	steps             []step
@@ -350,7 +350,7 @@ type towerResolver struct {
 	queue     taskQueue
 	// tasks are the tasks of this resolution: they go back to taskPool with their step stacks
 	// when it ends (call resolution builds them for every call: allocating them anew was a
-	// fifth of the bytes a `ktrs check` allocates).
+	// fifth of the bytes a `kestrel check` allocates).
 	tasks []*towerTask
 }
 

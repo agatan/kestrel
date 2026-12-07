@@ -1,16 +1,16 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/expression/exhaustive_when.rs:
+// Port of crates/kestrel_resolve/src/checkers/expression/exhaustive_when.rs:
 // FirExhaustiveWhenChecker (kotlinc 2.4.21).
 
 import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // exhaustiveWhenChecker is FirExhaustiveWhenChecker.

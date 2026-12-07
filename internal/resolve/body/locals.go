@@ -4,7 +4,7 @@ package body
 // FirValueParameterSymbol, FirAnonymousFunctionSymbol, local FirRegularClassSymbol,
 // FirAnonymousObjectSymbol), created when body resolution visits the declaration, and the
 // registry of local classes (their ClassIds are unique), via
-// crates/ktrs_resolve/src/body/locals.rs.
+// crates/kestrel_resolve/src/body/locals.rs.
 //
 // The header phases of local classes (runAllPhasesForLocalClassLikeDeclarations) are run here
 // on demand: members are registered like SourceProvider does, supertypes and member signatures
@@ -14,11 +14,11 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/goroutine"
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/goroutine"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func init() { resolver.IsResolvingLocalSupertypesHook = IsResolvingLocalSupertypes }

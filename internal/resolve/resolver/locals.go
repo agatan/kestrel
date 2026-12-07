@@ -8,7 +8,7 @@ package resolver
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 var localClasses sync.Map // sema.ClassId -> sema.ClassSymbol

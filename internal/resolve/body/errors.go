@@ -10,10 +10,10 @@ package body
 // their factory computed by the calls package.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // simpleFactory is ConeSimpleDiagnostic.getFactory.
@@ -80,9 +80,9 @@ func simpleFactory(kind DiagnosticKind) string {
 
 // errorExpressionFactory is ErrorNodeDiagnosticCollectorComponent.visitErrorExpression for the
 // diagnostics of raw FIR error expressions (ConeSyntaxDiagnostic is reported by the parser). Not
-// reported: kinds whose error expressions ktrs creates elsewhere or whose factory depends on the
+// reported: kinds whose error expressions kestrel creates elsewhere or whose factory depends on the
 // element type (ExpressionExpected), ConeNotAnnotationContainer (FirAnnotationExpressionChecker)
-// and ktrs-internal Other nodes ("": none).
+// and kestrel-internal Other nodes ("": none).
 func errorExpressionFactory(kind hir.DiagnosticKind) string {
 	switch kind {
 	case hir.DiagUnderscoreIsReserved:
@@ -209,7 +209,7 @@ func coneToDiagnosticDefaultPositioning(file sema.FileId, source sema.Source, d 
 	case ConeCannotInferTypeParameterTypeKind:
 		return mk("CANNOT_INFER_PARAMETER_TYPE", []string{d.Param.Name().String()}, resolver.SeverityError)
 	}
-	// ConeUnsupported created by ktrs for constructs whose resolution is not ported, and the
+	// ConeUnsupported created by kestrel for constructs whose resolution is not ported, and the
 	// diagnostics reported by checkers.
 	return resolver.Diagnostic{}, false
 }

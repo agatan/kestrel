@@ -1,6 +1,6 @@
 // Package towerdata is the tower data context of body resolution: implicit receivers, context
 // parameters, local scopes and the non-local scopes visible at a point of a body. Port of
-// crates/ktrs_resolve/src/tower_data (ImplicitReceiverUtils.kt, FirReceivers.kt,
+// crates/kestrel_resolve/src/tower_data (ImplicitReceiverUtils.kt, FirReceivers.kt,
 // ImplicitValue.kt, ImplicitValueStorage.kt, FirLocalScope.kt upstream).
 //
 // Upstream uses persistent collections so that snapshots are cheap. Here a context is a value
@@ -16,10 +16,10 @@ import (
 
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // BoundKind is the kind of symbol an implicit value is bound to.

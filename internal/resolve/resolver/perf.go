@@ -6,10 +6,10 @@ import (
 	"math/rand/v2"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
-// The ExpandTypeAlias calls on class types (KTRS_PERF_COUNTERS, counted on 1/64 of the calls):
+// The ExpandTypeAlias calls on class types (KESTREL_PERF_COUNTERS, counted on 1/64 of the calls):
 // by what the session's alias bits knew (aliasbits.go).
 var aliasLookups [3]atomic.Int64
 

@@ -9,21 +9,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agatan/ktrs/internal/gitbase"
-	"github.com/agatan/ktrs/internal/lint"
-	"github.com/agatan/ktrs/internal/project"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/gitbase"
+	"github.com/agatan/kestrel/internal/lint"
+	"github.com/agatan/kestrel/internal/project"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
-// Options are what `ktrs check` was asked to do.
+// Options are what `kestrel check` was asked to do.
 type Options struct {
 	Format Format
 	Fix    bool
 	// TypesOnly: the type check only (kotlinc's diagnostics); the lint is not run.
 	TypesOnly bool
 	// DetektTasks selects the detekt tasks to lint by name or path (--detekt-task; empty: the
-	// `detektTasks` of ktrs.yml, else the default, lintTasks).
+	// `detektTasks` of kestrel.yml, else the default, lintTasks).
 	DetektTasks []string
 	// BaseRef is the git revision custom rules compare the files with (--base-ref; empty:
 	// none).
@@ -32,7 +32,7 @@ type Options struct {
 	// else the system's default JDK).
 	JdkHome string
 	// BuiltinRules selects the built-in (detekt, ktlint) rules that run next to the custom rules
-	// (--builtin-rules, --custom-only; nil: `builtinRules` of ktrs.yml, default none). Without
+	// (--builtin-rules, --custom-only; nil: `builtinRules` of kestrel.yml, default none). Without
 	// detekt tasks in the model the rules lint the compilations' Kotlin sources, with type
 	// resolution.
 	BuiltinRules *lint.BuiltinRules
@@ -42,19 +42,19 @@ type Options struct {
 	DetektConfig string
 	// Baseline replaces the baseline of every linted task (--baseline; empty: the tasks' own).
 	Baseline string
-	// WriteBaseline writes the lint findings to this baseline (--write-baseline: ktrs's format,
+	// WriteBaseline writes the lint findings to this baseline (--write-baseline: kestrel's format,
 	// detekt's for a .xml path); they are then not reported.
 	WriteBaseline string
 	// FailOnStaleBaseline: baseline entries that suppressed no finding fail the run
-	// (--fail-on-stale-baseline; also `failOnStaleBaseline: true` of ktrs.yml).
+	// (--fail-on-stale-baseline; also `failOnStaleBaseline: true` of kestrel.yml).
 	FailOnStaleBaseline bool
-	// Version is the ktrs version of the JSON document.
+	// Version is the kestrel version of the JSON document.
 	Version string
 	// keepBodies keeps every body (the release oracle of the tests).
 	keepBodies bool
 }
 
-// Run is `ktrs check <dir>`: the process exit code (0 passed, 1 diagnostics, 2 ktrs could not
+// Run is `kestrel check <dir>`: the process exit code (0 passed, 1 diagnostics, 2 kestrel could not
 // check).
 func Run(dir string, o Options, stdout, stderr io.Writer) int {
 	out := NewOutput(o.Format, o.Version, stdout)
@@ -68,7 +68,7 @@ func Run(dir string, o Options, stdout, stderr io.Writer) int {
 	return code
 }
 
-// warnUnsupported warns once about what the compilations ask of kotlinc that ktrs does not do:
+// warnUnsupported warns once about what the compilations ask of kotlinc that kestrel does not do:
 // it can make the verdict differ from kotlinc's, so it is never silent.
 func warnUnsupported(p *project.Project, stderr io.Writer) {
 	args, plugins := map[string]int{}, map[string]int{}
@@ -98,16 +98,16 @@ func warnUnsupported(p *project.Project, stderr io.Writer) {
 		return strings.Join(parts, ", ")
 	}
 	if len(args) > 0 {
-		fmt.Fprintf(stderr, "warning: compiler arguments that ktrs does not interpret are ignored, the result may differ from kotlinc's: %s\n", list(args))
+		fmt.Fprintf(stderr, "warning: compiler arguments that kestrel does not interpret are ignored, the result may differ from kotlinc's: %s\n", list(args))
 	}
 	if len(plugins) > 0 {
-		fmt.Fprintf(stderr, "warning: Kotlin compiler plugins that ktrs does not implement are checked as if absent, the result may differ from kotlinc's: %s\n", list(plugins))
+		fmt.Fprintf(stderr, "warning: Kotlin compiler plugins that kestrel does not implement are checked as if absent, the result may differ from kotlinc's: %s\n", list(plugins))
 	}
 }
 
 func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	t0 := time.Now()
-	modelPath := filepath.Join(dir, "build", "ktrs", "model.json")
+	modelPath := filepath.Join(dir, "build", "kestrel", "model.json")
 	model, err := project.LoadModel(modelPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -125,7 +125,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	// A compilation that is not checked is never a pass.
 	uncheckedCompilations := len(p.Failed) > 0
 	// Pass/fail follows the project's detekt autoCorrect like Gradle; files are only written
-	// with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.
+	// with --fix. Custom rules come from the kestrel-rules.yml next to the detekt config.
 	var plan lintPlan
 	groupsOK := true
 	lo := lintOptions{fix: o.Fix, detektConfig: o.DetektConfig, baseline: o.Baseline, writeBaseline: o.WriteBaseline, failOnStale: o.FailOnStaleBaseline}
@@ -139,13 +139,13 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		if o.BuiltinRules != nil {
 			lo.builtin = *o.BuiltinRules
 		}
-		// --write-baseline replaces the baseline: failOnStaleBaseline of ktrs.yml does not apply
+		// --write-baseline replaces the baseline: failOnStaleBaseline of kestrel.yml does not apply
 		// to that run (the flag together with it is an error).
 		lo.failOnStale = lo.failOnStale || (settings.FailOnStaleBaseline && o.WriteBaseline == "")
 	}
 	// Without detekt tasks the rules lint the compilations' sources; a model exported without
-	// them (-Pktrs.typesOnly) can still run the custom rules alone.
-	// A detekt task selection (--detekt-task, detektTasks of ktrs.yml) names detekt tasks: without
+	// them (-Pkestrel.typesOnly) can still run the custom rules alone.
+	// A detekt task selection (--detekt-task, detektTasks of kestrel.yml) names detekt tasks: without
 	// them in the model it fails (prepareLint), it never falls back to the compilations.
 	var selection []string
 	selectionErr := error(nil)
@@ -163,7 +163,7 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		plan, groupsOK = prepareLint(compilationTasks(p), nil, model.RootDir, lo, stderr)
 	case model.DetektOmitted:
 		// Never a pass: whether the project has detekt tasks is unknown.
-		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pktrs.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
+		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pkestrel.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
 		groupsOK = false
 	default:
 		if err := model.ListDetektSources(); err != nil {

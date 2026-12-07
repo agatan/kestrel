@@ -9,7 +9,7 @@ import (
 	"encoding/binary"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
 )
 
 const (

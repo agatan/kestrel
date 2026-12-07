@@ -1,9 +1,9 @@
-# Go rewrite of ktrs
+# Go rewrite of kestrel
 
 > **Cutover (2026-12-02): the port is complete and the Rust implementation is removed.** The Go
 > module moved from `go/` to the repository root (`go/internal/...` below is now `internal/...`,
-> `go/cmd/ktrs` is `cmd/ktrs`, the module path is `github.com/agatan/ktrs`). `crates/`,
-> `Cargo.toml`, the Rust oracle (`ktrs-oracle`) and the differential tests against it are gone;
+> `go/cmd/kestrel` is `cmd/kestrel`, the module path is `github.com/agatan/kestrel`). `crates/`,
+> `Cargo.toml`, the Rust oracle (`kestrel-oracle`) and the differential tests against it are gone;
 > the test fixtures they shared moved to `testdata/` (`testdata/everyday`, `testdata/jvm`), the
 > package `go/internal/oracle` became `internal/harness`. Everything below that mentions `crates/`,
 > the oracle or Rust-vs-Go parity is the historical record of the port.
@@ -14,21 +14,21 @@ file is the plan, the design rules and the current state of the Go port.
 
 ## Compatibility baseline
 
-**The source of truth is upstream, not the Rust ktrs.** That means kotlinc 2.4.21, its PSI test
+**The source of truth is upstream, not the Rust kestrel.** That means kotlinc 2.4.21, its PSI test
 data (`third_party/kotlin`, pinned), the JVM specification and its reference implementations
 (java.util.zip's zlib, the jimage format of the JDK), the Kotlin metadata schema
 (`third_party/kotlin/core/metadata*`, read with protobuf-java lite semantics), and the upstream
-detekt and ktlint rules. The Rust ktrs
+detekt and ktlint rules. The Rust kestrel
 stays in the tree, unchanged, for two jobs:
 - the **regression scaffold**: a byte-for-byte differential oracle on large corpora;
 - the **speed baseline**.
 
-Where the Rust ktrs differs from upstream, the Go port follows upstream. Each such difference is
+Where the Rust kestrel differs from upstream, the Go port follows upstream. Each such difference is
 listed here. The differential tests set `syntax.Parser.RustOracleCompat` (and normalize debug
 names), so they reproduce exactly these listed differences and still compare everything else
 byte for byte. Without the flag, the Go port behaves like kotlinc.
 
-| # | Difference of the Rust ktrs from kotlinc 2.4.21 | Go | Evidence |
+| # | Difference of the Rust kestrel from kotlinc 2.4.21 | Go | Evidence |
 |---|---|---|---|
 | R1 | PSI debug name of `FUN` nodes is `FUNCTION` (kind.rs) | `FUN`, as KtNodeTypes (kindgen `upstreamDebugNames`) | 333 PSI test dumps; the oracle's tree dump maps it back |
 | R2 | No accessor parsing after a member destructuring declaration | Parses them ("Property getter or setter expected") | `destructuring/ktij23263.txt`, `functionReceivers/PropertiesWithFunctionReceiversRecovery.txt` |
@@ -57,7 +57,7 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R25 | `-Xwarning-level=NAME:disabled` (or `warning`) changes the severity of an error factory too: `UNSAFE_CALL:disabled` hides UNSAFE_CALL | ERROR_SEVERITY_CHANGED is reported and the error keeps its severity (`getEffectiveSeverity` only applies to warnings) | `TestWarningLevels` |
 | R26 | `@Suppress` on a non-local declaration is recognized by resolving the annotation name in the file scopes only: an `annotation class Suppress` nested in an enclosing class is taken for `kotlin.Suppress` and suppresses diagnostics | The annotation class resolved by the TYPES phase (with the containing classes' scopes, `Resolver.AnnotationClassOf`) decides; the file-scope lookup remains for calls that phase did not resolve | `TestNestedSuppressAnnotationIsNotKotlinSuppress` (fails without the fix) |
 | R27 | A correction that `--fix`/`--auto-correct` does not apply (its edit overlaps one applied before it in the same pass) is still reported as auto-corrected, so it neither fails the build nor shows as a finding to fix | detekt marks a finding auto-corrected only when its correction was made; Go clears the mark of every finding with a discarded edit (`unmarkDiscardedCorrections`, same edit order as `ApplyEdits`), the files written are the same | `TestDiscardedCorrectionsAreNotAutoCorrected`; `TestCheckLintMatchesRust` compares `--fix` reports without the marker |
-| R28 | Under JDK 17 a Kotlin `List` implementation that declares `getFirst()`/`getLast()` is reported VIRTUAL_MEMBER_HIDDEN (and its uses DEPRECATION): the JDK's HIDDEN_FAKE members are treated as real overrides | A HIDDEN_FAKE member (`List.getFirst` of a JDK before 21) can be implicitly overridden (`canBeImplicitlyOverridden`); the conformance harness runs `testsWithJava17` on a real JDK 17 (KTRS_JDK17_HOME) | `TestFixedConformanceLines` (`newListMethods.kt`) |
+| R28 | Under JDK 17 a Kotlin `List` implementation that declares `getFirst()`/`getLast()` is reported VIRTUAL_MEMBER_HIDDEN (and its uses DEPRECATION): the JDK's HIDDEN_FAKE members are treated as real overrides | A HIDDEN_FAKE member (`List.getFirst` of a JDK before 21) can be implicitly overridden (`canBeImplicitlyOverridden`); the conformance harness runs `testsWithJava17` on a real JDK 17 (KESTREL_JDK17_HOME) | `TestFixedConformanceLines` (`newListMethods.kt`) |
 | R29 | A deprecated-hidden companion object, or a typealias to a hidden object, is still taken as the qualifier: DEPRECATION_ERROR / TYPEALIAS_EXPANSION_DEPRECATION_ERROR where kotlinc resolves the name elsewhere | `SkipHiddenObjectsInResolution`: a typealias whose expansion is a hidden singleton is hidden too (`isAliasOfHiddenObject`), and an unresolved access on a qualifier resolved to a companion marks the qualifier as not used as an expression (KT-82555) | `TestFixedConformanceLines` (`kt82555/`); pinned in `pinned_check_diffs.txt` |
 | R30 | A lambda whose expected return type is a flexible `Unit!` (`Unit..Unit?`) is not coerced to Unit, so its last expression is a RETURN_TYPE_MISMATCH | Coercion to Unit and the return type checks test the lower bound only (`isUnit(lowerBoundIfFlexible)`), so a flexible Unit coerces like Unit (KT-66534) | `TestFixedConformanceLines` (`kt66534.kt`) |
 | R31 | A Kotlin class extending a Java source class that extends it back is not a supertype loop; the cycle is reported as EXPOSED_SUPER_CLASS/INTERFACE instead of CYCLIC_INHERITANCE_HIERARCHY | The loop check follows the unenhanced supertypes of Java source classes (from the root or from Java classes only, not their containing class) | `TestFixedConformanceLines` (`cyclicHierarchy/`) |
@@ -141,7 +141,7 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R109 | The dependency modules of multi-module tests are source dependencies | kotlinc's runner (DependencyKind.Binary) compiles them through the JVM backend: the harness compiles them with kotlinc 2.4.21 and javac (scripts/ci/build_kotlin_test_modules.sh, a cache keyed by sources, arguments and classpath) and gives each module its direct dependencies' classes (MemoryModule.Classpath; per-module JVM_TARGET). Binary dependencies need: INLINE_FROM_HIGHER_PLATFORM (FirJvmInlineTargetQualifiedAccessChecker; class file versions, the module's JVM target, also from the Gradle model), isDataClassCopy/primaryConstructorIfAny of deserialized classes, and the supertype loop check through classes of other sessions | `TestConformanceFixCases` (`binaryDataClassCopy.kt`, `binarySupertypeLoop.kt`, `binaryInlineTarget.kt`), `TestJvmTargetOfProject`, `TestFixedConformanceLines` (`wrongInlineTarget.kt`, `differentModulesWithKind.kt`, `missingTypeOfParameterInFakeOverride_2.kt`) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
-`compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
+`compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust kestrel
 matches 229/680 on the same test (`psi_testdata.rs`). For the binary layer, `TestInflateMatchesZlib`
 runs 20,050 deflate streams (valid, and mutants of them) through the Go inflater and through the
 system libz, and requires the same outcome, output and error message (200,050 streams in a
@@ -153,16 +153,16 @@ differences, and is at least as fast.
 
 | Path | Role |
 |---|---|
-| `crates/`, `Cargo.toml` | the Rust ktrs. Not modified by the port, except for the oracle crate and the oracle drivers it calls (`ktrs_resolve::calls::script`) |
-| `crates/ktrs_oracle` | `ktrs-oracle`: Rust reference dumps (tokens, PSI tree, AST, navigation, raw HIR, `jvm`/`digest-jvm` for classpath roots, `sema` scripts, `calls` scripts (`ktrs_resolve::calls::script`), `java` models of listed classes) and in-process timings (`bench lex/parse/ast/hir`, `bench jvm`, `bench sema`, `bench java`) |
-| `go/go.mod` | module `github.com/agatan/ktrs/go`, Go 1.27 (`go/mise.toml`) |
-| `go/cmd/ktrs` | the Go `ktrs` binary |
-| `go/cmd/ktrsdiff` | compares Go with Rust: `tokens`, `trees`, `ast`, `nav`, `mutants [-n N] [-seed S]`, `bench [-iters N]` (optional dirs), `jvm-bench [-iters N] [-only rust\|go] <root>...`, `sema-bench`, `java-bench [-iters N] [-sources list] <root>...`, `library-bench [-iters N] [<jar>...]`, `dump <file>` |
-| `go/internal/cli` | the port of `crates/ktrs/src/lib.rs`: commands, flags, exit codes, the `--format json` document |
-| `go/internal/syntax/ast` | the port of `ktrs_syntax/src/ast`: typed PSI node views and accessors. `nodes_gen.go` and `accessors_gen.go` are generated by `astgen` (`go generate ./internal/syntax/ast`), the other files are written by hand |
-| `go/internal/syntax/ast/astgen` | the generator. It reads the Rust accessors, translates those whose body matches a known pattern (about 80%) and emits the AST oracle dumps for both sides (`crates/ktrs_oracle/src/ast_dump.rs`, `go/internal/oracle/astdump_gen.go`) |
-| `go/internal/syntax` | the port of `ktrs_syntax`: lexer, builder, flat tree, parser, navigation (`nav.go`, `nav_ktlint.go`). `kind_gen.go` is generated from `kind.rs` (`go generate`), `tokensets.go` was extracted from `parsing/*.rs` by a script |
-| `go/cmd/*/default.pgo` | CPU profiles used by `go build` for profile-guided optimization: `ktrs` from cold checks of detekt-pilot, Exposed and komga (Phase 12), `ktrsdiff` from the lexer and parser benchmarks |
+| `crates/`, `Cargo.toml` | the Rust kestrel. Not modified by the port, except for the oracle crate and the oracle drivers it calls (`kestrel_resolve::calls::script`) |
+| `crates/kestrel_oracle` | `kestrel-oracle`: Rust reference dumps (tokens, PSI tree, AST, navigation, raw HIR, `jvm`/`digest-jvm` for classpath roots, `sema` scripts, `calls` scripts (`kestrel_resolve::calls::script`), `java` models of listed classes) and in-process timings (`bench lex/parse/ast/hir`, `bench jvm`, `bench sema`, `bench java`) |
+| `go/go.mod` | module `github.com/agatan/kestrel/go`, Go 1.27 (`go/mise.toml`) |
+| `go/cmd/kestrel` | the Go `kestrel` binary |
+| `go/cmd/kestreldiff` | compares Go with Rust: `tokens`, `trees`, `ast`, `nav`, `mutants [-n N] [-seed S]`, `bench [-iters N]` (optional dirs), `jvm-bench [-iters N] [-only rust\|go] <root>...`, `sema-bench`, `java-bench [-iters N] [-sources list] <root>...`, `library-bench [-iters N] [<jar>...]`, `dump <file>` |
+| `go/internal/cli` | the port of `crates/kestrel/src/lib.rs`: commands, flags, exit codes, the `--format json` document |
+| `go/internal/syntax/ast` | the port of `kestrel_syntax/src/ast`: typed PSI node views and accessors. `nodes_gen.go` and `accessors_gen.go` are generated by `astgen` (`go generate ./internal/syntax/ast`), the other files are written by hand |
+| `go/internal/syntax/ast/astgen` | the generator. It reads the Rust accessors, translates those whose body matches a known pattern (about 80%) and emits the AST oracle dumps for both sides (`crates/kestrel_oracle/src/ast_dump.rs`, `go/internal/oracle/astdump_gen.go`) |
+| `go/internal/syntax` | the port of `kestrel_syntax`: lexer, builder, flat tree, parser, navigation (`nav.go`, `nav_ktlint.go`). `kind_gen.go` is generated from `kind.rs` (`go generate`), `tokensets.go` was extracted from `parsing/*.rs` by a script |
+| `go/cmd/*/default.pgo` | CPU profiles used by `go build` for profile-guided optimization: `kestrel` from cold checks of detekt-pilot, Exposed and komga (Phase 12), `kestreldiff` from the lexer and parser benchmarks |
 | `go/internal/jvm/zip` | jars: central directory (zip64, prepended data, multi-release), name index, and a whole-buffer inflater (`inflate.go`) with zlib's validation and messages |
 | `go/internal/jvm/jimage` | the JDK `lib/modules` image: locations, resources, module descriptors and exports |
 | `go/internal/jvm/classfile` | class files: constant pool, attributes, annotations, signatures and descriptors (`SignatureParser` reuses its node slabs) |
@@ -170,23 +170,23 @@ differences, and is at least as fast.
 | `go/internal/jvm/metadata/proto` | the metadata protobuf runtime (`protobuf.go`) and the messages generated from the vendored schema (`proto_gen.go`, by `protogen/protogen.py`; `TestGeneratedCodeIsCurrent`) |
 | `go/internal/jvm/classpath` | classpath roots (jar, directory, jimage), shared root cache, package index, lookups |
 | `go/internal/jvm/scan` | decodes every file of a root completely: the conformance and throughput check of the layer |
-| `go/internal/sema` | the port of `ktrs_sema`'s semantic model: interners (sharded open-addressing tables over key arenas), names, FQ names, class ids, types (pointer-free `TypeData` with noscan argument slabs; `TypeSpec` to build), symbols, standard class ids, rendering, the HIR enums the model uses |
+| `go/internal/sema` | the port of `kestrel_sema`'s semantic model: interners (sharded open-addressing tables over key arenas), names, FQ names, class ids, types (pointer-free `TypeData` with noscan argument slabs; `TypeSpec` to build), symbols, standard class ids, rendering, the HIR enums the model uses |
 | `go/internal/sema/typesystem` | the cone type system: type context, subtype checker with hooks, strict equality, substitution, capturing, intersector, integer literal types, corresponding supertypes cache, common supertype, approximator, empty intersections, inference helpers; `MapEnv` for tests and scripts |
-| `go/internal/java` | the port of `ktrs_java`: the Java structure model (`model.go`), its class file producer (`signature.go`, `context.go`, `binary.go`: upstream `impl/classFiles`), the source producer (`source.go`, `resolve.go`, `srctypes.go`, `constant.go`: java-direct over our own syntax tree), the session (lazy lookup, process-wide headers and binary models shared per resolution), the stable render and the binary/source parity comparison |
+| `go/internal/java` | the port of `kestrel_java`: the Java structure model (`model.go`), its class file producer (`signature.go`, `context.go`, `binary.go`: upstream `impl/classFiles`), the source producer (`source.go`, `resolve.go`, `srctypes.go`, `constant.go`: java-direct over our own syntax tree), the session (lazy lookup, process-wide headers and binary models shared per resolution), the stable render and the binary/source parity comparison |
 | `go/internal/java/syntax` | the Java 21 lexer and declaration-level parser (bodies skipped, constant expressions kept) |
-| `go/internal/hir` | the HIR data model (`ktrs_sema::hir`): flat arenas per executable body with id references; node payloads are typed structs behind `ExprKind` / `DeclKind` / `TypeRefKind` interfaces (raw and resolved kinds) |
-| `go/internal/hir/rawbuilder` | the raw builder (`ktrs_hir_builder`, port of `PsiRawFirBuilder`) and the HIR dump; payloads of the frequent kinds come from per-builder slabs, bodies are built in a reused scratch arena and copied out at their exact size |
-| `go/internal/resolve/providers` | `FirSymbolProvider` (`ktrs_resolve/src/providers.rs`): class id and top-level callable lookup, the composite provider |
+| `go/internal/hir` | the HIR data model (`kestrel_sema::hir`): flat arenas per executable body with id references; node payloads are typed structs behind `ExprKind` / `DeclKind` / `TypeRefKind` interfaces (raw and resolved kinds) |
+| `go/internal/hir/rawbuilder` | the raw builder (`kestrel_hir_builder`, port of `PsiRawFirBuilder`) and the HIR dump; payloads of the frequent kinds come from per-builder slabs, bodies are built in a reused scratch arena and copied out at their exact size |
+| `go/internal/resolve/providers` | `FirSymbolProvider` (`kestrel_resolve/src/providers.rs`): class id and top-level callable lookup, the composite provider |
 | `go/internal/resolve/contract` | the resolved contract model (`KtEffectDeclaration` over cone types, `EventOccurrencesRange`), the data half of `dfa/contracts.rs` |
-| `go/internal/resolve/library` | the symbols of binary libraries (`ktrs_resolve/src/library`: fir-deserialization and the JVM parts of fir-jvm): type, member and class deserializers, contracts, JVM binary annotations and constants, the class-file provider with package parts and `.kotlin_module`s, the built-ins and optional annotation classes providers, process-wide caches per classpath root, the render and extras dump |
-| `go/internal/resolve/firjava` | the Java facade (`ktrs_resolve/src/java` minus scopes): `JavaClassFinder`, Java class and member symbols (`facade.go`), type conversion, the JSR-305/JSpecify/Android/... annotation qualifiers and signature enhancement (`FirSignatureEnhancement`), predefined JDK enhancements, the library and Java source sessions and providers, the raw-type scope substitutor, JVM descriptors and the `JvmBuiltInsSignatures` tables |
-| `go/internal/resolve/memberscope` | member scopes (`ktrs_resolve/src/scopes/member` and the scope half of `ktrs_resolve/src/java`): declared, use-site, substitution, intersection, delegated and synthesized-`Any` scopes, fake/intersection override copies, the override checkers, the scope provider (`scope(type)`), the Java use-site scope with renamed/erased built-ins, enhancement, annotation and static scopes, JVM-mapped scopes and synthetic properties |
-| `go/internal/resolve/resolver` | the session runtime and header phases (`ktrs_resolve`: `session.rs`, `source_provider.rs`, `type_resolver.rs`, `scopes/{mod,importing}.rs`, `visibility.rs`, `diagnostics.rs`, `phases/{imports,supertypes,sealed,types,annotations}.rs`, `harness.rs`, and of the checkers the factory table, symbol and type renderers): composite providers, `typesystem.Env` over symbols, importing/nested/type-parameter scopes, the type resolver, SUPERTYPES with loop breaking, the constant evaluator, import checks, diagnostics with positioning |
-| `go/internal/resolve/inference` | the constraint system and its completion (`ktrs_resolve/src/inference`) |
-| `go/internal/resolve/towerdata` | tower data (`ktrs_resolve/src/tower_data`): implicit values, local scopes, tower data elements and contexts |
-| `go/internal/resolve/calls` | call resolution (`ktrs_resolve/src/calls`): call infos, atoms, candidates and their factory, the resolution stages (argument mapping and checking, callable references, DSL markers, type variable usages), the tower resolver and its levels, overload conflict resolution (by lambda return type included), the call resolver and qualifiers, completion (PCLA and delegate sessions, the results writer), SAM constructors |
-| `go/internal/resolve/dfa` | data flow analysis (`ktrs_resolve/src/dfa`): persistent flows (HAMT maps), variables and stability, statements, the logic system, contracts, the local variable assignment analyzer, the control flow graph, its builder and `.dot` renderer, `FirDataFlowAnalyzer` behind the `Host` interface of body resolution |
-| `go/internal/resolve/body` | body resolution (`ktrs_resolve/src/body` and `src/contracts`): the expressions, declarations and control flow transformers, IMPLICIT_TYPES on demand (shared with member scopes through `Resolver.InstallImplicitReturnTypes`), local declarations and classes, synthetic calls, the calls bridge (`calls.Host`) and the DFA host (`dfa.Host`), exhaustiveness, source and library contracts, the FirErrors of resolved bodies, the pipeline (STATUS, IMPLICIT_TYPES, BODY_RESOLVE in parallel per file); the control-flow analyses of `body/cfa` are hooks only (part 3c) |
+| `go/internal/resolve/library` | the symbols of binary libraries (`kestrel_resolve/src/library`: fir-deserialization and the JVM parts of fir-jvm): type, member and class deserializers, contracts, JVM binary annotations and constants, the class-file provider with package parts and `.kotlin_module`s, the built-ins and optional annotation classes providers, process-wide caches per classpath root, the render and extras dump |
+| `go/internal/resolve/firjava` | the Java facade (`kestrel_resolve/src/java` minus scopes): `JavaClassFinder`, Java class and member symbols (`facade.go`), type conversion, the JSR-305/JSpecify/Android/... annotation qualifiers and signature enhancement (`FirSignatureEnhancement`), predefined JDK enhancements, the library and Java source sessions and providers, the raw-type scope substitutor, JVM descriptors and the `JvmBuiltInsSignatures` tables |
+| `go/internal/resolve/memberscope` | member scopes (`kestrel_resolve/src/scopes/member` and the scope half of `kestrel_resolve/src/java`): declared, use-site, substitution, intersection, delegated and synthesized-`Any` scopes, fake/intersection override copies, the override checkers, the scope provider (`scope(type)`), the Java use-site scope with renamed/erased built-ins, enhancement, annotation and static scopes, JVM-mapped scopes and synthetic properties |
+| `go/internal/resolve/resolver` | the session runtime and header phases (`kestrel_resolve`: `session.rs`, `source_provider.rs`, `type_resolver.rs`, `scopes/{mod,importing}.rs`, `visibility.rs`, `diagnostics.rs`, `phases/{imports,supertypes,sealed,types,annotations}.rs`, `harness.rs`, and of the checkers the factory table, symbol and type renderers): composite providers, `typesystem.Env` over symbols, importing/nested/type-parameter scopes, the type resolver, SUPERTYPES with loop breaking, the constant evaluator, import checks, diagnostics with positioning |
+| `go/internal/resolve/inference` | the constraint system and its completion (`kestrel_resolve/src/inference`) |
+| `go/internal/resolve/towerdata` | tower data (`kestrel_resolve/src/tower_data`): implicit values, local scopes, tower data elements and contexts |
+| `go/internal/resolve/calls` | call resolution (`kestrel_resolve/src/calls`): call infos, atoms, candidates and their factory, the resolution stages (argument mapping and checking, callable references, DSL markers, type variable usages), the tower resolver and its levels, overload conflict resolution (by lambda return type included), the call resolver and qualifiers, completion (PCLA and delegate sessions, the results writer), SAM constructors |
+| `go/internal/resolve/dfa` | data flow analysis (`kestrel_resolve/src/dfa`): persistent flows (HAMT maps), variables and stability, statements, the logic system, contracts, the local variable assignment analyzer, the control flow graph, its builder and `.dot` renderer, `FirDataFlowAnalyzer` behind the `Host` interface of body resolution |
+| `go/internal/resolve/body` | body resolution (`kestrel_resolve/src/body` and `src/contracts`): the expressions, declarations and control flow transformers, IMPLICIT_TYPES on demand (shared with member scopes through `Resolver.InstallImplicitReturnTypes`), local declarations and classes, synthetic calls, the calls bridge (`calls.Host`) and the DFA host (`dfa.Host`), exhaustiveness, source and library contracts, the FirErrors of resolved bodies, the pipeline (STATUS, IMPLICIT_TYPES, BODY_RESOLVE in parallel per file); the control-flow analyses of `body/cfa` are hooks only (part 3c) |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -197,16 +197,16 @@ against Rust is recorded below. Line counts are of the Rust source.
 
 | Phase | Go package | Rust source | Oracle check |
 |---|---|---|---|
-| 1 CLI skeleton, lexer | `internal/cli`, `internal/syntax` | `ktrs` CLI parsing, `ktrs_syntax/lexer.rs` | token streams; CLI exit codes and output (**done**) |
-| 2 Parser | `internal/syntax` | `builder.rs`, `tree.rs`, `parsing/` (~6.2k) | `ktrs-oracle tree` dumps on the corpus, on mutants and on fuzz inputs (**done**) |
+| 1 CLI skeleton, lexer | `internal/cli`, `internal/syntax` | `kestrel` CLI parsing, `kestrel_syntax/lexer.rs` | token streams; CLI exit codes and output (**done**) |
+| 2 Parser | `internal/syntax` | `builder.rs`, `tree.rs`, `parsing/` (~6.2k) | `kestrel-oracle tree` dumps on the corpus, on mutants and on fuzz inputs (**done**) |
 | 3 AST and navigation | `internal/syntax/ast`, `internal/syntax` | `ast/`, `nav*.rs` (~3.8k) | every no-argument accessor and the navigation helpers on every node (**done**) |
-| 4 Binary dependencies | `internal/jvm` | `ktrs_jvm` (~11k) | every file of real jars, the JDK image and the fixture directories: class structure, signatures, Kotlin metadata with all names resolved, module and builtins files (**done**; `metadata/flags.rs` and the writers wait for their users) |
-| 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `ktrs_java`, checked on the JDK image and the JDK sources, and the HIR with the raw builder, checked on the corpus and the mutants; `ktrs_resolve` part 1 **done**: the library symbols, checked on kotlin-stdlib and 12 Kotlin library jars) |
-| 6 IR / lowering: JVM declaration headers | `internal/headers` | `ktrs headers` (experimental) | header class files byte for byte |
-| 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora (Phase 10 part 1 **done**: configuration, engine, suppression, reports, `ktrs lint`, the empty-blocks rule set; part 2a **done**: every detekt rule without type resolution, 134 rules; part 2b **done**: the 100 ktlint rules) |
-| 8 CLI and Gradle plugin | `internal/cli`, `internal/project`, `internal/check` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
+| 4 Binary dependencies | `internal/jvm` | `kestrel_jvm` (~11k) | every file of real jars, the JDK image and the fixture directories: class structure, signatures, Kotlin metadata with all names resolved, module and builtins files (**done**; `metadata/flags.rs` and the writers wait for their users) |
+| 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `kestrel_java` (it builds on `kestrel_sema` types), `kestrel_hir_builder`, `kestrel_sema`, `kestrel_resolve`, `kestrel_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `kestrel_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `kestrel_java`, checked on the JDK image and the JDK sources, and the HIR with the raw builder, checked on the corpus and the mutants; `kestrel_resolve` part 1 **done**: the library symbols, checked on kotlin-stdlib and 12 Kotlin library jars) |
+| 6 IR / lowering: JVM declaration headers | `internal/headers` | `kestrel headers` (experimental) | header class files byte for byte |
+| 7 Lint | `internal/lint` | `kestrel_lint` (~122k) | lint findings on the corpora (Phase 10 part 1 **done**: configuration, engine, suppression, reports, `kestrel lint`, the empty-blocks rule set; part 2a **done**: every detekt rule without type resolution, 134 rules; part 2b **done**: the 100 ktlint rules) |
+| 8 CLI and Gradle plugin | `internal/cli`, `internal/project`, `internal/check` | `kestrel` (~4.2k), `kestrel_project` | `kestrel check` JSON on real projects; the plugin calls the Go binary |
 
-ktrs generates no bytecode: kotlinc builds the artifacts (docs/STATUS.md section 1). The only
+kestrel generates no bytecode: kotlinc builds the artifacts (docs/STATUS.md section 1). The only
 JVM output is the experimental declaration headers (phase 6). Bytecode generation would be a new
 contract, and the owner has not decided on it.
 
@@ -233,7 +233,7 @@ contract, and the owner has not decided on it.
   `GOMAXPROCS` goroutines, with one buffer set per worker. Phases synchronize between files, not
   inside them. No global mutable state.
 - **Measure continuously.** Run `go test -bench . -cpuprofile` and read the result with
-  `go tool pprof`. Run `ktrsdiff bench` against Rust after every change to a hot path. Try PGO
+  `go tool pprof`. Run `kestreldiff bench` against Rust after every change to a hot path. Try PGO
   (`default.pgo`) from phase 2, when there is a profile of a full pipeline.
 - **Zero copy over mapped files.** Jars and the JDK image are mmapped. Stored entries and jimage
   resources are slices of the mapping; class strings alias the class bytes (modified UTF-8 is
@@ -251,7 +251,7 @@ contract, and the owner has not decided on it.
 
 ## Limits and robustness
 
-The Go port fails with an error where the Rust ktrs would overflow or crash. It never produces
+The Go port fails with an error where the Rust kestrel would overflow or crash. It never produces
 a different tree for an input that Rust parses.
 
 - `syntax.MaxSourceLen` (2 GiB - 1): `Tokenize` and `ParseInto` return `ErrSourceTooLarge` for a
@@ -260,7 +260,7 @@ a different tree for an input that Rust parses.
 - `syntax.MaxNesting` (50,000): each recursion choke point of the grammar counts one level.
   The choke points are prefix expressions (every expression passes through them), type
   references, statement lists, member declarations and annotated block-level expressions.
-  Beyond the limit, `ParseInto` returns `ErrNestingTooDeep`. The Rust ktrs parses on 64 MiB
+  Beyond the limit, `ParseInto` returns `ErrNestingTooDeep`. The Rust kestrel parses on 64 MiB
   stacks, about 32,000 levels. `TestNestingLimit` checks each recursive shape at the limit.
 - Linear time where Rust is quadratic, with identical output:
   - `$` runs outside strings: the lexer remembers the end of the run.
@@ -287,70 +287,70 @@ a different tree for an input that Rust parses.
 ## Differential testing
 
 `go test ./...` runs the differential tests when the Rust binaries are built. Without them the
-tests are skipped with the build command; `KTRS_REQUIRE_ORACLE=1` makes a missing binary fail
+tests are skipped with the build command; `KESTREL_REQUIRE_ORACLE=1` makes a missing binary fail
 the test instead.
 
 ```sh
-scripts/heavy.sh cargo build --release -p ktrs_oracle -p ktrs   # the oracle and the Rust CLI
+scripts/heavy.sh cargo build --release -p kestrel_oracle -p kestrel   # the oracle and the Rust CLI
 cd go && go test ./... && go vet ./...
-go run ./cmd/ktrsdiff tokens                  # per-file token diff on the vendored corpora
-go run ./cmd/ktrsdiff trees                   # per-file tree diff
-go run ./cmd/ktrsdiff ast                     # every AST accessor on every node
-go run ./cmd/ktrsdiff nav                     # the navigation helpers on every node
+go run ./cmd/kestreldiff tokens                  # per-file token diff on the vendored corpora
+go run ./cmd/kestreldiff trees                   # per-file tree diff
+go run ./cmd/kestreldiff ast                     # every AST accessor on every node
+go run ./cmd/kestreldiff nav                     # the navigation helpers on every node
 go test ./internal/syntax -run PSITestData -v # the upstream check: kotlinc's PSI dumps
-go run ./cmd/ktrsdiff mutants -n 50000 -seed 2  # error recovery on token-level mutants
-go run ./cmd/ktrsdiff bench -iters 10         # Rust vs Go lexer and parser (uses default.pgo)
+go run ./cmd/kestreldiff mutants -n 50000 -seed 2  # error recovery on token-level mutants
+go run ./cmd/kestreldiff bench -iters 10         # Rust vs Go lexer and parser (uses default.pgo)
 go test ./internal/syntax -fuzz FuzzParse -fuzztime 60s   # then go test ./internal/oracle replays the finds against Rust
 go test ./internal/oracle -run '^$' -bench . -benchmem
-KTRS_JVM_ROOTS=a.jar:dir:lib/modules go test ./internal/oracle -run JVMMatchesRust -v  # the JVM layer on any roots
-go run ./cmd/ktrsdiff jvm-bench -iters 10 <root>...   # Rust vs Go: full decode of every class file
-KTRS_SEMA_SCRIPTS=5000 go test ./internal/oracle -run SemaMatchesRust -v   # the type system on random scripts
-go run ./cmd/ktrsdiff sema-bench -iters 5 -n 500      # Rust vs Go: the type system scripts
-KTRS_CALL_SCRIPTS=60 go test ./internal/oracle -run CallsMatchRust -v   # call resolution on generated expressions
-KTRS_CALL_SCRIPT=f.calls go test ./internal/oracle -run CallScriptFile -v  # one call script, line by line
-go test ./internal/oracle -run '^$' -bench Calls      # Go side; Rust: ktrs-oracle bench calls 200 f.calls <classpath>...
+KESTREL_JVM_ROOTS=a.jar:dir:lib/modules go test ./internal/oracle -run JVMMatchesRust -v  # the JVM layer on any roots
+go run ./cmd/kestreldiff jvm-bench -iters 10 <root>...   # Rust vs Go: full decode of every class file
+KESTREL_SEMA_SCRIPTS=5000 go test ./internal/oracle -run SemaMatchesRust -v   # the type system on random scripts
+go run ./cmd/kestreldiff sema-bench -iters 5 -n 500      # Rust vs Go: the type system scripts
+KESTREL_CALL_SCRIPTS=60 go test ./internal/oracle -run CallsMatchRust -v   # call resolution on generated expressions
+KESTREL_CALL_SCRIPT=f.calls go test ./internal/oracle -run CallScriptFile -v  # one call script, line by line
+go test ./internal/oracle -run '^$' -bench Calls      # Go side; Rust: kestrel-oracle bench calls 200 f.calls <classpath>...
 go test ./internal/jvm/zip -run MatchesZlib -v        # the inflater against the system libz
 go test ./internal/jvm/scan -fuzz FuzzClass -fuzztime 60s   # also FuzzInflate (zip), FuzzImage (jimage)
 ```
 
-- Corpus: `third_party/kotlin` (upstream test data) and `crates/ktrs_resolve/tests/everyday`,
-  14,832 files and 15.0 MB. Set `KTRS_DIFF_CORPUS=dir1:dir2` to use other directories.
-- Files are compared by FNV-1a digest of the dump (`ktrs-oracle digest`). For a file that
+- Corpus: `third_party/kotlin` (upstream test data) and `crates/kestrel_resolve/tests/everyday`,
+  14,832 files and 15.0 MB. Set `KESTREL_DIFF_CORPUS=dir1:dir2` to use other directories.
+- Files are compared by FNV-1a digest of the dump (`kestrel-oracle digest`). For a file that
   differs, the harness reports the first differing dump line.
 - `TestCLIMatchesRust` runs both binaries with 17 argument lists. It compares exit code, stdout
   (including the `--format json` document) and stderr byte for byte.
 - `TestParserMatchesRustOnMutants` writes token-level mutants of corpus files and compares tokens
   and trees. A mutant has one to three edits: a token deleted, duplicated or swapped, or a
-  grammar-breaking fragment inserted. It uses 3,000 mutants by default (`KTRS_MUTANTS`,
-  `KTRS_MUTANT_SEED`). About 90% of the mutants have syntax errors, so this tests error recovery.
+  grammar-breaking fragment inserted. It uses 3,000 mutants by default (`KESTREL_MUTANTS`,
+  `KESTREL_MUTANT_SEED`). About 90% of the mutants have syntax errors, so this tests error recovery.
 - `TestASTMatchesRust` calls all 544 no-argument AST accessors on every node that casts to
   their type, on the corpus and on the mutants. The values compared are node ids, text, kinds,
   enums and sequences. `TestNavMatchesRust` compares 38 navigation helpers per node. Their dump
   is quadratic in line length, so the corpus run uses every 8th file by default and all of them
-  with `KTRS_ORACLE_FULL=1`.
+  with `KESTREL_ORACLE_FULL=1`.
 - `FuzzTokenize` and `FuzzParse` check invariants. Tokens cover the input in order. Every node is
   inside its parent. The leaves rebuild the text.
 - `TestParserMatchesRustOnFuzzCorpus` replays the inputs these fuzzers found (Go's fuzz cache)
   through the Rust oracle, so the fuzzing is differential too.
-- `TestSemaMatchesRust` runs random type system scripts on both sides (`ktrs-oracle sema`,
+- `TestSemaMatchesRust` runs random type system scripts on both sides (`kestrel-oracle sema`,
   `semascript.go`; generator `semagen.go`): the fixture hierarchy of the Rust type system tests
   plus random classes (variance, bounds including self types, generic supertypes), free type
   parameters, and random queries (subtyping, equality, strict equality, common supertypes,
   intersection, capturing from expressions and for subtyping, approximation to super- and
   subtypes under all 12 configurations, nullability, definitely-not-null). 200 scripts by
-  default (`KTRS_SEMA_SCRIPTS`, `KTRS_SEMA_SEED`). Only well-formed declarations are generated
+  default (`KESTREL_SEMA_SCRIPTS`, `KESTREL_SEMA_SEED`). Only well-formed declarations are generated
   (no projections or non-denotable types in supertypes, as kotlinc requires): the Rust port
   overflows its stack on such hierarchies.
 - `TestJVMMatchesRust` dumps every file of each classpath root on both sides
-  (`ktrs-oracle digest-jvm`, `jvmdump.go`): the class structure with attribute sizes, every
+  (`kestrel-oracle digest-jvm`, `jvmdump.go`): the class structure with attribute sizes, every
   signature and descriptor, the decoded `@kotlin.Metadata` with every name and type the
   deserializer would resolve, `.kotlin_module` and `.kotlin_builtins`. The dump prints Go values
   in Rust's `{:?}` format (`rsdebug`). Default roots: the compiled fixtures of
-  `crates/ktrs_jvm/tests/fixtures` (directory roots), the Kotlin stdlib jar of the Gradle
-  distribution and the JDK image; `KTRS_JVM_ROOTS` replaces them.
-- `TestCallsMatchRust` runs generated call scripts on both sides (`ktrs-oracle calls`,
+  `crates/kestrel_jvm/tests/fixtures` (directory roots), the Kotlin stdlib jar of the Gradle
+  distribution and the JDK image; `KESTREL_JVM_ROOTS` replaces them.
+- `TestCallsMatchRust` runs generated call scripts on both sides (`kestrel-oracle calls`,
   `callscript.go`; generator `callgen.go`): 3 scripts of 200 expressions per language version
-  by default (`KTRS_CALL_SCRIPTS`, `KTRS_CALL_SEED`); allocation ids of type variables, stubs
+  by default (`KESTREL_CALL_SCRIPTS`, `KESTREL_CALL_SEED`); allocation ids of type variables, stubs
   and type parameters are normalized. Expressions the Rust driver cannot handle (it panics)
   are skipped and counted.
 
@@ -365,7 +365,7 @@ corpus files from memory.
 | Lexer, fresh token arrays per file | 22.3-24.1 ms | 26.7-26.9 ms | 1.11-1.18x |
 | Lexer, allocated per pass | 39.0 MB, 38,037 allocs | reused: 0 B, 0 allocs; fresh: 39.5 MB, 38,449 allocs | |
 | Token streams identical | | 14,832/14,832 files | |
-| Parser, time per pass (`ktrsdiff bench`, PGO) | 128.6-129.2 ms (117 MB/s) | reused `Parser`/`Tree`: 157.8-158.0 ms (95 MB/s); fresh per file: 224 ms | 1.22x (reused) |
+| Parser, time per pass (`kestreldiff bench`, PGO) | 128.6-129.2 ms (117 MB/s) | reused `Parser`/`Tree`: 157.8-158.0 ms (95 MB/s); fresh per file: 224 ms | 1.22x (reused) |
 | Parser, time per pass (`go test -bench`, no PGO) | | reused: 168-172 ms; fresh: 233-235 ms | 1.31-1.34x |
 | Parser, allocated per pass | 1.59 GB, 406,349 allocs | reused: 2 KB, 258 allocs; fresh: 1.61 GB, 897,000 allocs | reused: 1/770 of the bytes |
 | Parser, 12 threads (one parser per worker) | 23.7-24.0 ms, 1.59 GB allocated | 24.4-26.0 ms, 42 MB allocated | 1.02-1.10x |
@@ -373,10 +373,10 @@ corpus files from memory.
 | AST accessor walk (`ASTWalk`: names, parameters, bodies, call arguments, binary operands, visibility, code leaves/siblings on every node; pre-parsed trees) | 30.0-30.4 ms, 1.83 MB, 107,510 allocs | 32.6-33.4 ms, **0 allocs** (29.9-30.0 ms with a profile that includes the walk, at +4 ms of parse time) | 1.07-1.11x |
 | AST accessors identical | | all 544 accessors: 14,832/14,832 corpus files, 63,000 mutants; navigation: 14,832 files (full run), 63,000 mutants | |
 | PSI test data identical to kotlinc | 229/680 | **680/680** | |
-| `ktrs-oracle bench parse` (one pass + load), whole process | 0.44 s, 51 MB max RSS | | |
-| `ktrs lint` on the corpus, end to end (161 default rules, all cores) | 0.27-0.30 s wall, 1.3 s user, 370-394 MB max RSS | ported (Phase 10; numbers in its sections) | |
+| `kestrel-oracle bench parse` (one pass + load), whole process | 0.44 s, 51 MB max RSS | | |
+| `kestrel lint` on the corpus, end to end (161 default rules, all cores) | 0.27-0.30 s wall, 1.3 s user, 370-394 MB max RSS | ported (Phase 10; numbers in its sections) | |
 
-JVM layer (`ktrsdiff jvm-bench`): each pass opens the roots, reads every `.class` file
+JVM layer (`kestreldiff jvm-bench`): each pass opens the roots, reads every `.class` file
 (inflating jar entries) and decodes it completely: structure, every signature and descriptor,
 and the Kotlin metadata with every name and type resolved. Go uses one `scan.Scanner` per
 worker; both sides use metadata version 2.5.0 here (R5), so the counts match.
@@ -391,7 +391,7 @@ worker; both sides use metadata version 2.5.0 here (R5), so the counts match.
 | Inflate only (stdlib jar, 1,059 entries, 4.66 MB) | system libz via Python: 6.4 ms with call overhead | 7.9 ms (580 MB/s), 0 allocs; `compress/flate` took 11.6 ms | |
 | Files identical | | stdlib 2.4.21 and 1.9.21, kotlin-reflect, kotlin-compiler-embeddable (26,243 files), coroutines, serialization, ktor, jackson, guava, JDK 21 (28,737 files), the fixture directories: every file | |
 
-Type system (`ktrsdiff sema-bench`, 500 generated scripts, 16,888 queries per pass, each pass
+Type system (`kestreldiff sema-bench`, 500 generated scripts, 16,888 queries per pass, each pass
 building its environment and types from scratch):
 
 | Measure | Rust | Go | Go/Rust |
@@ -401,7 +401,7 @@ building its environment and types from scratch):
 | Interning (Go only) | | lookup 23-25 ns, 0 allocs; insert ~200 ns, 0 allocs (its own data aside) | |
 | Results identical | | 10,000 scripts, 338,091 queries (seeds 1 and 7), 0 differences | |
 
-Raw HIR (`ktrsdiff bench`, the same pre-parsed corpus; each pass builds the raw HIR of every
+Raw HIR (`kestreldiff bench`, the same pre-parsed corpus; each pass builds the raw HIR of every
 file):
 
 | Measure | Rust | Go | Go/Rust |
@@ -413,7 +413,7 @@ file):
 The scripts allocate fresh type parameters, so almost every type they build is new: the
 measure is dominated by inserts, which the resolver's workload (mostly hits) is not.
 
-Java model (`ktrsdiff java-bench`): each pass opens a fresh session (new classpath roots, so
+Java model (`kestreldiff java-bench`): each pass opens a fresh session (new classpath roots, so
 nothing is shared with the previous pass) and builds the model of every listed class.
 
 | Measure | Rust | Go | Go/Rust |
@@ -422,7 +422,7 @@ nothing is shared with the previous pass) and builds the model of every listed c
 | Source: every class of the JDK's `java.base` sources (3,485 files, 6,644 classes) over the JDK image | 432-440 ms, 1.14 GB, 4.9M allocs | 481-492 ms, 452 MB, 1.9M allocs | 1.11x, 1/2.5 of the allocs |
 | Models identical | | binary: 38,357 classes; source: the whole JDK `src.zip` (15,860 files, 25,036 classes, one session per module); 3,000 mutants (2,307 with syntax errors) on parse errors and recovered declarations | |
 
-Library symbols (`ktrsdiff library-bench`): each pass opens a fresh classpath (new roots, so the
+Library symbols (`kestreldiff library-bench`): each pass opens a fresh classpath (new roots, so the
 process-wide caches miss) and loads, through new providers, every class file of the jars as a
 class id, the built-ins, and the top-level callables of every `.kotlin_module` package
 (kotlin-stdlib and kotlin-reflect 2.4.21, kotlinx-coroutines, kotlinx-serialization core and
@@ -442,11 +442,11 @@ heap takes costs a `madvise(MADV_FREE_REUSE)` call. With the collector off the t
 so it is not collection; fewer allocations (`Once.SetPointer`: one block per callable, -17%
 allocs) and slab-allocated symbol data did not move it. Linux has no such call.
 
-The end-to-end `ktrs check` baseline is the C4 row of docs/STATUS.md (8-clone detekt workload:
+The end-to-end `kestrel check` baseline is the C4 row of docs/STATUS.md (8-clone detekt workload:
 cold 2.14 s, 3.25 GB). That workload is not on this machine. Measure it again before phase 5 ends.
 
 `go test -bench` reports B/op including the first pass's buffer growth (6.8 MB/op over 10 ops);
-the steady state is the `ktrsdiff bench` column (2 KB per pass).
+the steady state is the `kestreldiff bench` column (2 KB per pass).
 
 ## Phase 2 result: parser
 
@@ -473,7 +473,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   in Rust against Go's call overhead in a recursive-descent parser. Measured: PGO 5%, forced
   inlining (`-l=4`) 5%, bounds checks 3%.
 - With one parser per worker on all cores, Go is within 2-10% of Rust and allocates 1/38 of the
-  bytes. That parallel shape is the one `ktrs check` uses.
+  bytes. That parallel shape is the one `kestrel check` uses.
 
 ## Phase 3 result: AST and navigation
 
@@ -497,18 +497,18 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   Predicates are non-escaping `func` parameters. Leaf iteration takes a yield callback, so
   nothing allocates.
 - **Upstream fixes found by the new upstream check** (`TestPSITestData`): R1 and R2 above. The
-  Go port now matches all 680 PSI test dumps of kotlinc 2.4.21. The Rust ktrs matches 229.
+  Go port now matches all 680 PSI test dumps of kotlinc 2.4.21. The Rust kestrel matches 229.
 
 ## Phase 4 result: binary dependencies
 
-- **Scope.** `ktrs_jvm` is ported: zip/jar (zip64, prepended data, trailing data, multi-release
+- **Scope.** `kestrel_jvm` is ported: zip/jar (zip64, prepended data, trailing data, multi-release
   overlays, duplicate names), the jimage reader (byte order from the magic, compressed
   resources, module descriptors, exports), class files, signatures and descriptors, the Kotlin
   metadata (header, BitEncoding, both name resolvers, type tables, versions, `.kotlin_module`,
   `.kotlin_builtins`) and the classpath (jar, directory and jimage roots, a shared root cache,
   a package index built on all cores, named-module views). `metadata/flags.rs` and the writers
-  wait for phases 5 and 6, which use them. `ktrs_java` moves to phase 5: it builds on the
-  `ktrs_sema` type model.
+  wait for phases 5 and 6, which use them. `kestrel_java` moves to phase 5: it builds on the
+  `kestrel_sema` type model.
 - **Upstream first.** The metadata messages are generated from the vendored kotlinc 2.4.21
   schema, not from the Rust structs; the generator lists every difference from the Rust port and
   fails on an unlisted one (R4). R5-R7 follow kotlinc and protobuf-java where the Rust port does
@@ -526,7 +526,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
 ## Phase 5, part 1 result: semantic model and type system
 
-- **Scope.** `ktrs_sema` except the HIR: names, FQ names and class ids, types, symbols (all
+- **Scope.** `kestrel_sema` except the HIR: names, FQ names and class ids, types, symbols (all
   arenas and set-once slots), standard class ids and function type kinds, rendering, and the
   whole type system (`typesystem/`: context, checker with the constraint-system hooks, strict
   equality, substitution, capturing, intersection, integer literal types, corresponding
@@ -547,11 +547,11 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   noscan slabs, attributes in their own interner, error causes in an arena), so the garbage
   collector never scans the type table. Ids start at 1: 0 is "none" for every handle.
 - **Not done.** Go is 1.21-1.31x Rust on the insert-heavy script workload; the next lever is
-  the per-insert cost of the value store. `ktrs_java`, the HIR and the raw builder are next.
+  the per-insert cost of the value store. `kestrel_java`, the HIR and the raw builder are next.
 
 ## Phase 5, part 2 result: Java model
 
-- **Scope.** All of `ktrs_java`: model, render, class file producer (signatures, resolution
+- **Scope.** All of `kestrel_java`: model, render, class file producer (signatures, resolution
   context, `BinaryJavaClass` with ASM's visiting order and pseudo flags, the
   `InnerClasses`-less `$` heuristic), the session (lookup order sources, Kotlin, classpath;
   headers and binary models shared process-wide per resolution), the Java 21 lexer and parser,
@@ -565,7 +565,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   class file model and the source model to agree modulo the producers' designed differences
   (all three pass). Deviations found: R9, R10.
 - **Checks.** `TestJavaBinaryMatchesRust` (38,357 classes), `TestJavaSourceMatchesRust` (the
-  repository's Java files; with `KTRS_JAVA_SOURCE_ROOTS` the whole JDK `src.zip`: 25,036
+  repository's Java files; with `KESTREL_JAVA_SOURCE_ROOTS` the whole JDK `src.zip`: 25,036
   classes), `TestJavaMutantsMatchRust` (parse errors and recovery), the Rust unit tests of the
   crate (signatures, context, lexer, parser, constants, source model rules, model sharing).
 - **Design.** Cycle guards are an explicit per-query resolver instead of thread-locals (Go has
@@ -581,7 +581,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
 - **Scope.** The HIR data model (all raw and resolved node kinds of `hir.rs`, the full
   `KtFakeSourceElementKind` set, arenas per executable body) and the whole raw builder
-  (`ktrs_hir_builder`: declarations, expressions, types, literals, the desugarings, data class
+  (`kestrel_hir_builder`: declarations, expressions, types, literals, the desugarings, data class
   and enum members, delegated accessors, contracts, labels and jump targets) with its dump.
 - **Baseline.** The Rust builder is a function-by-function port of `PsiRawFirBuilder` and
   raw-fir.common; the Go code keeps the upstream names. No deviation found. Open question
@@ -598,9 +598,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   helpers. The next lever is a pointer-free payload layout (kind-indexed side tables of ids)
   for the frequent kinds, which would also make HIR arenas noscan for the collector.
 
-## ktrs_resolve, part 1 result: library symbols
+## kestrel_resolve, part 1 result: library symbols
 
-- **Scope.** `providers.rs`, the whole `library` module (`ktrs_resolve/src/library`: context,
+- **Scope.** `providers.rs`, the whole `library` module (`kestrel_resolve/src/library`: context,
   types, members, classes, annotations, constants, contracts, JVM names, JVM binary
   annotations, the class-file provider with package parts and module mappings, built-ins,
   optional annotation classes, render) and the data half of `dfa/contracts.rs`; `Flags.java`
@@ -611,7 +611,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   (rich error flag and union types, companion extension receivers, `RETURNS_PARAMETER`) and the
   R5 language version. `@ParameterName` keeps its name (`Attrs.ParameterName`; Rust keeps only
   the flag), as `ParameterNameTypeAttribute`.
-- **Checks.** `TestLibraryMatchesRust` (`ktrs-oracle library`: every class, the built-ins and
+- **Checks.** `TestLibraryMatchesRust` (`kestrel-oracle library`: every class, the built-ins and
   every package's callables of 13 jars, with the extras dump), `library_test.go` (provider
   order, generated enum/array members, contracts, value classes, suspend function types,
   unreadable roots), `TestFlagLayout`, `TestEventOccurrencesRange`.
@@ -622,12 +622,12 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   parts, module mappings and built-in fragments; `memoMap` per provider.
 - **Not done.** Done in part 2 (below).
 
-## ktrs_resolve, part 2a/2b result: Java facade and member scopes
+## kestrel_resolve, part 2a/2b result: Java facade and member scopes
 
-- **Scope.** `ktrs_resolve/src/java` (facade, type conversion, annotation qualifiers and
+- **Scope.** `kestrel_resolve/src/java` (facade, type conversion, annotation qualifiers and
   enhancement, predefined enhancements, sessions and providers, raw scope substitutor, JVM
   signatures, Java scopes, special and renamed built-ins, JVM-mapped scopes, synthetic property
-  symbols and naming) and `ktrs_resolve/src/scopes/member` (declared, use-site, substitution,
+  symbols and naming) and `kestrel_resolve/src/scopes/member` (declared, use-site, substitution,
   intersection, delegated, synthesized scopes, fake overrides, override checkers, scope
   provider). Not yet: `sam.rs`, the `SyntheticPropertiesScope` of `synthetic.rs` and
   `unstable_smartcast.rs` (call resolution, with bodies), `resolver_env.rs` (with the sessions).
@@ -635,12 +635,12 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   `JvmMappedScope`, `FirSignatureEnhancement`, `JavaScopeUtils`) and semantics.api
   (`FirClassUseSiteMemberScope`, `FirClassSubstitutionScope`, `FirTypeIntersectionScope`,
   `FirFakeOverrideGenerator`). No new deviation from upstream found in the Rust port.
-- **Checks.** `TestJavaSymbolsMatchRust` (`ktrs-oracle java-symbols`: Java class headers,
+- **Checks.** `TestJavaSymbolsMatchRust` (`kestrel-oracle java-symbols`: Java class headers,
   declared members, every member enhanced): 4,116/4,116 classes of stdlib, guava, JetBrains
   annotations, JSpecify, jackson-databind and okhttp, 29,117/29,117 with the JDK 21 image;
   `TestJavaSourceSymbolsMatchRust` on the fixtures and on `java.base`, `java.sql`,
   `java.desktop`, `jdk.compiler` of the JDK `src.zip` (13,404 classes, identical).
-  `TestMemberScopesMatchRust` (`ktrs-oracle member-scopes`: every member of the use-site scope
+  `TestMemberScopesMatchRust` (`kestrel-oracle member-scopes`: every member of the use-site scope
   by name with origin, dispatch receiver, hidden/JDK status and direct overridden members with
   their base scopes, constructors, Java static scopes): 4,134/4,134 classes of the jars and
   built-ins, 29,135/29,135 with the JDK image.
@@ -648,14 +648,14 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   builders drop the loser before anybody sees it); per-name caches per scope (`smallMap`);
   substitutors are interned chains compared by pointer; Java members and callable copies back
   their creation-time `Once`s with one `sema.CallableStorage`.
-- **Speed** (`ktrsdiff scope-bench`, stdlib + JDK image, 29,117 classes, fresh sessions,
+- **Speed** (`kestreldiff scope-bench`, stdlib + JDK image, 29,117 classes, fresh sessions,
   single thread): Java symbols 1.35-1.40 s vs Rust 0.92 s (1.47x) with 0.57 of the bytes;
   member scopes (801,436 members) 2.24-2.27 s vs 1.35-1.37 s (1.65x) with 0.72 of the bytes.
   Neither GC (GOGC 100 vs 400: same) nor allocation count (one storage per callable: -27% Java
   allocations, same time) limits it; the profile shows class-file reading, first-touch of the
   symbol arenas and the runtime's `madvise` on heap growth. Not tuned further yet.
 
-## ktrs_resolve, part 2c result: sessions, type resolver, header phases
+## kestrel_resolve, part 2c result: sessions, type resolver, header phases
 
 - **Scope.** `session.rs` (composite provider in kotlinc's order, `TypeEnv`, alias expansion,
   provisional statuses, synthetic `FunctionN`), `source_provider.rs`, `type_resolver.rs`,
@@ -671,15 +671,15 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   `SupertypeComputationSession`, `FirImportResolveTransformer`, `FirImportsChecker`,
   `FirExpressionEvaluator`). One deviation found and fixed: R13 (error types render kotlinc's
   reason, not a Debug dump of the internal diagnostic).
-- **Checks.** `TestHeaderDiagnosticsMatchRust` (`ktrs-oracle header-diagnostics`: the header
+- **Checks.** `TestHeaderDiagnosticsMatchRust` (`kestrel-oracle header-diagnostics`: the header
   diagnostics with ranges, severities and arguments of each file as a single-file module over
   kotlin-stdlib and the JDK image): 11,737/11,737 files of the compiler's diagnostics test data
-  (`KTRS_HEADER_FULL=1`; every 25th by default), `TestHeaderDiagnosticsCorpusMatchRust`
+  (`KESTREL_HEADER_FULL=1`; every 25th by default), `TestHeaderDiagnosticsCorpusMatchRust`
   14,832/14,832 corpus files.
 - **Design.** Lazily computed declarations publish through `Once`s (first publication wins);
   re-entrance guards are goroutine-local (`progressSet[T]`, keyed by goroutine id, as the
   thread-local stacks of Rust); scopes are values with a kind (no interface dispatch).
-- **Speed** (`ktrsdiff header-bench`, 12,289 test data files, one process each, parse + HIR +
+- **Speed** (`kestreldiff header-bench`, 12,289 test data files, one process each, parse + HIR +
   header phases): Go 0.95-0.96 s vs Rust 0.58-0.59 s (1.63x; 2.05x before the review fixes:
   pooled parsers, one goroutine-id read per supertypes computation instead of two, no scope-list
   copies in TYPES). Not GC-bound (GOGC 100/400/off: same). Left: symbol allocation (first touch
@@ -687,7 +687,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   file here), parsing. A 2,000-class inheritance chain takes 0.7 s (quadratic as upstream: each
   class's tower holds its superclasses' nested classifier scopes; it was cubic).
 
-## ktrs_resolve, part 3 result: STATUS, SAM and synthetic properties, checker framework
+## kestrel_resolve, part 3 result: STATUS, SAM and synthetic properties, checker framework
 
 - **Scope.** `resolver/status.go` (STATUS phase, `phases/status.rs`: raw flags, visibility and
   modality resolution with overridden members through a `memberscope.ScopeSession` per
@@ -698,11 +698,11 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   with NoBodies) with the first declaration checkers (tailrec, open member, lateinit) and the
   modifier positioning strategies. Compiler plugin status transformers are not ported (STATUS
   panics when plugins are enabled, like the generation phase).
-- **Oracle.** `ktrs-oracle statuses` (every non-local declaration's status after STATUS):
+- **Oracle.** `kestrel-oracle statuses` (every non-local declaration's status after STATUS):
   `TestStatusesMatchRust` 11,737/11,737 test data files (markup stripped) and
   `TestStatusesCorpusMatchRust` 14,832/14,832 corpus files identical. The member-scopes dump
   adds each class's SAM info and synthetic properties: 4,134/4,134 classes identical.
-  `ktrs-oracle header-checkers` (raw checker output, no resolved bodies, after STATUS):
+  `kestrel-oracle header-checkers` (raw checker output, no resolved bodies, after STATUS):
   `TestHeaderCheckersMatchRust` 11,500/11,500 and `TestHeaderCheckersCorpusMatchRust`
   14,581/14,581 files identical on the ported factories (81 diagnostics in the test data);
   237 / 251 files are skipped because the Rust header-only checkers panic there (checkers that
@@ -710,7 +710,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Design.** The STATUS Computing guard is a per-file walker set, not a goroutine-id keyed
   set: the recursion of a file's resolution never leaves its goroutine, and `goid()`
   (`runtime.Stack`) was half of the phase's time.
-- **Speed** (`ktrsdiff header-bench [-status]`, 12,289 test data files): header phases Go
+- **Speed** (`kestreldiff header-bench [-status]`, 12,289 test data files): header phases Go
   0.95 s vs Rust 0.57 s (1.63-1.68x); header + STATUS Go 1.02 s vs Rust 0.66-0.68 s
   (1.50-1.54x; 1.94-1.98x with the goroutine-id guard). STATUS alone adds 70 ms in Go and
   85-90 ms in Rust.
@@ -720,7 +720,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
 ## Phase 7, part 1 result: the inference constraint system and its completion
 
-- **Scope.** `resolve/inference` ports `ktrs_resolve/src/inference` (6.9k Rust lines): the
+- **Scope.** `resolve/inference` ports `kestrel_resolve/src/inference` (6.9k Rust lines): the
   constraint model and storage (ConstraintStorage, MutableConstraintStorage,
   NewConstraintSystemImpl with transactions, fork points, other systems), the injector as
   hooks of the type checker state (ConstraintInjector, TypeCheckerStateForConstraintSystem),
@@ -751,7 +751,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   past that; dependency graphs are slices; injectors (with their type checker states) are
   pooled per system. goroutine.Key reads the g pointer instead of parsing runtime.Stack for
   the recursion guards (resolver and firjava).
-- **Speed** (`ktrsdiff sema-bench -infer`, 500 scripts, 15,000 queries, Kotlin 2.4 features):
+- **Speed** (`kestreldiff sema-bench -infer`, 500 scripts, 15,000 queries, Kotlin 2.4 features):
   Go 0.50 s vs Rust 0.41-0.43 s per pass (1.17-1.22x), 360 MB vs 363 MB, 6.34 M vs 5.55 M
   allocations (before the allocation work: 1.28x, 494 MB, 7.97 M). Most of the remaining time
   is type interning of the sema package. The guard change also moved the header pipeline from
@@ -762,7 +762,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
 ## Phase 7, part 2 result: calls and overload resolution
 
-- **Scope.** `resolve/calls` ports `ktrs_resolve/src/calls` (14.3k Rust lines, 12.6k Go):
+- **Scope.** `resolve/calls` ports `kestrel_resolve/src/calls` (14.3k Rust lines, 12.6k Go):
   `FirCallResolver`, the tower resolver (tasks as step queues ordered like
   `TowerResolveManager`'s priority queue), tower levels and constructor processing, the
   candidate factory and the resolution stages (`ResolutionStages.kt`,
@@ -776,9 +776,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   diagnostics to FirErrors (`calls/diagnostics.rs`, `coneDiagnosticToFirDiagnostic`) needs the
   checker renderers and positioning of body resolution and comes with it; the
   `ConeCallDiagnostic` model is here.
-- **Oracle.** `ktrs-oracle calls <script> <classpath>...` runs call scripts (Kotlin
+- **Oracle.** `kestrel-oracle calls <script> <classpath>...` runs call scripts (Kotlin
   declarations, then expressions in an s-expression syntax) through the driver of the Rust
-  calls tests (`crates/ktrs_resolve/src/calls/script.rs`, a body resolution stand-in); the Go
+  calls tests (`crates/kestrel_resolve/src/calls/script.rs`, a body resolution stand-in); the Go
   driver is `oracle/callscript.go`. Per expression the root type, callee and error diagnostics
   and every nested resolved node are compared. `TestCallsMatchRust` generates expressions over
   kotlin-stdlib 2.4.21 and a fixed set of declarations (overloads, generics, extension and
@@ -811,7 +811,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   interner); the override checks of `areEquivalentTopLevelCallables`, which compare
   declarations only, are cached per session (19% of the time: overloads of the same id like
   `listOf` are compared on every call); constraint systems create their caches on first use.
-- **Speed** (`BenchmarkCalls` / `ktrs-oracle bench calls 200`, three generated scripts, the
+- **Speed** (`BenchmarkCalls` / `kestrel-oracle bench calls 200`, three generated scripts, the
   488 expressions the drivers resolve, declarations built once): Go 23.1-23.6 ms vs Rust
   20.1-20.3 ms per pass (1.15x), 37.7 MB and 422 k allocations per pass (before the allocation
   work: 37 ms, 1.84x, 60.5 MB, 776 k). GOGC=off changes the Go time by 1 ms: the rest is CPU,
@@ -821,7 +821,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
 ## Phase 7, part 3a result: data flow analysis
 
-- **Scope.** `resolve/dfa` ports `ktrs_resolve/src/dfa` (8.5k Rust lines and 1.5k of tests;
+- **Scope.** `resolve/dfa` ports `kestrel_resolve/src/dfa` (8.5k Rust lines and 1.5k of tests;
   9.2k Go lines and 1.4k of tests): `PersistentFlow` / `MutableFlow` over persistent hash array mapped
   tries, real and synthetic variables with their stability, type and operation statements
   and implications, the logic system (joins visit only what differs from the common
@@ -837,9 +837,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   `cfg/variableInitializedInTryBlock`) and compare it with kotlinc's own `.dot` file: identical.
   Against Rust, the flows of every node of 23 of the scenarios (type statements, aliases,
   implications; per node in sorted order, so the hash order of the maps does not matter) are
-  identical to the dumps the Rust tests write with `KTRS_DFA_FLOW_DUMP_DIR`
+  identical to the dumps the Rust tests write with `KESTREL_DFA_FLOW_DUMP_DIR`
   (`testdata/flows`; regenerate with
-  `KTRS_DFA_FLOW_DUMP_DIR=$PWD/go/internal/resolve/dfa/testdata/flows cargo test --release -p ktrs_resolve --lib dfa::tests`).
+  `KESTREL_DFA_FLOW_DUMP_DIR=$PWD/go/internal/resolve/dfa/testdata/flows cargo test --release -p kestrel_resolve --lib dfa::tests`).
   The full test data runs come with body resolution.
 - **Deviations from upstream.** None found: the four CFG dumps match kotlinc exactly, as they
   do in Rust.
@@ -863,14 +863,14 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
 ## Phase 7, part 3b result: body resolution
 
-- **Scope.** `resolve/body` ports `ktrs_resolve/src/body` without the analyses of `body/cfa`
+- **Scope.** `resolve/body` ports `kestrel_resolve/src/body` without the analyses of `body/cfa`
   (12.6k Rust lines) and `src/contracts` (1.0k): 16.0k Go lines. With it: the FirErrors
   conversion of call diagnostics (`calls/firdiagnostics.go`, 1.0k), the message table of the
   checkers (`resolver/messages.go` and the generated `message_table_gen.go`, from
   `scripts/gen_go_message_table.py`), a generated deep copy of HIR body arenas
   (`hir/clonegen`, `Body.Clone`), the implicit return type hook of the scope sessions, and the
-  `bodies` oracle (`crates/ktrs_oracle/src/body_dump.rs`, `go/internal/oracle/bodies.go`).
-- **Oracle.** `ktrs-oracle bodies` dumps, per file as a single-file module after STATUS,
+  `bodies` oracle (`crates/kestrel_oracle/src/body_dump.rs`, `go/internal/oracle/bodies.go`).
+- **Oracle.** `kestrel-oracle bodies` dumps, per file as a single-file module after STATUS,
   IMPLICIT_TYPES and BODY_RESOLVE: the return types of the file's callables (implicit types
   included), every expression reachable from the root of every resolved body arena (kind,
   source node, type, callee with its error), the types of the local declarations, and the body
@@ -879,7 +879,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   dump is the same; the comparison parses with `RustOracleCompat` (R2), rewrites R13 in Rust
   arguments, and masks the free texts of `ErrorKind::Other` error types (debug aids with arena
   ids, never reported). `TestBodiesMatchRust` (the diagnostics test data, 470 files) and
-  `TestBodiesCorpusMatchRust` (the everyday corpus, 14,832 files with `KTRS_BODIES_FULL=1`;
+  `TestBodiesCorpusMatchRust` (the everyday corpus, 14,832 files with `KESTREL_BODIES_FULL=1`;
   sampled every 25th by default): 470/470 and 14,830/14,832 identical.
 - **Open.** Two differences (`openBodyDiffs` in `bodies_test.go`, logged): a delegating
   constructor call to a `dynamic` supertype (`psi/DynamicSoftKeyword.kt`: Rust
@@ -968,7 +968,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   (`-Xwarning-level`, `-Werror`, `-nowarn`, the compiler-release positioning overrides,
   `CheckSettings`), `@Suppress` with use-site targets and ERROR_SUPPRESSION
   (`suppression.go`, the generated FIR_NON_SUPPRESSIBLE_ERROR_NAMES), `FinishFile` and the
-  parallel `CheckFiles`/`FinishFiles` of `ktrs check`, and the checker feature table
+  parallel `CheckFiles`/`FinishFiles` of `kestrel check`, and the checker feature table
   (`features_gen.go`, generated from `checkers/features.rs`). Checkers ported in this part (60
   factories): the missing-dependency checkers (class, supertypes, type alias, lambda parameter
   and receiver, inferred type annotations), the type mismatch checkers (initializer, field
@@ -977,7 +977,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   (MUST_BE_INITIALIZED and its variants, initializer/delegate/backing field placement),
   exhaustive `when` and `if` (NO_ELSE_IN_WHEN, INVALID_IF_AS_EXPRESSION, ...), reassignment and
   invisible setters, besides the header checkers of Phase 5.
-- **Oracle.** `ktrs-oracle checks` runs the whole pipeline of `ktrs check` on a file (header
+- **Oracle.** `kestrel-oracle checks` runs the whole pipeline of `kestrel check` on a file (header
   phases, bodies, the JVM checkers, finishing) and tags each final diagnostic with its origin
   (`c` checker, `p` other phases); the Go dump is the same. The comparison keeps every `p` line
   (header, body, control-flow and syntax diagnostics after `@Suppress` and severities) and the
@@ -990,8 +990,8 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   0.44-0.46 ms; the checker stage with the ported checkers 2.7 ms (Rust with all of its checkers:
   12.9 ms, not comparable yet).
 - **Left (Phase 8 part 2).** The other checkers of `checkers/` (deprecation, opt-in, modifiers,
-  conflicts, overrides, exposed visibility, annotations, inline functions, ...), and `ktrs check`
-  end to end: the Gradle model and compilation loading of `ktrs_project`, the sessions of a
+  conflicts, overrides, exposed visibility, annotations, inline functions, ...), and `kestrel check`
+  end to end: the Gradle model and compilation loading of `kestrel_project`, the sessions of a
   project, the text/JSON output with messages, the check cache.
 
 ## Phase 8, part 2a result: the small checkers, a generated registry
@@ -1104,7 +1104,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   vendored) and the verdict of `jvm/inline/wrongInlineTarget.kt` (INLINE_FROM_HIGHER_PLATFORM
   needs per-module JVM targets). The rest of the baseline is the backlog of the Go port.
 - **Speed** (everyday corpus, 1,186 files as one module, 10 iterations, 2 runs, Apple M6 12
-  cores; `TestChecksBench`, `TestPipelineBench` against `ktrs-oracle bench checks` / `bench
+  cores; `TestChecksBench`, `TestPipelineBench` against `kestrel-oracle bench checks` / `bench
   pipeline`, both with every checker):
 
   | Measure | Go | Rust | Go/Rust |
@@ -1118,8 +1118,8 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   The sequential gap is body resolution (tower resolver, garbage collector; Phase 7 part 3b),
   not the checkers. Go reports 5,712 diagnostics, Rust 5,711: the extra one is R23's
   `compound_assignment_as_value.kt` (MISSING_DEPENDENCY_SUPERCLASS of the JDK-less classpath).
-- **Left (Phase 8).** `ktrs check` end to end in Go: the Gradle model and compilation loading of
-  `ktrs_project`, the sessions of a project, the text/JSON output with messages, the check cache;
+- **Left (Phase 8).** `kestrel check` end to end in Go: the Gradle model and compilation loading of
+  `kestrel_project`, the sessions of a project, the text/JSON output with messages, the check cache;
   the kotlinc backlog of the conformance baseline.
 
 ## Phase 8 review fixes (Codex review of the checker port)
@@ -1142,40 +1142,40 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   listed file with no checker registered in `common.rs`/`jvm.rs` (a registration removed in Rust)
   or a helper that gained one fails the generation, and the output is gofmt-clean as generated.
 
-## Phase 9, part 1 result: `ktrs project` and `ktrs check` end to end
+## Phase 9, part 1 result: `kestrel project` and `kestrel check` end to end
 
-- **Scope.** `internal/project` is `ktrs_project`: `build/ktrs/model.json` (complete and failed
+- **Scope.** `internal/project` is `kestrel_project`: `build/kestrel/model.json` (complete and failed
   compilations, the detekt entries kept unparsed), the compiler settings of a compilation
   (`-Xwarning-level`, `-opt-in`, `-XXLanguage`, the boolean `-X` flags of kotlinc's feature dump,
   explicit API, jvm-default, return value checker, `-Werror`/`-nowarn`/`-Xreport-all-warnings`,
   the compiler version from the stdlib jar), plugin detection, sessions with source dependencies
   and friends from the compilations' outputs, KSP output directories, the incomplete sessions and
-  missing build outputs. `internal/check` is the type-check part of `ktrs check`: loading
+  missing build outputs. `internal/check` is the type-check part of `kestrel check`: loading
   (parallel parse and HIR, library providers per binary classpath and language version, friend
   roots, the JDK image, Java sources), header phases, bodies of the sessions to analyze, checkers,
   per-compilation reports like kotlinc's message collector (`-nowarn`, `-Werror`, errors only
   when a compilation has errors, UTF-16 columns, messages), the text and `--format json` output
-  (same document as the Rust ktrs), exit codes, the warnings about ignored arguments and
+  (same document as the Rust kestrel), exit codes, the warnings about ignored arguments and
   unsupported plugins, and the cache.
-- **Not ported yet.** The lint (detekt, ktlint): without `--types-only` the Go `ktrs check`
+- **Not ported yet.** The lint (detekt, ktlint): without `--types-only` the Go `kestrel check`
   type-checks and then exits 2 with an error (C5: never a pass); `--fix` and checkstyle need the
   lint. The compiler plugin emulations followed in part 2. Java modules (`module-info.java`)
   fail the check (exit 2).
-- **Cache** (`build/ktrs/go-cache`, separate from the Rust one). A session's report is reused
+- **Cache** (`build/kestrel/go-cache`, separate from the Rust one). A session's report is reused
   when its fingerprint is unchanged: executable, JDK, settings, its sources' contents, its
   classpath metadata, and the declaration-level key of every source it can see transitively
   (the bodies of `abi.rs`'s `drop_nodes` removed, code tokens only). Coarser than the Rust ABI
   summaries (no split by member and name): a body edit re-checks the edited session only (as
   Rust), a signature edit re-checks every dependent (58/69 sessions on the detekt pilot for
   `Rule.report`). `TestCheckProjectEndToEnd` covers cold, unchanged, body and signature edits.
-- **Compatibility** (`scripts/go_check_compat.sh`, Rust vs Go `ktrs check --types-only`, text and
+- **Compatibility** (`scripts/go_check_compat.sh`, Rust vs Go `kestrel check --types-only`, text and
   JSON stdout): detekt (pilot, 69 compilations), moshi and ktor-openapi-tools byte-identical;
   Exposed (kotlinx.serialization), komga (all-open) and spring-petclinic-kotlin (all-open,
   no-arg) differ only through the plugins: unresolved `serializer()`, FINAL_SUPERTYPE /
   OVERRIDING_FINAL_MEMBER on classes all-open makes open, and the warnings kotlinc drops from a
   compilation that has errors. Body and signature edits of the detekt pilot give Rust's output.
 - **Speed** (detekt pilot, 69 compilations / 1,001 files, `--types-only`,
-  `KTRS_CHECK_ARGS=--types-only scripts/perf/bench.sh`, interleaved, Apple M6, 12 cores):
+  `KESTREL_CHECK_ARGS=--types-only scripts/perf/bench.sh`, interleaved, Apple M6, 12 cores):
 
   | Scenario | Rust wall / CPU / RSS | Go wall / CPU / RSS |
   |---|---|---|
@@ -1186,9 +1186,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
   The cold gap is new: on one module with warm library providers (`TestPipelineBench`) Go is
   0.75x Rust in parallel. Here body resolution takes 390-420 ms (Rust 154 ms) and the checkers
-  ~100 ms (Rust 36 ms). The CPU profile (`KTRS_CPUPROFILE`) is 36% idle Ps spinning in
+  ~100 ms (Rust 36 ms). The CPU profile (`KESTREL_CPUPROFILE`) is 36% idle Ps spinning in
   `runqgrab` and 15% `madvise` of a cold heap; with `GOGC=off` the body phase still takes
-  323 ms, so the collector is not the main cause. The mutex profile (`KTRS_MUTEXPROFILE`) shows
+  323 ms, so the collector is not the main cause. The mutex profile (`KESTREL_MUTEXPROFILE`) shows
   library class loading on 64 sessions' classpaths: `sync.Once` waits of library classes, the
   byte interner, the `firjava` side tables (sharding them changed nothing: not the critical
   path). Next: find the critical path of cold library loading across sessions (a shared
@@ -1199,7 +1199,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 ## Phase 9, part 2 result: compiler plugin emulations, the cold profile
 
 - **Plugins** (`resolver/plugins.go`, `plugins_generation.go`, `plugins_serialization.go`; port of
-  `ktrs_resolve::plugins`). The configuration from the plugin classpath and the
+  `kestrel_resolve::plugins`). The configuration from the plugin classpath and the
   `plugin:<id>:<option>=<value>` options (all-open and no-arg annotations and the
   spring/jpa/quarkus/micronaut presets); declaration predicates (`annotated`, `metaAnnotated`) over
   the annotation classes resolved as at COMPILER_REQUIRED_ANNOTATIONS; the all-open status
@@ -1208,16 +1208,16 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   predicate (its constructor is hidden from Kotlin code); the generation phase between IMPORTS and
   SUPERTYPES with the plugin.api builders; kotlinx.serialization's companions, `serializer()` /
   `generatedSerializer()` and the `$serializer` classes with the members copied from
-  `KSerializer`/`GeneratedSerializer`. `ktrs check` no longer warns about these three plugins.
+  `KSerializer`/`GeneratedSerializer`. `kestrel check` no longer warns about these three plugins.
 - **Compatibility.** `scripts/go_check_compat.sh` on the six public projects: detekt, moshi,
   ktor-openapi-tools, Exposed (kotlinx.serialization), komga (all-open) and
-  spring-petclinic-kotlin (all-open, no-arg) are now all byte-identical to the Rust ktrs, text
-  and JSON (the Rust ktrs matches kotlinc 2.4.21 on them: STATUS.md, public corpus).
+  spring-petclinic-kotlin (all-open, no-arg) are now all byte-identical to the Rust kestrel, text
+  and JSON (the Rust kestrel matches kotlinc 2.4.21 on them: STATUS.md, public corpus).
   `TestAllOpen`, `TestPluginOptionsAndPresets` and `TestSerialization` check each plugin with
   and without it.
 - **Cold speed.** Single-threaded, the detekt pilot takes Go 2.9 s against Rust 1.46 s; parallel
   speedups are alike (4.1x and 4.7x on 12 cores), so the gap is the work of one thread. A
-  `KTRS_MEMPROFILE` (new, with `KTRS_CPUPROFILE`/`KTRS_MUTEXPROFILE`) heap profile showed 3.07 GB
+  `KESTREL_MEMPROFILE` (new, with `KESTREL_CPUPROFILE`/`KESTREL_MUTEXPROFILE`) heap profile showed 3.07 GB
   allocated per run, and a third of the CPU in `madvise` of fresh spans and zeroing (macOS
   `sysUsedOS` per span of a growing heap). The tower resolver rebuilt its step stacks for every
   call; they are now pooled (`calls/tower.go`: `stepStacks`, the scratch of
@@ -1255,9 +1255,9 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   are neither known plugins nor the Kotlin Gradle plugin's infrastructure (stdlib, scripting,
   kapt, KSP) are warned about as plugins checked as if absent (e.g. `poko-compiler-plugin`).
 
-## Phase 10, part 1 result: `ktrs lint` infrastructure, empty-blocks, CFG node recycling
+## Phase 10, part 1 result: `kestrel lint` infrastructure, empty-blocks, CFG node recycling
 
-- **Lint infrastructure** (`internal/lint`, port of `ktrs_lint`'s `config.rs`, `default_config.rs`,
+- **Lint infrastructure** (`internal/lint`, port of `kestrel_lint`'s `config.rs`, `default_config.rs`,
   `engine.rs`, `rule.rs`, `suppress.rs`, `glob.rs`, `line_index.rs`, `report.rs` and the part of
   `psi.rs` the ported rules use). A YAML reader of the subset detekt configs use, with yaml-rust2's
   core-schema resolution (null/boolean spellings, `0x`/`0o`/`+` integers, reals kept as text,
@@ -1268,19 +1268,19 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   activation, severities, aliases, `includes`/`excludes` as Java NIO globs (translated to RE2: a
   class never matches `/`), `@Suppress`/`@SuppressWarnings` with detekt's id forms, UTF-16
   columns, text and checkstyle reports, autocorrect edits, the exit code. `rules.tsv` is the Rust
-  rule catalog (327 rules with their metadata), generated and kept current by the ktrs_lint test
+  rule catalog (327 rules with their metadata), generated and kept current by the kestrel_lint test
   `go_rule_catalog_is_current`; rules without a Go implementation are listed, not dropped.
 - **Rules.** The 15 rules of detekt's empty-blocks set (`rules_empty_blocks.go`).
-- **`ktrs lint`** (`internal/cli/lint.go`): the flags of the Rust CLI; the file walk of the
+- **`kestrel lint`** (`internal/cli/lint.go`): the flags of the Rust CLI; the file walk of the
   `ignore` crate (hidden entries, `build`, `.gitignore` inside a repository with its parents',
   `.git/info/exclude`, `.ignore`, `$XDG_CONFIG_HOME/git/ignore`; `core.excludesFile` is not
   read), parallel. C5: the active rules and settings that are not ported yet (with detekt's
   default config, 146 rules; `ignoreAnnotated`/`ignoreFunction` of ported rules) are linted
   without, then listed with exit 2; `--detekt-version 1.x` and custom rules (`--rules`,
-  `ktrs-rules.yml`) exit 2 before linting. Rule settings that are regexes are compiled by RE2;
+  `kestrel-rules.yml`) exit 2 before linting. Rule settings that are regexes are compiled by RE2;
   Java-only syntax (lookaround, backreferences, possessive quantifiers) falls back to the
   backtracking engine regexp2, and a pattern neither compiles skips the rule with a warning.
-- **Oracle.** `TestLintMatchesRust`: `ktrs lint` of both CLIs over the corpus (third_party/kotlin
+- **Oracle.** `TestLintMatchesRust`: `kestrel lint` of both CLIs over the corpus (third_party/kotlin
   and the everyday corpus) with the unported rule sets off: stdout and exit code identical for the
   default settings (18,001 text lines), with rule settings, severities, aliases and path filters,
   in checkstyle, and without buildUponDefaultConfig. Unit tests port detekt's EmptyCodeSpec and
@@ -1292,7 +1292,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   2.53 GB (-16%). The persistent tower data context was tried with in-place appends for the
   context that owns the tail of its array: siblings branch from the same parent, so it saved
   little (-0.6%) and was not kept. Constraint `Storage` per candidate (0.17 GB) is next.
-- **Benchmarks** (detekt pilot, 12 cores; Rust with `--types-only`, as the Go `ktrs check` has no
+- **Benchmarks** (detekt pilot, 12 cores; Rust with `--types-only`, as the Go `kestrel check` has no
   lint yet). Interleaved runs (`scripts/perf/bench.sh`):
 
   | detekt pilot | Rust wall / CPU / RSS | Go Phase 9 | Go now |
@@ -1300,23 +1300,23 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   | cold (5) | 0.31-0.33 s / 3.02-3.06 s / 635-669 MB | 0.69-0.72 s / 6.39-6.55 s / 1,027-1,110 MB | 0.67-0.69 s / 6.20-6.32 s / 1,015-1,077 MB |
   | unchanged (4) | 0.00 s / 0.02 s / 22 MB | 0.00-0.01 s / 0.01 s / 35 MB | 0.00-0.01 s / 0.01 s / 34-35 MB |
   | body edit (8) | 0.05 s / 0.13-0.14 s / 175-191 MB | 0.06 s / 0.16-0.17 s / 122-124 MB | 0.06 s / 0.17 s / 121-124 MB |
-  | `ktrs lint`, empty-blocks only (5) | 0.02 s / 0.19-0.20 s / 61-66 MB; lint 5.1-6.0 ms | | 0.03 s / 0.26-0.27 s / 79-93 MB; lint 8.7-9.4 ms |
+  | `kestrel lint`, empty-blocks only (5) | 0.02 s / 0.19-0.20 s / 61-66 MB; lint 5.1-6.0 ms | | 0.03 s / 0.26-0.27 s / 79-93 MB; lint 8.7-9.4 ms |
 
   The lint row lints the 1,168 files of the pilot with the 15 ported rules (the default config
   activates rules Go has not ported, so a full-config comparison waits for Part 2).
 - **Left (Phase 10 part 2).** The other ~310 rules (detekt's comments, complexity, coroutines,
   exceptions, naming, performance, potential-bugs and style sets, the 100 ktlint rules, typed
   rules with the semantic model), the rest of `psi.rs`, `ignoreAnnotated`/`ignoreFunction`,
-  baselines and signatures, detekt 1.x, custom rules (`ktrs-rules.yml`, scripts), and the lint
-  stage of `ktrs check` (detekt tasks of the model, groups, type resolution, the lint cache,
-  `--fix`, checkstyle/JSON): until then `ktrs check` without `--types-only` exits 2.
+  baselines and signatures, detekt 1.x, custom rules (`kestrel-rules.yml`, scripts), and the lint
+  stage of `kestrel check` (detekt tasks of the model, groups, type resolution, the lint cache,
+  `--fix`, checkstyle/JSON): until then `kestrel check` without `--types-only` exits 2.
 
 ## Phase 10, part 2a result: every detekt rule without type resolution
 
 - **Rules.** The detekt rule sets comments, complexity, coroutines (`GlobalCoroutineUsage`),
   exceptions, naming, performance, potential-bugs and style: the 119 rules of the catalog that
   need no type resolution (`rules_*.go`; with empty-blocks all 134 untyped detekt rules; plain
-  `ktrs lint` runs these and the 100 ktlint rules). `TestUntypedRulesArePorted`
+  `kestrel lint` runs these and the 100 ktlint rules). `TestUntypedRulesArePorted`
   keeps the set complete. Supporting ports: the rest of `psi.rs` (`psi.go`, with `none` = 0 as
   "absent": the root is never a helper's answer; the parent of a top-level node is the root, so
   code asking for the file parent uses `ParentOK`), the KDoc lexer and parser (`kdoc.go`, from
@@ -1326,12 +1326,12 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   only switch off the unported ktlint rules; one config switches on every ported rule, inactive
   by default ones included: 188,753 report lines), and `TestLintSnippetsMatchRust` lints the
   6,818 Kotlin snippets of the Rust rule tests (detekt's and ktlint's own spec cases, extracted
-  from the raw string literals of `crates/ktrs_lint/src/rules`) with every ported rule active:
-  identical text and checkstyle reports and exit codes. The Go CLI parses with the Rust ktrs's
+  from the raw string literals of `crates/kestrel_lint/src/rules`) with every ported rule active:
+  identical text and checkstyle reports and exit codes. The Go CLI parses with the Rust kestrel's
   parser deviations (error recovery, R1-R3) only when the test-only
-  `KTRS_PARSER_RUST_ORACLE_COMPAT=1` is set; otherwise it follows kotlinc.
+  `KESTREL_PARSER_RUST_ORACLE_COMPAT=1` is set; otherwise it follows kotlinc.
 - **Deviations of the Rust port fixed (L1).** `MethodOverloading` reports the overloaded names
-  of one class in detekt's order (Kotlin's `mutableMapOf` is insertion-ordered); the Rust ktrs
+  of one class in detekt's order (Kotlin's `mutableMapOf` is insertion-ordered); the Rust kestrel
   iterates a hash map, so the order of those findings (same position, same rule) varies from run
   to run. The oracle compares runs of findings that differ only in their message as sets.
 - **Regexes without a backtracking engine.** detekt's patterns that need lookaround or
@@ -1349,7 +1349,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
   | | Rust | Go before | Go now |
   |---|---|---|---|
-  | `ktrs lint`, 12 threads (wall / lint phase) | 0.02-0.03 s / 8.6-9.1 ms | 0.04 s / 15.3-15.7 ms | 0.03 s / 11.4-12.5 ms |
+  | `kestrel lint`, 12 threads (wall / lint phase) | 0.02-0.03 s / 8.6-9.1 ms | 0.04 s / 15.3-15.7 ms | 0.03 s / 11.4-12.5 ms |
   | one thread, whole lint | 57 ms | 72 ms | 64 ms |
   | one thread, parse only | 26.5 ms | 34 ms | 34 ms |
 
@@ -1357,12 +1357,12 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   parser (1.29x Rust here), a Phase 2 item.
 - **Left.** Part 2b: the 100 ktlint rules. Part 2c: the 73 typed detekt rules with the semantic
   model, `ignoreAnnotated`/`ignoreFunction`, baselines and signatures, detekt 1.x, custom rules
-  (`ktrs-rules.yml`), and the lint stage of `ktrs check`.
+  (`kestrel-rules.yml`), and the lint stage of `kestrel check`.
 
 ## Phase 10, part 2b result: the 100 ktlint rules
 
 - **Rules.** All 100 rules of the ktlint wrapper (`ktlint_*.go`, ported from
-  `crates/ktrs_lint/src/rules/ktlint`): spacing, wrapping, blank lines, comments, naming
+  `crates/kestrel_lint/src/rules/ktlint`): spacing, wrapping, blank lines, comments, naming
   (`ClassName`, `FunctionName`, `PropertyName`, `BackingPropertyNaming`, `PackageName`,
   `Filename`), imports (`ImportOrdering` with its layout parser, `NoUnusedImports` with the
   KDoc link lexer, `NoWildcardImports`), the signature rules (`ClassSignature`,
@@ -1371,17 +1371,17 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   in one byte arena). Shared helpers (`ktlint_common.go`): ktlint's `IndentConfig`, code styles
   with the Android variants, `max_line_length`, and the AST edits of autocorrection as text
   edits (`upsertWhitespaceBefore/After`, ...). `TestUntypedRulesArePorted` now requires every
-  untyped rule of the catalog, ktlint included; plain `ktrs lint` runs 161 rules with the default
+  untyped rule of the catalog, ktlint included; plain `kestrel lint` runs 161 rules with the default
   config.
 - **Oracle.** `TestLintMatchesRust` lints the corpus with the default config (ktlint on) and with
   every rule switched on, `TestLintSnippetsMatchRust` the 6,818 snippets (ktlint's own spec cases
   among them), and the new `TestLintAutoCorrectMatchesRust` runs `--auto-correct` on copies of
-  the snippets: identical reports, exit codes and corrected files. Beyond the tests, `ktrs lint`
-  is identical to the Rust ktrs on 6/6 public projects (detekt pilot, moshi, Exposed, komga,
+  the snippets: identical reports, exit codes and corrected files. Beyond the tests, `kestrel lint`
+  is identical to the Rust kestrel on 6/6 public projects (detekt pilot, moshi, Exposed, komga,
   spring-petclinic-kotlin, ktor-openapi-tools: 95,283 findings), and `--auto-correct` writes the
   same 1,230 files on moshi, komga and the pilot.
 - **Upstream.** The Kdoc rule prints the element type as ktlint does (`'fun'`, from the PSI
-  debug name `FUN`); the Rust ktrs prints `'function'` (its node name, R1), which the oracle maps.
+  debug name `FUN`); the Rust kestrel prints `'function'` (its node name, R1), which the oracle maps.
   The Rust port's documented choices are kept: a rule that ktlint limits to its official code
   style runs whenever detekt activates it (`NoConsecutiveComments`), and settings ktlint rejects
   (a negative or non-numeric `forceMultilineWhen...`) count as unset instead of failing. Open, as
@@ -1397,7 +1397,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 
   | | Rust | Go |
   |---|---|---|
-  | `ktrs lint`, 12 threads (process wall / CPU / RSS) | 0.03-0.04 s / 0.35-0.36 s / 72-75 MB | 0.04 s / 0.42 s / 79-86 MB |
+  | `kestrel lint`, 12 threads (process wall / CPU / RSS) | 0.03-0.04 s / 0.35-0.36 s / 72-75 MB | 0.04 s / 0.42 s / 79-86 MB |
   | lint phase, 12 threads | 19.4-20.7 ms | 22.4-22.9 ms |
   | one thread, whole lint | 137.1-137.4 ms | 142.0-143.0 ms (161 ms before the allocation work) |
   | one thread, parse only | 26.5 ms | 34 ms |
@@ -1409,43 +1409,43 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Left.** Part 2c: the 73 typed detekt rules with the semantic model,
   `ignoreAnnotated`/`ignoreFunction`, baselines and signatures, detekt 1.x (the ktlint 0.50
   variants of `SpacingAroundColon` and `SpacingAroundParens` are ported and switch on with the
-  1.x config marker), custom rules (`ktrs-rules.yml`), and the lint stage of `ktrs check`.
+  1.x config marker), custom rules (`kestrel-rules.yml`), and the lint stage of `kestrel check`.
 
-## Phase 10, part 2c result: typed rules, detekt 1.x, baselines, custom rules, the lint of `ktrs check`
+## Phase 10, part 2c result: typed rules, detekt 1.x, baselines, custom rules, the lint of `kestrel check`
 
-- **Semantic model.** `internal/semantic` is `ktrs_semantic` (handles, symbol/type/call
+- **Semantic model.** `internal/semantic` is `kestrel_semantic` (handles, symbol/type/call
   information, the `Backend` interface and the rule-facing helpers); `internal/resolve/semantic`
   is the resolver's `FileSemantic` (node maps of expressions, callees, declarations and type
   references, calls with their argument mapping, smart casts, compiler diagnostics of the file).
-  `TestSemanticCorpusMatchRust` dumps every query on the corpus against `ktrs-oracle semantic`:
+  `TestSemanticCorpusMatchRust` dumps every query on the corpus against `kestrel-oracle semantic`:
   1,484/1,484 sampled files identical (the R24 file pinned).
 - **Typed rules.** All 93 typed detekt rules (`lint/typed*.go`), `ignoreAnnotated` and
   `ignoreFunction` (detekt's annotation and function suppressors). Oracle
-  (`ktrs-oracle typed-lint`): the 4,522 snippets of the Rust typed rule tests, 4,522/4,522
+  (`kestrel-oracle typed-lint`): the 4,522 snippets of the Rust typed rule tests, 4,522/4,522
   identical (39,925 report lines), and the corpus resolved file by file, 1,484/1,484 identical
   (48,294 lines; this covers rules without Rust tests).
 - **detekt 1.x** (`lint/detekt1.go`, the 1.23.8 and detekt-formatting default configs embedded):
   renamed and split rules under their 1.x ids, threshold translation, the 1.x rule classes'
   default aliases, `maxIssues`/weights/`excludeCorrectable`, the unported 1.x rules listed;
-  `ktrs lint --detekt-version 1.x`. `TestLintMatchesRust` adds four 1.x cases on the corpus
+  `kestrel lint --detekt-version 1.x`. `TestLintMatchesRust` adds four 1.x cases on the corpus
   (defaults, every rule on, thresholds/formatting/maxIssues, without buildUpon): identical,
   376,727 lines for the all-rules case, exit codes included.
 - **Baselines.** detekt's entity signatures (`lint/signature.go`, computed only when a group has
   a baseline: `Engine.Signatures`) and `baseline.xml` reading (`check/baseline.go`).
-- **Custom rules.** Tier 1 (`ktrs-rules.yml`: patterns with metavariables, combinators, call and
+- **Custom rules.** Tier 1 (`kestrel-rules.yml`: patterns with metavariables, combinators, call and
   type predicates) and Tier 2 (JavaScript/TypeScript scripts) with the same prelude as Rust. The
-  Rust ktrs embeds QuickJS; Go embeds goja (pure Go, no cgo; owner's decision). goja has no ES
+  Rust kestrel embeds QuickJS; Go embeds goja (pure Go, no cgo; owner's decision). goja has no ES
   modules, so a rule module is rewritten to a script (`moduleToScript`: `export default` becomes
   an assignment, `import` is rejected) after the TypeScript stripping of the Rust port. No
   JavaScript runtime exists unless scripts are configured; engines are pooled per script set
   (a goja runtime is single-threaded). Oracle: `TestTypedCustomRulesMatchRust` (pattern rules
   over every matcher, a script reading the whole semantic API, a TypeScript rule reading the
-  syntax API and the compiler diagnostics) 799/799 files identical; `ktrs lint --rules` on the
+  syntax API and the compiler diagnostics) 799/799 files identical; `kestrel lint --rules` on the
   corpus identical (231,695 lines). A difference found on the way: rquickjs turns a Rust `None`
   into `undefined`, not `null` (`node.name`, `semantic.call`).
-- **`ktrs check` lint stage** (`check/lint.go`, `typed.go`, `plugins.go`): detekt tasks grouped
-  by settings, `ktrs.yml` (overrides and `excludes`), detekt 1.x per task, baselines, plugin jars
-  (rules of detekt plugins that ktrs does not run are warned about), type resolution from the
+- **`kestrel check` lint stage** (`check/lint.go`, `typed.go`, `plugins.go`): detekt tasks grouped
+  by settings, `kestrel.yml` (overrides and `excludes`), detekt 1.x per task, baselines, plugin jars
+  (rules of detekt plugins that kestrel does not run are warned about), type resolution from the
   type check's resolution (or its own when the type check failed), `--fix`, text/JSON/checkstyle
   output, the lint cache (`go-cache/lint.json`, keys over settings, contents and the sessions'
   fingerprints). The uncached files of all groups are linted in one pool (except with `--fix`,
@@ -1454,14 +1454,14 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   cached re-run and `--fix` identical.
 - **End to end, 6 public projects** (detekt pilot, moshi, Exposed, komga,
   spring-petclinic-kotlin, ktor-openapi-tools; detekt 1.23.8 on Exposed, petclinic and
-  ktor-openapi-tools): full `ktrs check` (type check and lint) identical to the Rust ktrs on 6/6
+  ktor-openapi-tools): full `kestrel check` (type check and lint) identical to the Rust kestrel on 6/6
   in text, and on the pilot, Exposed and ktor-openapi-tools also in JSON, checkstyle, cached
-  re-runs and `--fix`; `ktrs lint` with each project's config identical on 6/6 (74,847 findings).
+  re-runs and `--fix`; `kestrel lint` with each project's config identical on 6/6 (74,847 findings).
   Stderr differs only in Go's warning about the unknown `poko` compiler plugin (Phase 9 review).
 - **Speed** (interleaved `scripts/perf/bench.sh`, 3 rounds, full check without `--types-only`,
   Apple M6, 12 cores; wall / CPU / max RSS, medians):
 
-  | `ktrs check` | Rust | Go |
+  | `kestrel check` | Rust | Go |
   |---|---|---|
   | pilot cold | 0.35 s / 3.37 s / 671 MB | 0.78 s / 7.31 s / 1,214 MB |
   | pilot unchanged | 0.01 s / 0.02 s / 28 MB | 0.01 s / 0.01 s / 41 MB |
@@ -1474,7 +1474,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   | spring-petclinic-kotlin cold | 0.06 s / 0.33 s / 197 MB | 0.09 s / 0.40 s / 178 MB |
   | unchanged (the five others) | 0.00-0.01 s | 0.00-0.01 s (RSS 30-47 MB vs 12-38 MB) |
 
-  | `ktrs lint` (5 rounds, lint phase / process wall / RSS) | Rust | Go |
+  | `kestrel lint` (5 rounds, lint phase / process wall / RSS) | Rust | Go |
   |---|---|---|
   | detekt pilot (1,168 files) | 19.5 ms / 0.04 s / 71 MB | 23.5 ms / 0.04 s / 85 MB |
   | moshi | 7.6 ms / 0.01 s / 61 MB | 11.6 ms / 0.02 s / 81 MB |
@@ -1483,7 +1483,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   | spring-petclinic-kotlin (1.x) | 1.5 ms / 0.00 s | 1.5 ms / 0.00 s |
   | ktor-openapi-tools (1.x) | 4.4 ms / 0.01 s | 5.5 ms / 0.01 s |
 
-  The cold gap of `ktrs check` is the type check's (Phase 9: body resolution and checker
+  The cold gap of `kestrel check` is the type check's (Phase 9: body resolution and checker
   allocation). The typed lint phase itself is 0.28 s CPU on Exposed; its wall time (139 ms vs
   Rust 53 ms) is the per-file compiler diagnostics that rules read (the checkers run again per
   file, ~3x Rust's per-file cost, up to 44 ms on `ColumnType.kt`). Unchanged and body-edit runs
@@ -1495,7 +1495,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 ## Phase 10 review fixes
 
 - **Script rules.** Every module evaluation and dispatch runs under a timeout (`vm.Interrupt`,
-  30 s, `KTRS_SCRIPT_TIMEOUT`): an endless script fails the run instead of hanging it. A script
+  30 s, `KESTREL_SCRIPT_TIMEOUT`): an endless script fails the run instead of hanging it. A script
   error, a timeout or a forged handle (`__k.name(1e9)`; Go panics of the natives become
   JavaScript exceptions) fails the file's lint with an error (exit 2), not a process panic. Each
   file gets a fresh engine (compiled programs, evaluated per file): module state no longer
@@ -1520,22 +1520,22 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   per file and shared (they were rebuilt per reference); unknown paths are looked up in a set.
   Exposed, typed lint phase, 8 runs each: median 151 ms (before 157 ms; range 119-160 vs
   117-164 ms, within noise: neither path is hot there).
-- **Compatibility after the fixes.** Full `ktrs check` and `ktrs lint` still identical to the
-  Rust ktrs on 6/6 public projects.
+- **Compatibility after the fixes.** Full `kestrel check` and `kestrel lint` still identical to the
+  Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 1 result: conformance against kotlinc 2.4.21 in Go
 
 The Go port now runs kotlinc 2.4.21's diagnostics test data itself (`go/internal/conformance`,
-a port of the Rust `ktrs_conformance` runner and `conformance_checkers.rs`): the same scored
+a port of the Rust `kestrel_conformance` runner and `conformance_checkers.rs`): the same scored
 factories (read from the Rust suite), markup, skips and verdicts. Each test is analyzed in
 process (header phases, bodies, checkers) with the classpath of its directives; the whole suite
-takes about 4.5 s. `KTRS_CONFORMANCE=1 go test ./internal/conformance -run TestCheckersConformance`
-ratchets against `testdata/checkers.txt` (`KTRS_CONFORMANCE_BLESS=1` rewrites it,
-`KTRS_CONFORMANCE_FILTER` keeps a subset, `KTRS_CONFORMANCE_DUMP=1` prints actual and expected
+takes about 4.5 s. `KESTREL_CONFORMANCE=1 go test ./internal/conformance -run TestCheckersConformance`
+ratchets against `testdata/checkers.txt` (`KESTREL_CONFORMANCE_BLESS=1` rewrites it,
+`KESTREL_CONFORMANCE_FILTER` keeps a subset, `KESTREL_CONFORMANCE_DUMP=1` prints actual and expected
 diagnostics). Harness choices:
 
 - `testsWithJava17`/`FULL_JDK_17` run on a real JDK 17 and `testsWithJava21`/`FULL_JDK_21` on JDK
-  21 (`KTRS_JDK17_HOME`, `KTRS_JDK21_HOME`, else Homebrew's). Plain `FULL_JDK` uses `JAVA_HOME`
+  21 (`KESTREL_JDK17_HOME`, `KESTREL_JDK21_HOME`, else Homebrew's). Plain `FULL_JDK` uses `JAVA_HOME`
   (21); upstream means JDK 8 there, which is not installed: `securityProvider.kt` keeps an FP.
 - Tests with Java modules (10) are skipped; `lambdaInCallInAnnotation.kt` is skipped as a kotlinc
   internal error. The language features without a model are the Rust set plus seven 2.5 features.
@@ -1553,7 +1553,7 @@ class annotations (1 FP, 2 FN), `@all:` and val-parameter repeated annotations (
 underscore type arguments (14 FN). `TestFixedConformanceLines` reruns the 21 tests behind the 50
 removed baseline lines (`testdata/fixed.txt`) and fails if one comes back; `TestConformanceFixCases`
 holds small cases of the same fixes. Both skip without the test environment unless
-`KTRS_REQUIRE_ORACLE=1`.
+`KESTREL_REQUIRE_ORACLE=1`.
 
 Remaining FP (7 lines): `securityProvider.kt` (DEPRECATION; needs JDK 8, environmental),
 `withInvisibleSynthesized.kt` x3 (needs FirDynamicScope; `dynamic` is not on the JVM),
@@ -1578,9 +1578,9 @@ CONFLICTING_OVERLOADS 5, then a tail of 1-4 per factory. Leads for part 2, highe
    `explicitFieldWithFunctionTypeWithReceiver.kt` (3), `sealedJavaClassEnabled.kt` (3),
    `protectedVisibility/withSmartcast.kt` (3), `anonymousFunctionWithModifiers*` (6).
 
-Speed: `ktrs check` cold, 5 interleaved runs, before vs after: pilot 0.83 / 0.77 s (CPU 7.30 /
-7.25 s), Exposed 1.06 / 1.06 s (CPU 11.04 / 10.94 s): no change beyond noise. Full `ktrs check`
-still identical to the Rust ktrs on 6/6 public projects (none of them hits a fixed cluster).
+Speed: `kestrel check` cold, 5 interleaved runs, before vs after: pilot 0.83 / 0.77 s (CPU 7.30 /
+7.25 s), Exposed 1.06 / 1.06 s (CPU 11.04 / 10.94 s): no change beyond noise. Full `kestrel check`
+still identical to the Rust kestrel on 6/6 public projects (none of them hits a fixed cluster).
 
 ## Phase 11, part 2 result: the kotlinc backlog, FN 170 -> 126
 
@@ -1625,9 +1625,9 @@ FUNCTION_CALL_EXPECTED 6, CONFLICTING_OVERLOADS 5, UNINITIALIZED_ENUM_COMPANION 
    result; consider skipping `.fail` tests like the Rust runner's other skips.
 4. Missed-error tests (4) need binary dependencies or per-module JVM targets (unchanged).
 
-Speed: cold `ktrs check`, 5 interleaved runs, part 1 vs part 2: pilot 0.88 / 0.77 s (CPU 7.39 /
-7.22 s), Exposed 1.05 / 1.05 s (CPU 10.91 / 10.95 s): no change beyond noise. Full `ktrs check`
-still identical to the Rust ktrs on 6/6 public projects.
+Speed: cold `kestrel check`, 5 interleaved runs, part 1 vs part 2: pilot 0.88 / 0.77 s (CPU 7.39 /
+7.22 s), Exposed 1.05 / 1.05 s (CPU 10.91 / 10.95 s): no change beyond noise. Full `kestrel check`
+still identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11 review fixes
 
@@ -1650,7 +1650,7 @@ still identical to the Rust ktrs on 6/6 public projects.
   `TestConformanceFixCases` that fails without it. The in-memory harness computes facades only
   when a module has Java sources.
 - **Numbers after the fixes:** FP 7, FN 126, missed-error tests 4, false errors 0 (unchanged);
-  full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+  full `kestrel check` identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 3 result: FN 126 -> 92
 
@@ -1667,7 +1667,7 @@ package parts (2), FirUnnamedPropertyChecker (2), property context parameter cla
 user-defined `contract` calls (2 + 2 OPT_IN), overrides of hidden JDK members (5), suspend
 mismatches of intersection overrides (3). The crv suites now run with `+UnnamedLocalVariables`
 like upstream's BaseDiagnosticConfiguration, and `-Xreturn-value-checker` enables the feature in
-`ktrs check` as kotlinc does (without it, the detekt pilot got false errors on `val _ =`).
+`kestrel check` as kotlinc does (without it, the detekt pilot got false errors on `val _ =`).
 
 Remaining FP (7): unchanged (JDK 8, `dynamic` x3 out of scope; SYNTAX x2 in `invalidCode.kt`;
 the `when`-lambda case, see part 2). The SYNTAX pair: e.kt ends with an unfinished supertype
@@ -1682,8 +1682,8 @@ NULL_FOR_NONNULL_TYPE 3, then 1-2 per factory. Leads: delegate replay for the en
 check (4), `PackagePrivateAndPublicNested.kt` Java imports (3), PCLA `exponentialErrorsInCSInitial.kt`
 (4), `classLiteral/typealiases.kt` (4, an upstream `.fail` test).
 
-Speed: cold `ktrs check`, 5 interleaved runs, part 2 vs part 3: pilot 0.87 / 0.80 s, Exposed
-1.06 / 1.06 s. Full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+Speed: cold `kestrel check`, 5 interleaved runs, part 2 vs part 3: pilot 0.87 / 0.80 s, Exposed
+1.06 / 1.06 s. Full `kestrel check` identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 4 result: FN 92 -> 67
 
@@ -1713,8 +1713,8 @@ UNSUPPORTED 3, then 1-2 per factory (SYNTAX 2: the `invalidCode.kt` pair). Leads
 interdependency of `contractAndImplicitTypeInterdependency*.kt`, `classLiteral/typealiases.kt`
 (an upstream `.fail` test).
 
-Speed: cold `ktrs check` of the pilot, 5 interleaved runs, part 3 vs part 4: 0.78 / 0.79 s.
-Full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+Speed: cold `kestrel check` of the pilot, 5 interleaved runs, part 3 vs part 4: 0.78 / 0.79 s.
+Full `kestrel check` identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 5 result: FN 67 -> 46, the last real FP
 
@@ -1750,8 +1750,8 @@ redeclared nested class: the type keeps only the ClassId, which names the first 
 NOT_AN_ANNOTATION_CLASS twice on a val parameter (the parameter and property copies of the
 annotation).
 
-Speed: cold `ktrs check` of the pilot, part 4 vs part 5: 0.79 / 0.79 s. Full `ktrs check`
-identical to the Rust ktrs on 6/6 public projects.
+Speed: cold `kestrel check` of the pilot, part 4 vs part 5: 0.79 / 0.79 s. Full `kestrel check`
+identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, parts 3-5 review fixes
 
@@ -1793,8 +1793,8 @@ ClassId-identity limits of part 5.
 Missed-error tests (4): unchanged (three need binary module dependencies; whether kotlinc's
 diagnostic tests compile dependency modules was not settled), and the delegate inference case.
 
-Speed: cold `ktrs check` of the pilot, before / after: 0.80 / 0.79 s. Full `ktrs check`
-identical to the Rust ktrs on 6/6 public projects.
+Speed: cold `kestrel check` of the pilot, before / after: 0.80 / 0.79 s. Full `kestrel check`
+identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 7 result: FN 31 -> 16
 
@@ -1811,8 +1811,8 @@ deprecation on error references, `@field:`/`@delegate:` JvmField, wrong numbers 
 arguments in the upper bound check, local type alias annotations, unmapped arguments of error
 calls. The `CANNOT_INFER_RECEIVER_PARAMETER_TYPE`, `PLATFORM_CLASS_MAPPED_TO_KOTLIN`,
 `NO_SET_METHOD` and `incorrectDeprecation.kt` items of part 6 are gone. The oracle pins name the
-fixes where Go now differs from the Rust ktrs. Conformance crash reasons are printed with
-`KTRS_CONFORMANCE_DUMP`, and checker panics keep the goroutine's stack.
+fixes where Go now differs from the Rust kestrel. Conformance crash reasons are printed with
+`KESTREL_CONFORMANCE_DUMP`, and checker panics keep the goroutine's stack.
 
 Remaining FN (16), each investigated: `dynamic` scope members (`withInvisibleSynthesized.kt`, with
 its 3 FP; no FirDynamicScope in the port), the delegate inference cases (`withInvokes.kt`: the
@@ -1841,8 +1841,8 @@ The fourth, `successfulProvideDelegateLeadsToRedGetValue.kt` (KT-61077): kotlinc
 candidate fails after a successful provideDelegate for any declared property type (`Int`,
 `String`), Go's only without one; not found yet.
 
-Speed: cold `ktrs check` of the pilot 0.79 s (unchanged). Full `ktrs check` identical to the Rust
-ktrs on 6/6 public projects.
+Speed: cold `kestrel check` of the pilot 0.79 s (unchanged). Full `kestrel check` identical to the Rust
+kestrel on 6/6 public projects.
 
 ## Phase 11, part 8 result: FN 16 -> 10
 
@@ -1885,9 +1885,9 @@ Remaining, classified:
   - `innerInsideNestedSealed.kt` FINAL_SUPERTYPE: kotlinc resolves the redeclared `Node` to the
     second declaration; Go types carry only a ClassId.
 
-Speed: cold `ktrs check` of the pilot is unchanged (Part 7 and Part 8 binaries side by side,
+Speed: cold `kestrel check` of the pilot is unchanged (Part 7 and Part 8 binaries side by side,
 1.19-1.23 s each under a machine load of 5-7; 0.79 s on an idle machine in part 7). Full
-`ktrs check` identical to the Rust ktrs on 6/6 public projects.
+`kestrel check` identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 9 result: FN 10 -> 4, FP 4 -> 3
 
@@ -1934,8 +1934,8 @@ Found on the way, outside the suite: an explicit type argument violating a Java 
 parameter's bound makes kotlinc's candidate inapplicable (INAPPLICABLE_CANDIDATE with
 UPPER_BOUND_VIOLATED, e.g. `Collections.max<Any?>(l)`); Go reports only UPPER_BOUND_VIOLATED.
 
-Speed: cold `ktrs check` of the pilot equals Part 8's binary side by side. Full `ktrs check`
-is identical to the Rust ktrs on 6/6 public projects.
+Speed: cold `kestrel check` of the pilot equals Part 8's binary side by side. Full `kestrel check`
+is identical to the Rust kestrel on 6/6 public projects.
 
 ## Phase 11, part 10 result: FN 4 -> 2, missed-error tests 3 -> 0
 
@@ -1955,13 +1955,13 @@ What is left is the environment only: `securityProvider.kt` DEPRECATION FP (the 
 FULL_JDK) and the `invalidCode.kt` SYNTAX pair (FN + FP; the CLI placement). Every code-level FP
 and FN of the suite is gone.
 
-Speed: cold `ktrs check` of the pilot unchanged. Full `ktrs check` identical to the Rust ktrs on
+Speed: cold `kestrel check` of the pilot unchanged. Full `kestrel check` identical to the Rust kestrel on
 6/6 public projects.
 
 ## Phase 12, part 1 result: performance (typed lint 2.2-3.1x faster, cold check -14-20%)
 
 Allocation and hot-path work with compatibility unchanged (checker suite FP 3 / FN 2 / VERDICT 0
-/ CRASH 0; full `ktrs check` and `ktrs lint` identical to the Rust ktrs on 6/6 public projects;
+/ CRASH 0; full `kestrel check` and `kestrel lint` identical to the Rust kestrel on 6/6 public projects;
 `TestCheckFilesParallelMatchesSequential` with `-race`). Part 2 (owner, 2026-12-01) replaces the
 `g`-pointer assembly of `internal/goroutine` with an explicit context and is measured on its own.
 
@@ -1985,7 +1985,7 @@ Allocation and hot-path work with compatibility unchanged (checker suite FP 3 / 
 
 Before = 917c3ef1, after = this part; Rust = the release build. Interleaved, 3 rounds (body
 edit: 6 measured runs), medians, `JAVA_HOME` = JDK 21, Apple M6, 12 cores. Typed lint = the
-"linted with type resolution" phase of `ktrs check`; `ktrs lint` = lint phase / process wall.
+"linted with type resolution" phase of `kestrel check`; `kestrel lint` = lint phase / process wall.
 
 | Workload (wall / CPU / max RSS) | Rust | Go before | Go after |
 |---|---|---|---|
@@ -1997,8 +1997,8 @@ edit: 6 measured runs), medians, `JAVA_HOME` = JDK 21, Apple M6, 12 cores. Typed
 | spring-petclinic-kotlin cold | 0.06 s / 0.34 s / 202 MB | 0.09 s / 0.40 s / 174 MB | 0.08 s / 0.41 s / 177 MB |
 | typed lint phase, pilot | 27 ms | 91 ms | **29 ms** |
 | typed lint phase, Exposed | 52 ms | 165 ms | **76 ms** |
-| `ktrs lint`, pilot | 20.4 ms / 0.04 s / 73 MB | 22.9 ms / 0.04 s / 89 MB | 23.5 ms / 0.04 s / 84 MB |
-| `ktrs lint`, Exposed | 40.5 ms / 0.06 s / 120 MB | 45.5 ms / 0.07 s / 130 MB | 46.2 ms / 0.07 s / 141 MB |
+| `kestrel lint`, pilot | 20.4 ms / 0.04 s / 73 MB | 22.9 ms / 0.04 s / 89 MB | 23.5 ms / 0.04 s / 84 MB |
+| `kestrel lint`, Exposed | 40.5 ms / 0.06 s / 120 MB | 45.5 ms / 0.07 s / 130 MB | 46.2 ms / 0.07 s / 141 MB |
 
 Where the rest of the cold gap is (pilot, measured with macOS `sample`, which suspends the task
 instead of using SIGPROF; Go's CPU profile on darwin over-attributes `madvise` and idle spinning,
@@ -2032,7 +2032,7 @@ put the effort into cold speed.
 
 **Measuring.** Go's CPU profile on darwin is skewed (SIGPROF lands in syscalls: `madvise`, idle
 spinning). Instruments' Time Profiler samples in the kernel and unwinds Go's frame pointers:
-`scripts/perf/bench.sh` runs each binary under `KTRS_BENCH_WRAP` (a script around
+`scripts/perf/bench.sh` runs each binary under `KESTREL_BENCH_WRAP` (a script around
 `xctrace record --launch --`), and the exported samples are aggregated per function, per package
 and per source line. Single-threaded, a cold check of the pilot plus Exposed spends: our code
 36%, GC 20% (background marking 10%, assists and write barriers), allocation 14%, Go maps 8%,
@@ -2095,7 +2095,7 @@ caches, the generic interners).
 Part 2's review fixes first (a pooled injector is reset entirely, transaction order checked
 before any change, read-only contracts stated). Then the three levers the Instruments profile
 names (GC 20%, allocation 14%, Go maps 8% of a single-threaded check), measured with the new
-`KTRS_MEMSTATS=1` (exact allocated bytes, objects and GC cycles at exit; the sampled heap profile
+`KESTREL_MEMSTATS=1` (exact allocated bytes, objects and GC cycles at exit; the sampled heap profile
 undercounts large chunk allocations by up to 25%):
 
 - Candidate systems: a constraint storage lives inside its system (one 512-byte object instead
@@ -2112,10 +2112,10 @@ undercounts large chunk allocations by up to 25%):
   0.90 s), the Part 1 profile kept.
 
 Rust = release build; Go Part 1 = d687ddb4, Part 2 = 23ce1a63, Part 3 = this part (each built
-with the `KTRS_MEMSTATS` patch, which costs nothing when unset). Interleaved, 4 rounds, medians,
-JDK 21, Apple M6, 12 cores, machine load 4.6-6.7. Allocations: one run with `KTRS_MEMSTATS=1`.
+with the `KESTREL_MEMSTATS` patch, which costs nothing when unset). Interleaved, 4 rounds, medians,
+JDK 21, Apple M6, 12 cores, machine load 4.6-6.7. Allocations: one run with `KESTREL_MEMSTATS=1`.
 
-| Cold `ktrs check` | Rust | Go Part 1 | Go Part 2 | Go Part 3 |
+| Cold `kestrel check` | Rust | Go Part 1 | Go Part 2 | Go Part 3 |
 |---|---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.38 s / 676 MB | 0.65 s / 6.36 s / 1,216 MB | 0.61 s / 6.03 s / 1,216 MB | **0.60 s / 5.95 s / 1,232 MB** |
 | pilot allocated (objects, GC cycles) | | 3,400 MB (36.8M, 19) | 3,197 MB (34.4M, 19) | **3,085 MB (32.0M, 17)** |
@@ -2152,7 +2152,7 @@ lines) and is a project of its own.
 
 ## "Faster than Rust", part 1: where the wall time goes (measurements and negative results)
 
-Goal set by the owner (2026-12-01): cold `ktrs check` below the Rust ktrs (pilot < 0.35 s,
+Goal set by the owner (2026-12-01): cold `kestrel check` below the Rust kestrel (pilot < 0.35 s,
 Exposed < 0.49 s, komga < 0.42 s; now 0.60 / 0.89 / 0.68 s), internal structure free, external
 compatibility fixed. This part measured the timeline before changing anything.
 
@@ -2161,13 +2161,13 @@ configuration 26 ms / 1.4 cores; fingerprints (read and parse) 21 ms / 10.1; ses
 9.8; imports 23 ms / 3.1; supertypes 22 ms / 4.4; types 10 ms / 8.8; import checks 55 ms / 8.4;
 status 8 ms / 10.0; implicit types 34 ms / 9.2; **body 292 ms / 3.41 s CPU / 11.7 cores**;
 checkers 83 ms / 7.7; lint 35 ms / 10.4. Exposed: body 457 ms / 5.35 s CPU, checkers 163 ms.
-Every stage is about 2x the Rust ktrs's (imports 22 vs 17 ms, import checks 61 vs 30, implicit
+Every stage is about 2x the Rust kestrel's (imports 22 vs 17 ms, import checks 61 vs 30, implicit
 42 vs 21, body 294 vs 164, checkers 80 vs 36): a uniform constant factor, not a stage Rust skips.
 
 **The body phase is CPU-bound, and its parallel cost is the hardware.** Body CPU by
 GOMAXPROCS: 1.56 s (1), 1.69 s (2), 1.95 s (4), 2.29 s (6), 2.73 s (8), 3.39 s (12): the M6 has
 three core tiers (2 + 4 + 6), and work spread over the efficiency cores costs more CPU; the
-Rust ktrs inflates the same way. Scheduling is already 95% efficient (largest files first).
+Rust kestrel inflates the same way. Scheduling is already 95% efficient (largest files first).
 So wall time follows single-thread CPU (Go 1.56 s vs Rust 0.92 s for the bodies), and beating
 Rust needs about half of the per-thread work removed.
 
@@ -2219,7 +2219,7 @@ collector take the same decisions; only calls whose arguments are all plain expr
 full (they make the diagnostics) and asserts the same applicability. The pilot rejects 191k of
 the 212k.
 
-| Cold `ktrs check` (wall / CPU / RSS, 4 rounds, medians) | Rust | Before (522ee12f) | After |
+| Cold `kestrel check` (wall / CPU / RSS, 4 rounds, medians) | Rust | Before (522ee12f) | After |
 |---|---|---|---|
 | pilot | 0.35 s / 3.37 s / 673 MB | 0.61 s / 5.92 s / 1,204 MB | **0.57 s / 5.54 s / 1,162 MB** |
 | Exposed | 0.49 s / 5.01 s / 894 MB | 0.89 s / 9.23 s / 1,811 MB | **0.88 s / 9.14 s / 1,794 MB** |
@@ -2298,10 +2298,10 @@ and on the guarded supertypes of shared base classes) and startup. Moving the in
 earlier only moves it (part 1); filling those windows needs independent work there, e.g. the
 untyped lint rules (44% of the lint CPU on Exposed), which need only syntax trees.
 
-| Cold `ktrs check`, 5 interleaved rounds, medians | Rust | Before (7b16db10) | After (2df7dc14) |
+| Cold `kestrel check`, 5 interleaved rounds, medians | Rust | Before (7b16db10) | After (2df7dc14) |
 |---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.36 s / 681 MB | 0.57 s / 5.54 s / 1,131 MB | **0.50 s / 5.00 s / 1,234 MB** |
-| pilot allocated / objects / GC cycles (`KTRS_MEMSTATS=1`) | | 2,928 MB / 30.8M / 18 | **2,682 MB / 27.1M / 16** |
+| pilot allocated / objects / GC cycles (`KESTREL_MEMSTATS=1`) | | 2,928 MB / 30.8M / 18 | **2,682 MB / 27.1M / 16** |
 | Exposed wall / CPU / RSS | 0.49 s / 5.00 s / 890 MB | 0.88 s / 9.12 s / 1,738 MB | **0.81 s / 8.54 s / 1,833 MB** |
 | Exposed allocated / objects / GC cycles | | 4,833 MB / 57.8M / 20 | **4,639 MB / 52.5M / 18** |
 | komga wall / CPU / RSS | 0.42 s / 3.76 s / 687 MB | 0.65 s / 6.45 s / 1,271 MB | **0.54 s / 5.31 s / 1,286 MB** |
@@ -2327,7 +2327,7 @@ the largest files first again. The argument pre-check skips `kotlin.NonError` pa
 subtype checker accepts any non-error class there by a special rule), and the pre-check state
 (rejected candidates, supertype classes) is dropped when a resolution ends.
 
-**Idle cores: who waits.** `KTRS_TRACE=<file>` writes a Go execution trace; `go tool trace
+**Idle cores: who waits.** `KESTREL_TRACE=<file>` writes a Go execution trace; `go tool trace
 -pprof=sync` showed the header phases' idle workers blocked on single-flight loads of shared
 library data: a classpath's package index (147-245 ms of summed waiting), the parts of the
 default-import packages and other library class files (`onceMap`, 79-290 ms), roots being opened
@@ -2350,7 +2350,7 @@ a 184-byte copy per level, with a guard against pushes meanwhile). Java member b
 of komga's CPU, mostly type interning; argument-less Java class types (three interned types per
 parameter) are memoized per class process-wide (about 1%).
 
-| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 4-6) | Rust | Before (bbc7a75e) | After (67c9a764) | After, `GOGC=200` (reference) |
+| Cold `kestrel check`, 5 interleaved rounds, medians (machine load 4-6) | Rust | Before (bbc7a75e) | After (67c9a764) | After, `GOGC=200` (reference) |
 |---|---|---|---|---|
 | pilot wall / CPU / RSS | 0.36 s / 3.39 s / 679 MB | 0.51 s / 5.02 s / 1,214 MB | **0.49 s / 5.01 s / 1,201 MB** | 0.45 s / 4.59 s / 1,402 MB |
 | pilot allocated / objects / GC cycles | | 2,704 MB / 27.2M / 17 | **2,721 MB / 27.2M / 17** | |
@@ -2385,7 +2385,7 @@ construction of member scopes and library classes 1.2-2x, the implicit-types bar
    library provider's Kotlin-or-Java check, the Java header, the Java members); jar reads go
    through a process-wide table of the 1,024 entries read last. About 1-2% wall.
 
-| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 4-6) | Rust | Before (ae051824) | After (aa791f89) | After, `GOGC=200` (reference) |
+| Cold `kestrel check`, 5 interleaved rounds, medians (machine load 4-6) | Rust | Before (ae051824) | After (aa791f89) | After, `GOGC=200` (reference) |
 |---|---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.37 s / 672 MB | 0.50 s / 5.02 s / 1,237 MB | **0.49 s / 4.98 s / 1,210 MB** | 0.45 s / 4.57 s / 1,400 MB |
 | pilot allocated / objects / GC cycles | | 2,693 MB / 27.2M / 17 | **2,709 MB / 27.1M / 16** | |
@@ -2435,7 +2435,7 @@ Objects: pilot 27.2M -> 25.6M, Exposed 50.2M -> 46.2M, komga 28.0M -> 27.1M.
   0.46 -> 0.45 s, Exposed 0.73 -> 0.70 s, komga 0.48 -> 0.46 s for +15-20% RSS; `GOGC=200`
   0.45 / 0.69 / 0.46 s for +25-35% RSS. Left to the owner (speed vs memory).
 
-| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 4-7) | Rust | Before (0b07e74c) | After (60b5bef2) |
+| Cold `kestrel check`, 5 interleaved rounds, medians (machine load 4-7) | Rust | Before (0b07e74c) | After (60b5bef2) |
 |---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.33 s / 666 MB | 0.48 s / 4.96 s / 1,202 MB | **0.47 s / 4.82 s / 1,168 MB** |
 | pilot allocated / objects / GC cycles | | 2,728 MB / 27.2M / 17 | **2,583 MB / 25.6M / 17** |
@@ -2465,7 +2465,7 @@ took an RWMutex read lock per lookup: a cache line every worker writes.
    cost.
 2. **Lock-free reads** of the alias-constructor and integer-operator tables asked for every
    candidate (process-wide mutexes before): 1-3%.
-3. **Batch GC policy** (`cmd/ktrs`): unless `GOGC` or `GOMEMLIMIT` is set, GOGC=400 with a soft
+3. **Batch GC policy** (`cmd/kestrel`): unless `GOGC` or `GOMEMLIMIT` is set, GOGC=400 with a soft
    memory limit of half the physical memory (darwin `hw.memsize`, linux `sysinfo`; elsewhere the
    defaults). GC cycles 17-20 -> 6; -7-11% wall; peak RSS +40-80% (Exposed 1.8 -> 3.1 GB,
    komga 1.2 -> 2.1 GB), below the limit. GOGC 800 gains nothing more (pilot 0.42 s, Exposed
@@ -2474,7 +2474,7 @@ took an RWMutex read lock per lookup: a cache line every worker writes.
 **Measured, not adopted:** caching a ClassId's concatenated FqName (no wall change); the
 sync.Map-backed resolver memo is lock-free already (0.4%).
 
-| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 7-8) | Rust | Before (e3e4eb10) | After (9a0a856d) | After, `GOGC=100` (policy off) |
+| Cold `kestrel check`, 5 interleaved rounds, medians (machine load 7-8) | Rust | Before (e3e4eb10) | After (9a0a856d) | After, `GOGC=100` (policy off) |
 |---|---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.38 s / 668 MB | 0.47 s / 4.75 s / 1,163 MB | **0.41 s / 4.06 s / 1,614 MB** | 0.46 s / 4.67 s / 1,192 MB |
 | pilot allocated / objects / GC cycles | | 2,551 MB / 25.4M / 17 | **2,588 MB / 25.5M / 6** | |
@@ -2525,7 +2525,7 @@ alias-constructor and integer-operator tables are gone.
   memoized per class already; their map lookups are 0.2-0.4% of CPU each, the bound of any
   further cache.
 
-| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 3-6) | Rust | Before (a083f6dd) | After (2fc34d57) |
+| Cold `kestrel check`, 10 interleaved rounds, medians (machine load 3-6) | Rust | Before (a083f6dd) | After (2fc34d57) |
 |---|---|---|---|
 | pilot wall / CPU / RSS | 0.36 s / 3.38 s / 682 MB | 0.41 s / 4.08 s / 1,664 MB | **0.41 s / 4.04 s / 1,693 MB** |
 | pilot allocated / objects / GC cycles | | 2,593 MB / 25.7M / 6 | **2,605 MB / 25.0M / 6** |
@@ -2556,7 +2556,7 @@ defaults), a garbled v2 file no longer stops the v1 lookup, and the 64 TiB bound
 **The allocation profiles were wrong.** A heap profile is as of the last completed GC; with
 the batch GC policy (6 cycles) that dropped the tail of the run, on the pilot the whole body
 phase, so earlier parts never saw the member scopes (22% of Exposed's objects) or the checkers
-(16%). `KTRS_MEMPROFILE` now runs a GC before writing, and `KTRS_MEMPROFILE_RATE=256` gives
+(16%). `KESTREL_MEMPROFILE` now runs a GC before writing, and `KESTREL_MEMPROFILE_RATE=256` gives
 exact per-site counts. The complete profile is flat: the top 15 sites are 16% of the objects
 and the top 45 are 44%, so "the top 10-15 sites" cannot halve the count.
 
@@ -2585,13 +2585,13 @@ old binary), so they are a poor PGO input; Instruments profiles are the reliable
 **Why halving the objects does not buy 15-25%:** 17% fewer objects gave 3% wall on Exposed.
 Allocation cost follows bytes as well as objects (4.25 GB per Exposed run, unchanged: a slab
 chunk costs the same bytes as its objects, and under GOGC=400 almost every byte is a freshly
-faulted page), and GC is 3-4.5% of CPU by `KTRS_MEMSTATS`. Instruments at 12 threads after
+faulted page), and GC is 3-4.5% of CPU by `KESTREL_MEMSTATS`. Instruments at 12 threads after
 this part: allocation 18.5%, GC 14.8% (marking a pointer-dense live heap), maps 7.8% (no
 caller above 0.4%), resolution work 58.9%. The largest remaining byte sites are the
 constraint systems (512 bytes each, 587K on Exposed, 0.34 GB: most of the `Storage` fields are
 unused by single-candidate systems), tower data snapshots (0.3 GB) and CFG nodes (0.14 GB).
 
-| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 4-8) | Rust | Before (8680bcd8) | After (62f6793d) |
+| Cold `kestrel check`, 10 interleaved rounds, medians (machine load 4-8) | Rust | Before (8680bcd8) | After (62f6793d) |
 |---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.36 s / 680 MB | 0.41 s / 4.05 s / 1,620 MB | **0.40 s / 4.00 s / 1,714 MB** |
 | pilot allocated / objects / GC cycles | | 2,593 MB / 25.0M / 6 | **2,655 MB / 21.4M / 6** |
@@ -2615,7 +2615,7 @@ mounted root is unknown), an unreadable ancestor keeps the limits read below it,
 cgroups cannot be determined on Linux (unreadable `/proc` files, no memory hierarchy, an
 unmounted one) the GC policy keeps the defaults instead of using the host's RAM.
 
-**Adopted** (`KTRS_MEMSTATS` bytes, Exposed unless noted):
+**Adopted** (`KESTREL_MEMSTATS` bytes, Exposed unless noted):
 1. **Calls without argument subsystems share one empty base storage.** A candidate factory
    built and froze a 512-byte system for its base even when no argument contributed a
    subsystem (most calls); factories and candidates now keep the base storage and the arena,
@@ -2646,7 +2646,7 @@ unmounted one) the GC policy keeps the defaults instead of using the host's RAM.
   interned types and member scope caches, no site above 6%; lowering its pointer density
   means id-based representations across HIR and scopes.
 
-| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 5-7) | Rust | Before (10b738b8) | After (e42c128c) |
+| Cold `kestrel check`, 10 interleaved rounds, medians (machine load 5-7) | Rust | Before (10b738b8) | After (e42c128c) |
 |---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.37 s / 684 MB | 0.41 s / 4.00 s / 1,634 MB | **0.40 s / 3.95 s / 1,504 MB** |
 | pilot allocated / objects / GC cycles | | 2,639 MB / 21.6M / 6 | **2,451 MB / 21.4M / 6** |
@@ -2688,7 +2688,7 @@ an unread `Merge` pointer. They live in `Cfg` side maps now (nil until the first
 ids are never reused within a `Cfg`), read through accessors. `Cfg.newNode` (the pooled node
 arrays growing): 141 -> 94 MB, with fewer pointers per node to scan.
 
-| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 3.5-7) | Rust | Before (2245a27b) | + tower lists (87da8186) | + compact CFG (538b2498) |
+| Cold `kestrel check`, 10 interleaved rounds, medians (machine load 3.5-7) | Rust | Before (2245a27b) | + tower lists (87da8186) | + compact CFG (538b2498) |
 |---|---|---|---|---|
 | pilot wall / CPU / RSS | 0.36 s / 3.36 s / 676 MB | 0.41 s / 4.03 s / 1,588 MB | 0.40 s / 3.94 s / 1,468 MB | **0.40 s / 3.94 s / 1,458 MB** |
 | pilot allocated / objects | | 2,444 MB / 21.4M | 2,372 MB / 21.4M | **2,359 MB / 21.4M** |
@@ -2706,7 +2706,7 @@ pilot 1.11x, Exposed 1.22x, komga 0.98x Rust (parity within noise).
 **Toward part 12 (id-based live heap):** the live heap at the end of an Exposed run is about
 700 MB with no site above 6%: cloned HIR expression kinds (interfaces), interned type stores,
 member scope caches (`ResultOfIntersection` pointers in per-name maps), raw-builder nodes and
-Java member data. `KTRS_MEMSTATS` puts GC at 3-4% of CPU, Instruments at 12 threads at about
+Java member data. `KESTREL_MEMSTATS` puts GC at 3-4% of CPU, Instruments at 12 threads at about
 15% (mark work on all workers), so the bound of a less pointer-dense heap is that 15% at best,
 taken site by site: the member scope result maps and the HIR expression kinds first.
 
@@ -2736,7 +2736,7 @@ small bodies share chunks) cut live objects 5.31M -> 4.98M (-6%) but added 7 MB 
 chunks, and neither the mark CPU nor wall or CPU moved: reverted. A tagged, pointer-free layout
 of the HIR kinds (the other large live site) is bounded by the same 2.5% and was not started.
 
-| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 4-8) | Rust | Before (694d34cf) | 32-byte results (94463ecf) | + HIR slabs (reverted) |
+| Cold `kestrel check`, 10 interleaved rounds, medians (machine load 4-8) | Rust | Before (694d34cf) | 32-byte results (94463ecf) | + HIR slabs (reverted) |
 |---|---|---|---|---|
 | pilot wall / CPU / RSS | 0.35 s / 3.36 s / 670 MB | 0.40 s / 3.96 s / 1,491 MB | 0.41 s / 3.98 s / 1,538 MB | 0.40 s / 3.97 s / 1,514 MB |
 | pilot allocated / objects / mark CPU | | 2,351 MB / 21.4M / 163 ms | 2,322 MB / 21.3M / 144 ms | 2,339 MB / 21.1M / 149 ms |
@@ -2767,7 +2767,7 @@ Exposed 0.60 s, komga 0.41 s. This part measured the full timeline and the four 
 to do less work than Rust; none of them reaches the target without giving up exactness, so
 no code change is committed. The numbers:
 
-**Step 1, the timeline (cold `ktrs check`, medians of 3; ms).** Go's `body` runs the checkers
+**Step 1, the timeline (cold `kestrel check`, medians of 3; ms).** Go's `body` runs the checkers
 pipelined with the bodies and resolves implicit types on demand; Rust reports implicit types,
 bodies and diagnostics separately. "Outside" is wall minus the type resolution total: model,
 fingerprints, parsing, library and JDK setup, lint, output and exit (Go, instrumented: model
@@ -2864,7 +2864,7 @@ replay the task interleaving, guards, empty-scope bookkeeping and stops exactly.
 measured hit rates (only 17% of calls repeat a key once the tower version is in it, part 13)
 the realistic gain is a few percent.
 
-| Cold `ktrs check`, 10 interleaved rounds, medians | Rust | Go (c167ec6c) |
+| Cold `kestrel check`, 10 interleaved rounds, medians | Rust | Go (c167ec6c) |
 |---|---|---|
 | pilot wall / CPU | 0.36 s / 3.38 s | 0.40 s / 3.96 s (1.11x) |
 | Exposed wall / CPU | 0.49 s / 5.02 s | 0.59 s / 6.26 s (1.20x) |
@@ -2914,7 +2914,7 @@ hooks with escaping closures (hypothesis: 3-7% of the wall time), and short-live
 where Rust uses `SmallVec` (hypothesis: 6-11%). Both were implemented as separate commits.
 
 **Pillar 2, scratch reuse (725b7991).** The largest short-lived allocations of call resolution
-(exact-sized `KTRS_MEMPROFILE_RATE=512` profile): tower resolvers with their context, task list
+(exact-sized `KESTREL_MEMPROFILE_RATE=512` profile): tower resolvers with their context, task list
 and queue (pooled now), the candidate collector's list (two inline slots; dropping candidates
 moves to a fresh slice, so a view taken earlier is never overwritten), the atom of an
 expression receiver (made once), the injector's list of possible new constraints (its buffer
@@ -2926,7 +2926,7 @@ reused, also across the pooled injector's lives).
 dynamic call and the closures that escaped through it; a single corresponding supertype that
 preparing leaves unchanged is not copied. States of constraint systems keep their hooks.
 
-| Cold `ktrs check`, 10 interleaved rounds, medians (load 4-6) | Rust | Before (f89ac31c) | + scratch (725b7991) | + plain hooks (57a66fdd) |
+| Cold `kestrel check`, 10 interleaved rounds, medians (load 4-6) | Rust | Before (f89ac31c) | + scratch (725b7991) | + plain hooks (57a66fdd) |
 |---|---|---|---|---|
 | pilot wall / CPU | 0.36 s / 3.40 s | 0.41 s / 3.99 s | 0.40 s / 3.96 s | **0.41 s / 3.98 s** |
 | pilot allocated / objects | | 2,298 MB / 21.13M | 2,312 MB / 20.75M | **2,282 MB / 20.37M** |
@@ -2956,8 +2956,8 @@ race tests. P0 measures what decides the gated parts and fixes one waste.
 **The store chunk race (563522e7).** `sema.store` allocates its 4,096-slot chunks lazily; every
 goroutine reaching a new chunk at once allocated one (a `TypeData` chunk is 256 KiB) and all
 but the winner of the CompareAndSwap dropped theirs. A leaf mutex now serializes the chunk
-allocation; lookups stay lock-free. Cold `ktrs check`, interleaved, medians (wall, CPU, RSS:
-10 rounds; allocation: 5 rounds of `KTRS_MEMSTATS`):
+allocation; lookups stay lock-free. Cold `kestrel check`, interleaved, medians (wall, CPU, RSS:
+10 rounds; allocation: 5 rounds of `KESTREL_MEMSTATS`):
 
 | | pilot before / after | Exposed before / after | komga before / after |
 |---|---|---|---|
@@ -2969,7 +2969,7 @@ allocation; lookups stay lock-free. Cold `ktrs check`, interleaved, medians (wal
 
 Wall, CPU and RSS are within noise (RSS varies by hundreds of MB between runs).
 
-**Counters (`KTRS_PERF_COUNTERS=1`, `internal/perfcount`)**, one cold run each (12 threads):
+**Counters (`KESTREL_PERF_COUNTERS=1`, `internal/perfcount`)**, one cold run each (12 threads):
 
 | | pilot | Exposed | komga |
 |---|---|---|---|
@@ -3034,8 +3034,8 @@ own copy), the Java facade's class and declaration builds, and the library provi
 lookups. Lost builds (komga): facade 27% -> 0%, binary models 31% -> 0%, declarations 7% ->
 0.2%, library lookups 7% -> 1.3%.
 
-Cold `ktrs check`, P0 (72f07856) against P1 (d01706ec), interleaved, medians (wall, CPU, RSS:
-10 rounds; allocation: 3 rounds of `KTRS_MEMSTATS`; live heap: `inuse_space` after the final
+Cold `kestrel check`, P0 (72f07856) against P1 (d01706ec), interleaved, medians (wall, CPU, RSS:
+10 rounds; allocation: 3 rounds of `KESTREL_MEMSTATS`; live heap: `inuse_space` after the final
 GC, MiB as pprof prints it):
 
 | | pilot P0 / P1 | Exposed P0 / P1 | komga P0 / P1 |
@@ -3088,7 +3088,7 @@ again (Exposed: 6% more instructions, CPU 6.28 -> 6.48 s, although the member sc
 fell 104 -> 36 MiB); memoizing the end of the chain did not help. One slice per name keeps the
 lookup a map hit.
 
-Cold `ktrs check`, P1 (5e45ccc1) against P2 (42e4287e), interleaved, medians (wall, CPU, RSS:
+Cold `kestrel check`, P1 (5e45ccc1) against P2 (42e4287e), interleaved, medians (wall, CPU, RSS:
 10 rounds; allocation: 3 rounds; live heap and the member scope's flat share of it:
 `inuse_space` after the final GC, MiB as pprof prints them):
 
@@ -3108,7 +3108,7 @@ projects) is byte-identical to P1's, at 1 and 12 threads; the checker suite stay
 822b40a1, not merged). FirNotImplementedOverrideChecker reports only on names with a
 delegated, intersection-override or abstract member, so it looked only at the names a class
 declares, names reaching it from two or more supertype scopes and names its supertype scopes
-have such members of (a summary per supertype scope); `KTRS_VERIFY_SCOPE_SUMMARY=1` ran both
+have such members of (a summary per supertype scope); `KESTREL_VERIFY_SCOPE_SUMMARY=1` ran both
 scans and found no difference on the checker suite and the three projects at 1 and 12
 threads. It gains nothing (Exposed CPU 6.25 -> 6.27 s, 0.5B more instructions; pilot 3.82 ->
 3.88 s): the multiple-defaults and implementation-mismatch checkers walk every name of every
@@ -3146,7 +3146,7 @@ GC of a heap profile).
 during the run) is reported; no type-check result of the run, and no lint result of the file,
 is cached. Cache hits read nothing more than before: the warm path is unchanged.
 
-Cold and warm `ktrs check`, P2 (1945bbb5) against P3 (c4f2002a), interleaved, medians (cold
+Cold and warm `kestrel check`, P2 (1945bbb5) against P3 (c4f2002a), interleaved, medians (cold
 wall, CPU, RSS: 10 rounds; unchanged, body and signature edits: 10 rounds; allocation: 3
 rounds; live heap: `inuse_space` after the final GC):
 
@@ -3189,14 +3189,14 @@ resolved, never a released one. Residency is a state machine under the file's lo
 (`hir.File.Body`, `Phase.Resolved`, `FileResults`), so an unknown reader ends the run with an
 internal error (exit 2) instead of a wrong result. No release with `--fix` (its typed lint runs
 after the phase) or when an active rule reads other files' bodies
-(`SuspendFunWithCoroutineScopeReceiver`, through InspectDeclaration). `KTRS_DISABLE_BODY_EVICT=1`
+(`SuspendFunWithCoroutineScopeReceiver`, through InspectDeclaration). `KESTREL_DISABLE_BODY_EVICT=1`
 keeps every body: outputs equal on the three projects at 1 and 12 threads. A test runs the
 cross-file readers (constant evaluation and annotation arguments, initializer kinds, defaults,
 contracts, an implicit-type cycle) after the file defining them was released, and fails (a
 panic) when a body they read is not pinned (checked by unpinning the property initializers).
 The checker suite does not go through the pipelined check, so it does not exercise the release.
 
-Cold `ktrs check`, P3 (6d641032) against PR-4a (824de322), interleaved, medians (wall, CPU, RSS:
+Cold `kestrel check`, P3 (6d641032) against PR-4a (824de322), interleaved, medians (wall, CPU, RSS:
 10 rounds; allocation: 3 rounds; live heap and the flat share of `internal/hir` and
 `resolve/body` in it: `inuse_space` after the final GC, MiB as pprof prints them):
 
@@ -3253,15 +3253,15 @@ list, resets it after each top-level declaration of its file and when it is done
 it back; the free list is dropped after the body phase. Contract: no pointer into the arenas
 survives a reset. The only reference a published body held (the call diagnostic of an error
 reference, read only while its body is resolved) is dropped by `Publish`; the transformer's
-own state dies with it. `KTRS_ARENA_POISON=1` clears freed objects and never reuses their
-memory; `KTRS_DISABLE_ARENA_REUSE=1` gives fresh arenas, never reset. `TestArenaPoisonMatches`
+own state dies with it. `KESTREL_ARENA_POISON=1` clears freed objects and never reuses their
+memory; `KESTREL_DISABLE_ARENA_REUSE=1` gives fresh arenas, never reset. `TestArenaPoisonMatches`
 compares poisoned reuse with no reuse. Resetting during call completion makes it fail and
 makes the conformance suite crash 2,492 tests under poison, so the check catches stale use.
 The released design is unchanged under poison on the conformance suite (9,145 tests, FP 3 /
 FN 2) and on the three oracle workloads without a JDK (49k-507k lines of diagnostics,
 byte-identical). `oracle.sh` passes on the three workloads against 2e81c3af with a JDK.
 
-Cold `ktrs check`, before this part (P4 part 1, 2e81c3af) against d8ff9590, interleaved, medians
+Cold `kestrel check`, before this part (P4 part 1, 2e81c3af) against d8ff9590, interleaved, medians
 (wall, CPU, RSS: 10 rounds; allocation and objects: 3 rounds; live heap: `inuse_space` after
 the final GC):
 
@@ -3282,7 +3282,7 @@ of it) and with it the peak RSS (which follows the allocation since the last GC 
 varied by up to 5% between runs of one binary under the load of this machine, too much to
 pin down komga's +2.3% CPU.
 
-**PR-5c measured (type census, `KTRS_PERF_COUNTERS=1`).** Encoding took the type variable and
+**PR-5c measured (type census, `KESTREL_PERF_COUNTERS=1`).** Encoding took the type variable and
 stub types out of the global table: pilot 336k -> 213k types, Exposed 606k -> 456k, komga 547k
 -> 374k (-37%, -25%, -32%; 1k of attribute-carrying ones stay). What is left for an
 inference-local table is the types that contain a type variable: 98,759 (46.5%, about
@@ -3319,8 +3319,8 @@ memory, which a check never reaches: between collections the heap grew to 5x its
 and that was the peak RSS. The limit now follows the live heap after every collection,
 `GOMEMLIMIT = min(maxCap, max(minCap, k x live))` (`/gc/heap/live:bytes`, read on a finalizer
 sentinel re-armed per cycle; maxCap stays half the physical or cgroup memory), and GOGC
-decides below it. `KTRS_GCPOLICY=gogc=,k=,min=` sets the parameters for measurement, and
-`KTRS_MEMSTATS` prints the runtime's memory (peak HeapInuse at the end of a collection,
+decides below it. `KESTREL_GCPOLICY=gogc=,k=,min=` sets the parameters for measurement, and
+`KESTREL_MEMSTATS` prints the runtime's memory (peak HeapInuse at the end of a collection,
 HeapSys and HeapReleased at exit).
 
 Pareto sweep: GOGC 200 / 400 / 800 x k off / 1.5 / 2 / 3 / 4 x minCap 256 MiB / 512 MiB / 1
@@ -3348,7 +3348,7 @@ HeapSys 1,393 -> 1,009 / 1,932 -> 1,532 / 1,324 -> 1,234 MB. Over both runs: wal
 / +1.1%, RSS -27 / -18 / -11%. Its neighbour GOGC 400, k 3, 1 GiB averaged +2.1% and +2.2%
 on two workloads.
 
-**The plan's result: 5a1d93c5 against 2371702e.** Cold `ktrs check`, interleaved, medians (wall,
+**The plan's result: 5a1d93c5 against 2371702e.** Cold `kestrel check`, interleaved, medians (wall,
 CPU, RSS, warm: 10 rounds; allocation and objects: 3 rounds; live heap: `inuse_space` after the
 final GC; warm: the cache of the same binary, nothing edited, and the body edit of detekt-api
 `Rule.kt`), with a JDK; `oracle.sh` passes between the two:
@@ -3374,7 +3374,7 @@ them, and wall time is where it was.
 ## Wave 2, W0 (gate measurements) and W1a (`TypeId.Data` inlines again)
 
 Wave 2 cuts instructions and algorithmic work for wall time (plan: W0 measures, then W1-W6 by
-their gates). W0 adds the counters below (4b597bed, all behind `KTRS_PERF_COUNTERS`; timers of
+their gates). W0 adds the counters below (4b597bed, all behind `KESTREL_PERF_COUNTERS`; timers of
 functions called millions of times sample 1/64 of the calls, scaled, with the clock reads' own
 time taken off; times are inclusive, so they bound a pillar's gain from above). Counter runs are
 slower than plain runs; the shares are of their own process CPU.
@@ -3384,8 +3384,8 @@ instructions of `/usr/bin/time -l`, against eb455b67 with the W0 counters off):*
 
 | change | pilot | Exposed | komga |
 |---|---|---|---|
-| P7 GC policy (against `KTRS_GCPOLICY=gogc=400,k=0`) | +2.1% instr, +2.5% CPU | +4.8%, +4.6% | +5.5%, +3.8% |
-| P5b arena reuse (against `KTRS_DISABLE_ARENA_REUSE=1`) | +1.0%, 0.0% | -0.7%, -1.1% | -1.2%, -2.2% |
+| P7 GC policy (against `KESTREL_GCPOLICY=gogc=400,k=0`) | +2.1% instr, +2.5% CPU | +4.8%, +4.6% | +5.5%, +3.8% |
+| P5b arena reuse (against `KESTREL_DISABLE_ARENA_REUSE=1`) | +1.0%, 0.0% | -0.7%, -1.1% | -1.2%, -2.2% |
 | PR-5a (69218c64 against 00f9597e, binaries of P5) | +6.4% instr | +5.6% | +5.3% |
 
 PR-5a is the largest share (most of it the calls to the no longer inlined `Data`), then P7's
@@ -3447,7 +3447,7 @@ the counters), and they read them through `Value`. `Kind` (41), `Attrs` (70),
 `typesystem.FlexibleBounds` (62) inline again (`TestHotAccessorsInline`).
 
 eb455b67 against W1a, 10 interleaved cold rounds (wall, CPU, RSS: interquartile means), 3 rounds
-each of 1 thread and of `KTRS_MEMSTATS`; `oracle.sh` passes between the two:
+each of 1 thread and of `KESTREL_MEMSTATS`; `oracle.sh` passes between the two:
 
 | | pilot | Exposed | komga |
 |---|---|---|---|
@@ -3507,7 +3507,7 @@ types. 1-thread instructions moved -0.15% to +0.41%.
     (functions included), together with the getters of a synthetic property;
   - a dynamic scope, which always answers yes.
 
-  Qualifier receivers keep their tasks. `KTRS_VERIFY_TOWER_FUSION=1` makes the predicted tasks
+  Qualifier receivers keep their tasks. `KESTREL_VERIFY_TOWER_FUSION=1` makes the predicted tasks
   anyway and panics if one finds something; none did over the test suite, the conformance
   suite and the three workloads. Exposed went from 132k to 104k invoke tasks.
 - *Measured, not adopted (W2c):* asking the receiver's member scope for properties of the
@@ -3515,7 +3515,7 @@ types. 1-thread instructions moved -0.15% to +0.41%.
   against -1.7% / -1.5%).
 
 10 interleaved cold rounds (wall, CPU: interquartile means; RSS: median), 5 rounds at 1
-thread, 3 rounds of `KTRS_MEMSTATS`, one live heap profile; fc3e2cc3 (W1a) -> 464ec53b (W1b) ->
+thread, 3 rounds of `KESTREL_MEMSTATS`, one live heap profile; fc3e2cc3 (W1a) -> 464ec53b (W1b) ->
 a9078eb7 (W2). `oracle.sh` passes between fc3e2cc3 and a9078eb7:
 
 | | pilot | Exposed | komga |
@@ -3537,7 +3537,7 @@ established.
 ## Wave 2, batch 2: W2c review fixes, W3 (supertypes, hooks), W4 (checkers)
 
 **W2c review fixes.**
-- *a13d71e5.* `KTRS_VERIFY_TOWER_FUSION` checks the collector state before successful
+- *a13d71e5.* `KESTREL_VERIFY_TOWER_FUSION` checks the collector state before successful
   candidates and forwarded diagnostics are cleared: a predicted-empty task that consumed any
   candidate panics.
 - *b8078018.* The explicit receiver probe also asks the original type's scope of a stable smart
@@ -3554,7 +3554,7 @@ established.
   An alias on the right-hand side is never decided: `Alias<T> = Pair<String, T>` keeps `String`
   under star projection, so it falls back to the checker. `TestStarProjectedSubtypeByHierarchy`
   covers that case, including `Pair<Int, Int>` against `Alias<*>`.
-  `KTRS_VERIFY_HIERARCHY=1` compares every decided answer with the old path; there were no
+  `KESTREL_VERIFY_HIERARCHY=1` compares every decided answer with the old path; there were no
   mismatches over the tests, the conformance suite and the three workloads. 1-thread
   instructions: -1.20 / -1.70 / -2.68%.
 - *W3c, measured, not adopted (`agatan/w3c-devirt-parked`).* `NoHooks` calls were already
@@ -3584,7 +3584,7 @@ established.
   counters, larger than any of the seven inheritance checkers except one) returns early for a
   call with no written type arguments if all its type parameters are bounded only by `Any?`
   and its inferred arguments carry no source. That spares interning a copy of each inferred
-  argument with a source attached. `KTRS_VERIFY_W4_CHECKERS=1` runs the full check wherever the
+  argument with a source attached. `KESTREL_VERIFY_W4_CHECKERS=1` runs the full check wherever the
   summary skipped it, and panics if the check reports anything. It reported nothing over the
   conformance suite and the three workloads. The checker's time on Exposed went from 37.5 to
   24.3 ms. Instructions: Exposed -0.18 to -0.65% over three A/Bs, pilot -0.08 to +0.31%. The
@@ -3592,10 +3592,10 @@ established.
   counters) are not built.
 
 10 interleaved cold rounds (wall and CPU: interquartile means; RSS: median), 10 rounds at 1
-thread (median), 3 rounds of `KTRS_MEMSTATS` (median), one live heap profile per binary.
+thread (median), 3 rounds of `KESTREL_MEMSTATS` (median), one live heap profile per binary.
 Builds: c01b4fd0 (batch 1) -> a09b5200 (W3) -> 25f3e55a (W4). `oracle.sh` passes between
 c01b4fd0 and 25f3e55a. The conformance suite gives 9,145 tests at FP 3 / FN 2 / CRASH 0 /
-VERDICT 0 with `KTRS_VERIFY_HIERARCHY=1 KTRS_VERIFY_W4_CHECKERS=1`.
+VERDICT 0 with `KESTREL_VERIFY_HIERARCHY=1 KESTREL_VERIFY_W4_CHECKERS=1`.
 
 | | pilot | Exposed | komga |
 |---|---|---|---|
@@ -3673,7 +3673,7 @@ barrier build and 5a1d93c5.
 **Wave 2 against `origin/main` (5a1d93c5) and the zero-base plan's start, final HEAD 7adc4c16.**
 - 10 interleaved cold rounds: wall and CPU are interquartile means, max RSS (`time -l`) a median.
 - 10 rounds at 1 thread (medians); IPC is instructions over cycles elapsed.
-- 3 rounds of `KTRS_MEMSTATS` with the OS peak memory footprint (medians), and one live heap
+- 3 rounds of `KESTREL_MEMSTATS` with the OS peak memory footprint (medians), and one live heap
   profile per binary.
 - Warm: 20 interleaved cached runs, each binary's cache refilled before its run (interquartile
   means, timed in-process; bench.sh rounds them to 10 ms).
@@ -3704,9 +3704,9 @@ removed were mostly cheap hits in memo tables and name sets. The consensus targe
 ## Wave 3, W3-P0: what the peak holds, and the gates
 
 **Tooling (9b8a1ff3, 2e8d0d1d).**
-- `KTRS_MEMPROFILE_AT=body-end` writes the `KTRS_MEMPROFILE` heap profile at the end of the
+- `KESTREL_MEMPROFILE_AT=body-end` writes the `KESTREL_MEMPROFILE` heap profile at the end of the
   body phase, after a collection, while the phase is still held.
-- With `KTRS_PERF_COUNTERS`, the type check also lists the bodies still resident at that point,
+- With `KESTREL_PERF_COUNTERS`, the type check also lists the bodies still resident at that point,
   grouped by owning declaration.
 
 **The peak, measured.** All profiles were taken at rate 512, cold, at 4581ef9c.
@@ -3715,7 +3715,7 @@ removed were mostly cheap hits in memo tables and name sets. The consensus targe
 |---|---|---|---|
 | live after the last `gctrace` cycle in the body phase | 457 MB | 738 MB | 503 MB |
 | live at body end (`inuse_space` after a GC) | **431 MiB** | **595 MiB** | **392 MiB** |
-| live at exit (`KTRS_MEMPROFILE` at exit) | 375 MiB | 475 MiB | 346 MiB |
+| live at exit (`KESTREL_MEMPROFILE` at exit) | 375 MiB | 475 MiB | 346 MiB |
 | body end minus exit | 56 MiB (syntax 50) | 120 MiB (syntax 92, dfa 15) | 46 MiB (syntax 43) |
 
 The missing ~280 MB on Exposed (738 MB against the exit profile) has two parts.
@@ -3791,7 +3791,7 @@ released bodies of its file. The release frees the arrays it replaces, but not t
 - What a parity-safe fix is worth on komga (10 rounds, with the parity-breaking variant): wall
   0.380 -> 0.378 s, CPU 3.447 -> 3.388 s (-1.7%), allocation 2,020 -> 1,921 MB (-5%), RSS
   unchanged.
-- Low priority. The likely cause is that ktrs stacks substitution overrides of substituted
+- Low priority. The likely cause is that kestrel stacks substitution overrides of substituted
   members where FIR substitutes from the base declaration.
 
 **Gate counters.**
@@ -3834,7 +3834,7 @@ The four batch 1 items were each measured on their own, against b9f145ac (W3-P0)
 - Interned types carried TypeFlags (type parameter, type variable or stub, captured,
   flexible, error, anywhere in the type).
 - The type parameter substitutor, and the type variable one when its keys are all variables,
-  stubs or parameters, returned at once for a type without them. `KTRS_VERIFY_TYPE_FLAGS`
+  stubs or parameters, returned at once for a type without them. `KESTREL_VERIFY_TYPE_FLAGS`
   ran the walk for every skipped type; it never substituted.
 - Result over 10 rounds (1-thread instructions): pilot +0.01%, Exposed -0.21%, komga 0.00%.
   The 40-45% ground calls counted in W3-P0 were the cheap ones. No `IsSubtypeOfFull`
@@ -3855,7 +3855,7 @@ can report.
   - an intersection of members of several direct supertypes.
 - Classes with delegation, or with a supertype that is not a class, keep every name. The order
   of the names, and so of the reports, is unchanged.
-- *Verification.* `KTRS_VERIFY_OVERRIDE_PRUNE=1` also runs every name. It caught the first
+- *Verification.* `KESTREL_VERIFY_OVERRIDE_PRUNE=1` also runs every name. It caught the first
   version, which missed a supertype's intersection override of an abstract class member and
   an interface default (`java8Overrides/abstractBaseClassMemberNotImplemented.kt`); that is
   fixed in 115b18be.
@@ -3877,7 +3877,7 @@ include no class of the project's sources.
 
 10 interleaved cold rounds, b9f145ac against 115b18be (E3 and B4). `oracle.sh` passes against
 b9f145ac. Conformance gives FP 3 / FN 2 / CRASH 0 / VERDICT 0, also under
-`KTRS_VERIFY_OVERRIDE_PRUNE=1`.
+`KESTREL_VERIFY_OVERRIDE_PRUNE=1`.
 
 | | pilot | Exposed | komga |
 |---|---|---|---|
@@ -3944,7 +3944,7 @@ Every lower limit costs wall time, so the policy stays. The RSS targets (900 / 1
 are not reached: peak RSS is about 2.9-3.4x the live heap at body end.
 
 **Batch 2: b61a1470 -> bb7a0268 (review fixes) -> 6699bf0c (A2) -> e36c5832 (B1).** 10
-interleaved cold rounds (wall and CPU: IQM; RSS: median), 3 rounds of `KTRS_MEMSTATS` with
+interleaved cold rounds (wall and CPU: IQM; RSS: median), 3 rounds of `KESTREL_MEMSTATS` with
 the OS peak footprint, and one body-end heap profile per binary.
 
 | | pilot | Exposed | komga |
@@ -3957,11 +3957,11 @@ the OS peak footprint, and one body-end heap profile per binary.
 | allocated | 1,714 / 1,712 / 1,728 / 1,699 MB | 2,719 / 2,737 / 2,737 / 2,712 MB | 2,034 / 2,031 / 2,039 / 2,076 MB |
 
 **Against `origin/main` (5a1d93c5).**
-- Same methods; end-of-run live is `KTRS_MEMPROFILE` at exit.
+- Same methods; end-of-run live is `KESTREL_MEMPROFILE` at exit.
 - Warm: 20 interleaved cached runs, timed in-process.
 - `oracle.sh` 5a1d93c5 vs e36c5832 passes on the three workloads.
 - Conformance gives FP 3 / FN 2 / CRASH 0 / VERDICT 0, also under
-  `KTRS_VERIFY_OVERRIDE_PRUNE=1`.
+  `KESTREL_VERIFY_OVERRIDE_PRUNE=1`.
 
 | | pilot | Exposed | komga |
 |---|---|---|---|
@@ -3978,8 +3978,8 @@ the OS peak footprint, and one body-end heap profile per binary.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
-1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
-   (`ktrs_resolve/src/java`), scopes, the type resolver, sessions and the header phases (oracle:
+1. Port the rest of `kestrel_resolve` and `kestrel_semantic` on the HIR: part 2 is the Java facade
+   (`kestrel_resolve/src/java`), scopes, the type resolver, sessions and the header phases (oracle:
    `conformance_header` diagnostics); then bodies, calls, inference, DFA and checkers. The oracle
    compares diagnostics on the everyday corpus and the conformance baselines; the upstream
    check is kotlinc's diagnostics test data.

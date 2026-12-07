@@ -33,7 +33,7 @@ for w in "$@"; do
     for side in base cand; do
       if [ $side = base ]; then bin=$base; else bin=$cand; fi
       for step in cold warm; do
-        [ $step = cold ] && rm -rf "$w/build/ktrs/go-cache"
+        [ $step = cold ] && rm -rf "$w/build/kestrel/go-cache"
         f="$d/$step-$side-$fmt"
         "$bin" check "$w" --format=$fmt > "$f.out" 2> "$f.err"
         echo $? > "$f.rc"
@@ -85,11 +85,11 @@ PY
     then
       echo "FIX skipped ($side): the copy has links leading outside it"; fail=1; continue
     fi
-    rm -rf "$c/build/ktrs/go-cache"
+    rm -rf "$c/build/kestrel/go-cache"
     # The model names files by absolute path: point it at the copy (both spellings of the
     # workload's path), and never run --fix while it still names the original (that would
     # rewrite the workload itself) or when the rewrite failed.
-    if ! python3 -I - "$c/build/ktrs/model.json" "$w" "$wr" "$c" <<'PY'
+    if ! python3 -I - "$c/build/kestrel/model.json" "$w" "$wr" "$c" <<'PY'
 import sys
 model, logical, real, copy = sys.argv[1:]
 text = open(model).read()
@@ -104,7 +104,7 @@ PY
     fi
     # --fix writes through symbolic links and to every source the model names: refuse a copy
     # with a link leaving it, or a model naming a source, project or config path outside it.
-    if ! python3 -I - "$c/build/ktrs/model.json" "$c" <<'PY'
+    if ! python3 -I - "$c/build/kestrel/model.json" "$c" <<'PY'
 import json, os, sys
 model, copy = sys.argv[1], os.path.realpath(sys.argv[2])
 def inside(p):

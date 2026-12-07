@@ -1,7 +1,7 @@
 package sema
 
 // Global symbol arenas: FIR symbols plus the declaration data the resolver needs (port of
-// crates/ktrs_sema/src/symbols.rs).
+// crates/kestrel_sema/src/symbols.rs).
 //
 // Symbols of every origin (Kotlin source, Kotlin binaries through metadata, Java binaries,
 // built-ins, compiler-plugin generated) share one representation, so that scopes and the call

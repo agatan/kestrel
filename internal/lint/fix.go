@@ -1,6 +1,6 @@
 package lint
 
-// Autocorrection of custom rules (ktrs-rules.yml `fix:`, script `ctx.report(node, message,
+// Autocorrection of custom rules (kestrel-rules.yml `fix:`, script `ctx.report(node, message,
 // fix)`). A custom fix is a set of text edits plus imports to add; it goes through the same
 // pipeline as the fixes of built-in rules (Finding.Edits, ApplyEdits), marked atomic: its edits
 // apply all together or not at all.
@@ -14,7 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // validateFixEdits checks the edits of one fix against the file text: offsets within the text

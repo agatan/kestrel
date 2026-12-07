@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
 )
 
 func set(v int32) proto.Opt[int32] { return proto.Opt[int32]{V: v, Set: true} }

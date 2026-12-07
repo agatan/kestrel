@@ -6,7 +6,7 @@ package lint
 import (
 	"github.com/dop251/goja"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 func (e *scriptEngine) baseNatives(set func(string, func(goja.FunctionCall) goja.Value), node func(goja.FunctionCall, int) NodeID) {

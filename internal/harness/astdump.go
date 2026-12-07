@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 // out is the AST dump buffer: `<node> <Type.accessor> <value>` per line, values formatted as in
-// crates/ktrs_oracle/src/dv.rs.
+// crates/kestrel_oracle/src/dv.rs.
 type out struct{ b []byte }
 
 func (o *out) head(i int, name string) {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ConstraintKind is ConstraintKind.

@@ -13,7 +13,7 @@ package flight
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/goroutine"
+	"github.com/agatan/kestrel/internal/goroutine"
 )
 
 // graph is the waits-for relation of the goroutines blocked in Wait: each waiting goroutine's

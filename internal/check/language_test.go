@@ -3,7 +3,7 @@ package check
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/project"
+	"github.com/agatan/kestrel/internal/project"
 )
 
 // kotlinc 2.4.21 enables UnnamedLocalVariables with a return value checker that is not

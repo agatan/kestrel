@@ -1,13 +1,13 @@
 package inference
 
 // Port of TypeVariableDependencyInformationProvider.kt via
-// crates/ktrs_resolve/src/inference/dependency_provider.rs.
+// crates/kestrel_resolve/src/inference/dependency_provider.rs.
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type varSet = map[sema.TypeVarId]struct{}

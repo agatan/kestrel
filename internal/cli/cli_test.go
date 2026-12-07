@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 func TestCheckJSONOnBadArguments(t *testing.T) {
@@ -19,7 +19,7 @@ func TestCheckJSONOnBadArguments(t *testing.T) {
 	}
 }
 
-// ktrs lint --baseline: the baselined finding is not reported, the others are; a missing file
+// kestrel lint --baseline: the baselined finding is not reported, the others are; a missing file
 // suppresses nothing (with a warning), a malformed one is an error.
 func TestLintBaseline(t *testing.T) {
 	dir := t.TempDir()
@@ -150,7 +150,7 @@ func TestBadArgumentsExit2(t *testing.T) {
 	}
 }
 
-// `--` ends the options of ktrs lint: a path after it may start with `-`.
+// `--` ends the options of kestrel lint: a path after it may start with `-`.
 func TestLintEndOfOptions(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "-dash.kt"), []byte("package com.example\n"), 0o644); err != nil {

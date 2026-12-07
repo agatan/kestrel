@@ -5,7 +5,7 @@ package lint
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 var chainableExpression = NewKindSet(ARRAY_ACCESS_EXPRESSION, BINARY_WITH_TYPE, CALL_EXPRESSION, DOT_QUALIFIED_EXPRESSION, IF,

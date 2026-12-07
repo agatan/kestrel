@@ -4,7 +4,7 @@ package lint
 //
 // A pattern is Kotlin source where $NAME stands for any single node and $$$NAME for any sequence
 // of nodes (e.g. arguments). $_ matches without binding. The pattern is parsed once with the
-// ktrs parser into a PSI-shaped tree and matched structurally against file trees: node kinds and
+// kestrel parser into a PSI-shaped tree and matched structurally against file trees: node kinds and
 // token texts must be equal; whitespace and comments are ignored, and so are commas in
 // argument/parameter lists. A metavariable used twice must match equal text.
 
@@ -13,12 +13,12 @@ import (
 	"slices"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 const (
-	mvSingle = "__ktrs_mv_"
-	mvMulti  = "__ktrs_mvs_"
+	mvSingle = "__kestrel_mv_"
+	mvMulti  = "__kestrel_mvs_"
 )
 
 // pattern is a compiled pattern.
@@ -134,7 +134,7 @@ func parsePattern(src string) (*pattern, error) {
 		return nil, err
 	}
 	// As a statement inside a function body.
-	tree, err := ParseFile([]byte("fun __ktrs_pattern() {\n" + text + "\n}\n"))
+	tree, err := ParseFile([]byte("fun __kestrel_pattern() {\n" + text + "\n}\n"))
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func newPattern(t *Tree, root NodeID) *pattern {
 	var required []string
 	for n, e := root, t.SubtreeEnd(root); n < e; n++ {
 		k := t.Kind(n)
-		if (k == IDENTIFIER || k.IsKeyword()) && !strings.HasPrefix(t.Str(n), "__ktrs_mv") {
+		if (k == IDENTIFIER || k.IsKeyword()) && !strings.HasPrefix(t.Str(n), "__kestrel_mv") {
 			required = append(required, t.Str(n))
 		}
 	}

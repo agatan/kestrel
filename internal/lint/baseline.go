@@ -1,12 +1,12 @@
 package lint
 
 // Baselines: findings a baseline lists are not reported. Two formats are read, chosen by the
-// content: ktrs's own (JSON, written by --write-baseline: entries of rule, file relative to
+// content: kestrel's own (JSON, written by --write-baseline: entries of rule, file relative to
 // the project and detekt's entity signature, so they survive edits that move lines), and
-// detekt's baseline.xml, a port of crates/ktrs/src/baseline.rs, itself of
+// detekt's baseline.xml, a port of crates/kestrel/src/baseline.rs, itself of
 // detekt-core/src/main/kotlin/dev/detekt/core/baseline (DefaultBaseline, BaselineFormat;
 // Copyright detekt contributors, Apache License 2.0; modified: translated to Rust, then to Go).
-// ktrs additions: writing baselines and the entries that suppressed nothing (Stale,
+// kestrel additions: writing baselines and the entries that suppressed nothing (Stale,
 // --fail-on-stale-baseline).
 
 import (
@@ -29,9 +29,9 @@ import (
 // finding, so an entry listed n times (count n) needs n findings to be fully used.
 type Baseline struct {
 	Path string
-	// detekt: detekt's XML format, keyed by Issue.BaselineID; else ktrs's, keyed by entryOf.
+	// detekt: detekt's XML format, keyed by Issue.BaselineID; else kestrel's, keyed by entryOf.
 	detekt bool
-	// base is the directory the files of ktrs's format are relative to.
+	// base is the directory the files of kestrel's format are relative to.
 	base string
 	// entries are the number of entries of each key.
 	entries map[string]int
@@ -51,7 +51,7 @@ type findingID struct {
 	line, column, endLine, endColumn uint32
 }
 
-// LoadBaseline reads a baseline: detekt's XML when the file starts with `<`, else ktrs's
+// LoadBaseline reads a baseline: detekt's XML when the file starts with `<`, else kestrel's
 // format, whose files are relative to base (the project directory).
 func LoadBaseline(path, base string) (*Baseline, error) {
 	text, err := os.ReadFile(path)
@@ -72,12 +72,12 @@ func LoadBaseline(path, base string) (*Baseline, error) {
 	return b, nil
 }
 
-// nativeBaselineVersion is the version of ktrs's baseline format.
+// nativeBaselineVersion is the version of kestrel's baseline format.
 const nativeBaselineVersion = 1
 
-// nativeBaseline is ktrs's baseline document.
+// nativeBaseline is kestrel's baseline document.
 type nativeBaseline struct {
-	Version *int          `json:"ktrsBaseline"`
+	Version *int          `json:"kestrelBaseline"`
 	Issues  []nativeEntry `json:"issues"`
 }
 
@@ -99,25 +99,25 @@ func parseNativeBaseline(text []byte) (*Baseline, error) {
 	d := json.NewDecoder(bytes.NewReader(text))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("not a ktrs baseline (JSON) or a detekt baseline (XML): %w", err)
+		return nil, fmt.Errorf("not a kestrel baseline (JSON) or a detekt baseline (XML): %w", err)
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return nil, errors.New("malformed ktrs baseline: content after the document")
+		return nil, errors.New("malformed kestrel baseline: content after the document")
 	}
 	if doc.Version == nil || *doc.Version != nativeBaselineVersion {
-		return nil, fmt.Errorf(`not a ktrs baseline of version %d ("ktrsBaseline": %d)`, nativeBaselineVersion, nativeBaselineVersion)
+		return nil, fmt.Errorf(`not a kestrel baseline of version %d ("kestrelBaseline": %d)`, nativeBaselineVersion, nativeBaselineVersion)
 	}
 	b := &Baseline{entries: map[string]int{}}
 	for _, e := range doc.Issues {
 		if e.Rule == "" || e.File == "" || e.Count < 0 {
-			return nil, fmt.Errorf("malformed ktrs baseline entry %+v: rule and file are required, count is positive", e)
+			return nil, fmt.Errorf("malformed kestrel baseline entry %+v: rule and file are required, count is positive", e)
 		}
 		b.entries[e.key()] += max(e.Count, 1)
 	}
 	return b, nil
 }
 
-// entryOf is the entry of an issue in ktrs's format.
+// entryOf is the entry of an issue in kestrel's format.
 func entryOf(base string, i *Issue) nativeEntry {
 	return nativeEntry{Rule: i.RuleSet + ":" + i.Rule, File: relativeFile(base, i.Path), Signature: i.Signature}
 }
@@ -228,7 +228,7 @@ func (b *Baseline) Suppresses(i *Issue, fixed bool) bool {
 }
 
 // Stale are the entries no finding of the run used, sorted: detekt's ids, or the quoted rule,
-// file and signature of ktrs's format (an entry of count n that m < n findings matched is in
+// file and signature of kestrel's format (an entry of count n that m < n findings matched is in
 // the list n-m times). Meaningful only after a run over every file the baseline covers.
 func (b *Baseline) Stale() []string {
 	b.mu.Lock()
@@ -249,7 +249,7 @@ func WithoutBaselined(issues []Issue, b *Baseline, fixed bool) []Issue {
 }
 
 // WriteBaseline writes the issues to a baseline (--write-baseline): detekt's XML when path ends
-// in `.xml`, else ktrs's format (files relative to base). Findings whose auto-correction was
+// in `.xml`, else kestrel's format (files relative to base). Findings whose auto-correction was
 // written (fixed) are left out, as they are gone; @Suppress-ed findings are never issues. The
 // issues need Signatures. The result is sorted, so the same findings write the same file. It
 // returns the number of findings written. An existing detekt baseline keeps its
@@ -325,7 +325,7 @@ func nativeBaselineText(path, base string, issues []*Issue) ([]byte, error) {
 	// One entry per line: a diff shows the findings added and removed.
 	var out bytes.Buffer
 	fmt.Fprintf(&out, `{
-  "ktrsBaseline": %d,
+  "kestrelBaseline": %d,
   "issues": [`, nativeBaselineVersion)
 	for i, e := range entries {
 		var line bytes.Buffer
@@ -355,7 +355,7 @@ func detektBaselineText(path string, issues []*Issue) ([]byte, error) {
 	var manual []string
 	switch old, err := LoadBaseline(path, ""); {
 	case err == nil && !old.detekt:
-		return nil, fmt.Errorf("%s is a ktrs baseline: write it with a path not ending in .xml (not overwritten)", path)
+		return nil, fmt.Errorf("%s is a kestrel baseline: write it with a path not ending in .xml (not overwritten)", path)
 	case err == nil:
 		manual = old.manual
 	case !errors.Is(err, os.ErrNotExist):

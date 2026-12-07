@@ -15,8 +15,8 @@ package lint
 //	  },
 //	};
 //
-// The Rust ktrs embeds QuickJS; the Go port embeds goja (pure Go), which has no ES modules, so
-// every module is rewritten to a factory function and imports are resolved by ktrs
+// The Rust kestrel embeds QuickJS; the Go port embeds goja (pure Go), which has no ES modules, so
+// every module is rewritten to a factory function and imports are resolved by kestrel
 // (script_modules.go).
 // No engine exists unless scripts are configured: loading the rules creates the first runtime.
 //
@@ -45,11 +45,11 @@ import (
 
 	"github.com/dop251/goja"
 
-	"github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
-// The script rule API on top of the native bridge __k (a copy of crates/ktrs_lint's
+// The script rule API on top of the native bridge __k (a copy of crates/kestrel_lint's
 // script/prelude.js).
 //
 //go:embed script/prelude.js
@@ -61,7 +61,7 @@ var scriptPrelude string
 //go:embed script/node_helpers.js
 var scriptNodeHelpers string
 
-// scriptPreludeGo installs a file's tree from array buffers (the Rust ktrs passes typed arrays
+// scriptPreludeGo installs a file's tree from array buffers (the Rust kestrel passes typed arrays
 // directly).
 const scriptPreludeGo = `
 globalThis.__setTreeBuffers = function (kinds, parents, subtreeEnds, starts, starts16, len, len16) {
@@ -84,18 +84,18 @@ type scriptSet struct {
 	timeout time.Duration
 }
 
-// defaultScriptTimeout bounds one evaluation or dispatch of a script (KTRS_SCRIPT_TIMEOUT, a Go
+// defaultScriptTimeout bounds one evaluation or dispatch of a script (KESTREL_SCRIPT_TIMEOUT, a Go
 // duration, overrides it).
 const defaultScriptTimeout = 30 * time.Second
 
 func scriptTimeout() (time.Duration, error) {
-	v := os.Getenv("KTRS_SCRIPT_TIMEOUT")
+	v := os.Getenv("KESTREL_SCRIPT_TIMEOUT")
 	if v == "" {
 		return defaultScriptTimeout, nil
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("KTRS_SCRIPT_TIMEOUT=%q: not a positive duration", v)
+		return 0, fmt.Errorf("KESTREL_SCRIPT_TIMEOUT=%q: not a positive duration", v)
 	}
 	return d, nil
 }
@@ -109,7 +109,7 @@ var scriptPreludeProgram = sync.OnceValues(func() (*goja.Program, error) {
 // JavaScript exceptions that goja raises as panics outside of a call (a throwing getter read with
 // Object.Get, a throwing Proxy trap) are returned as errors.
 func (set *scriptSet) guarded(vm *goja.Runtime, f func() error) (err error) {
-	t := time.AfterFunc(set.timeout, func() { vm.Interrupt(fmt.Sprintf("timed out after %v (KTRS_SCRIPT_TIMEOUT)", set.timeout)) })
+	t := time.AfterFunc(set.timeout, func() { vm.Interrupt(fmt.Sprintf("timed out after %v (KESTREL_SCRIPT_TIMEOUT)", set.timeout)) })
 	defer func() {
 		t.Stop()
 		vm.ClearInterrupt()

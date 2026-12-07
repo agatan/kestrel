@@ -1,7 +1,7 @@
 package syntax
 
 // IntelliJ ASTNode-style navigation over the flat tree (treeParent, treeNext, treePrev,
-// firstChildNode, prevLeaf, nextLeaf, ...): the port of crates/ktrs_syntax/src/nav.rs, used by
+// firstChildNode, prevLeaf, nextLeaf, ...): the port of crates/kestrel_syntax/src/nav.rs, used by
 // ports of ktlint/detekt rules. Results are (NodeID, bool) where Rust has Option<NodeId>.
 
 // NextSibling is treeNext.

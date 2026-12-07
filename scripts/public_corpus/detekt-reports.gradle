@@ -1,9 +1,9 @@
 // Init script of run.sh's detekt step: enables the checkstyle-format XML report of every detekt
 // task (detekt 1.x: `xml`, 2.x: `checkstyle`) and records where each task writes it, one
-// `<task path> TAB <report file>` line per task, into the file named by -Pktrs.detektReports.
+// `<task path> TAB <report file>` line per task, into the file named by -Pkestrel.detektReports.
 // Nested builds (buildSrc, included builds) run init scripts too, without the property: their
 // tasks are not in the model.
-def recordsPath = gradle.startParameter.projectProperties['ktrs.detektReports']
+def recordsPath = gradle.startParameter.projectProperties['kestrel.detektReports']
 if (recordsPath == null) {
     return
 }

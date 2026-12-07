@@ -1,6 +1,6 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/{expression/java_field_shadowed,
+// Ports of crates/kestrel_resolve/src/checkers/{expression/java_field_shadowed,
 // declaration/property_hides_java_field, expression/protected_companion,
 // expression/java_annotations, expression/jvm_module_accessibility,
 // types/platform_class_mapped} (kotlinc 2.4.21 JVM checkers).
@@ -9,12 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // fieldAccessShadowedByInvisibleKotlinPropertyChecker is

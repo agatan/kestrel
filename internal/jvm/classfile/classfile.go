@@ -3,7 +3,7 @@ package classfile
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 // Access flags (JVMS tables 4.1-B, 4.5-A, 4.6-A, 4.7.6-A, 4.7.24-A).

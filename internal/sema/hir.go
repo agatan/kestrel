@@ -1,6 +1,6 @@
 package sema
 
-// The part of the HIR (crates/ktrs_sema/src/hir.rs) that names, types and symbols use: source
+// The part of the HIR (crates/kestrel_sema/src/hir.rs) that names, types and symbols use: source
 // positions, node ids and declaration enums. The data model of the HIR is package hir.
 
 import (

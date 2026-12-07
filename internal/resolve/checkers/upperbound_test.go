@@ -3,8 +3,8 @@ package checkers
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // The early return of the upper bound check of a call is taken for exactly [Any?] bounds: no

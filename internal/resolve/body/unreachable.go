@@ -13,8 +13,8 @@ package body
 // source range when the diagnostics are rendered, where the syntax tree is known.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // nodeFir is CFGNode.fir for the kinds that can be reported (not AlwaysReachableNodeMarkers,

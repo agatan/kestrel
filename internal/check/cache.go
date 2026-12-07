@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agatan/ktrs/internal/project"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/project"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
-// The persistent cache of `ktrs check` (`<project>/build/ktrs/go-cache/`; the name kept the
-// caches of the former Rust ktrs, build/ktrs/cache, apart). A session's type-check report is reused only when
-// its fingerprint is unchanged: the fingerprint covers the ktrs executable, the JDK image, the
+// The persistent cache of `kestrel check` (`<project>/build/kestrel/go-cache/`; the name kept the
+// caches of the former Rust kestrel, build/kestrel/cache, apart). A session's type-check report is reused only when
+// its fingerprint is unchanged: the fingerprint covers the kestrel executable, the JDK image, the
 // compilation's settings, the contents of its Kotlin and Java sources, the metadata of its
 // binary classpath, and the declaration-level text (abiKey; Java sources: their content) of
 // the sources of the sessions it depends on, transitively. File metadata (device, inode, size,
@@ -30,7 +30,7 @@ import (
 
 // cacheFormat is bumped when the meaning of cached values changes without a change of the
 // executable.
-const cacheFormat = "ktrs-go-check-cache-1"
+const cacheFormat = "kestrel-go-check-cache-1"
 
 // Key is a 128-bit hash (SHA-256, truncated).
 type Key [16]byte
@@ -134,12 +134,12 @@ func statInto(path string, h *hasher, visiting map[[2]uint64]bool) error {
 	return nil
 }
 
-// environmentKey covers the inputs outside the project's files: the ktrs executable and the JDK
+// environmentKey covers the inputs outside the project's files: the kestrel executable and the JDK
 // image.
 func environmentKey(jdk string) (Key, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return Key{}, fmt.Errorf("the ktrs executable: %w", err)
+		return Key{}, fmt.Errorf("the kestrel executable: %w", err)
 	}
 	h := newHasher(cacheFormat)
 	k, err := statKey(exe)
@@ -384,7 +384,7 @@ type filesFile struct {
 // loadStore loads the cache of a project directory. An unreadable cache file is reported and
 // treated as empty (the results are recomputed).
 func loadStore(projectDir string, warn func(string)) *store {
-	s := &store{dir: filepath.Join(projectDir, "build", "ktrs", "go-cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
+	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "go-cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
 	var types typesFile
 	if ok, err := readJSON(filepath.Join(s.dir, "types.json"), &types); err != nil {
 		warn("ignoring the type-check cache: " + err.Error())

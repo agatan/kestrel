@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  # The tag must name the version ktrs declares (internal/cli Version).
+  # The tag must name the version kestrel declares (internal/cli Version).
   verify-version:
     runs-on: ubuntu-24.04
     steps:
@@ -22,7 +22,7 @@ jobs:
             echo "release.yml must run on a tag (Use workflow from: vX.Y.Z), not on $GITHUB_REF_TYPE $GITHUB_REF_NAME" >&2
             exit 1
           fi
-      - name: Tag matches the ktrs version
+      - name: Tag matches the kestrel version
         run: |
           version=$(sed -nE 's/^const Version = "([^"]+)"$/\1/p' internal/cli/cli.go)
           if [ -z "$version" ] || [ "v$version" != "$GITHUB_REF_NAME" ]; then
@@ -53,26 +53,26 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Native runner per target; cmd/ktrs/default.pgo is applied (-pgo=auto).
+      # Native runner per target; cmd/kestrel/default.pgo is applied (-pgo=auto).
       - name: Build
-        run: mkdir -p build && go build -trimpath -o build/ktrs ./cmd/ktrs
+        run: mkdir -p build && go build -trimpath -o build/kestrel ./cmd/kestrel
       - name: Package binary and checksum
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: |
           mkdir -p dist
-          COPYFILE_DISABLE=1 tar -czf "dist/ktrs-$TARGET.tar.gz" -C build ktrs
+          COPYFILE_DISABLE=1 tar -czf "dist/kestrel-$TARGET.tar.gz" -C build kestrel
           python3 - <<'PY'
           import hashlib
           import os
           from pathlib import Path
-          archive = Path('dist') / f"ktrs-{os.environ['TARGET']}.tar.gz"
+          archive = Path('dist') / f"kestrel-{os.environ['TARGET']}.tar.gz"
           archive.with_suffix(archive.suffix + '.sha256').write_text(hashlib.sha256(archive.read_bytes()).hexdigest())
           PY
       - uses: actions/upload-artifact@v5
         with:
-          name: ktrs-${{ matrix.target }}
+          name: kestrel-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           # The release job attaches these to the GitHub Release, which keeps them for good.
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          pattern: ktrs-*
+          pattern: kestrel-*
           path: dist
           merge-multiple: true
       - name: Create GitHub Release and upload assets

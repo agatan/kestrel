@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/binary/context.rs: upstream's ClassifierResolutionContext.kt and
+// Port of crates/kestrel_java/src/binary/context.rs: upstream's ClassifierResolutionContext.kt and
 // the type construction of Types.kt (PlainJavaClassifierType.isRaw), Kotlin project, Apache
 // License 2.0. Resolution is eager over rawTypes.
 
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type innerClassInfo struct {

@@ -1,7 +1,7 @@
 package harness
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // javaBuildAll builds every listed class in a fresh session: the numbers found and failed.

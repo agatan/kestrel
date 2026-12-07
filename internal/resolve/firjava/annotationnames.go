@@ -1,12 +1,12 @@
 package firjava
 
 // Port of JvmAnnotationNames.kt / JvmAnnotationNames.java (the names the Java facade and
-// enhancement consult) via crates/ktrs_resolve/src/java/annotation_names.rs.
+// enhancement consult) via crates/kestrel_resolve/src/java/annotation_names.rs.
 
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type fqSet map[sema.FqName]bool

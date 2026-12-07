@@ -1,19 +1,19 @@
 package calls
 
 // Port of ResolutionStageRunner.kt, ResolutionStages.kt, TypeArgumentMapping.kt and
-// CreateFreshTypeVariableSubstitutorStage.kt via crates/ktrs_resolve/src/calls/stages/mod.rs.
+// CreateFreshTypeVariableSubstitutorStage.kt via crates/kestrel_resolve/src/calls/stages/mod.rs.
 // Upstream stages are suspend functions resumed by the runner; a stage suspends only through
 // sink.yieldIfNeed() when the candidate became unsuccessful and the runner stops on the first
 // error, and a later run restarts after the suspended stage (passedStages was incremented).
 // Here a stage returns false at those points, which has the same effect.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // Stage is a resolution stage (ResolutionStage objects).

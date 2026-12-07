@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/expression/{missing_dependency,
+// Port of crates/kestrel_resolve/src/checkers/expression/{missing_dependency,
 // missing_dependency_supertype}.rs: FirMissingDependencyClassChecker (with
 // FirMissingDependencyClassProxy), FirMissingDependencyClassInTypeAliasTypeChecker,
 // FirMissingDependencyClassForParameterChecker, FirMissingDependencyClassForLambdaReceiverChecker,
@@ -15,10 +15,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func renderType(t sema.TypeId) string { return resolver.NewTypeRenderer([]sema.TypeId{t}).Render(t) }

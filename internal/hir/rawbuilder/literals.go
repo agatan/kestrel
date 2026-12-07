@@ -1,6 +1,6 @@
 package rawbuilder
 
-// Port of crates/ktrs_hir_builder/src/literals.rs: generateConstantExpressionByLiteral
+// Port of crates/kestrel_hir_builder/src/literals.rs: generateConstantExpressionByLiteral
 // (AbstractRawFirBuilder.kt), parseCharacter, escapedStringToCharacter (ConversionUtils.kt),
 // parseNumericLiteral and hasIllegallyPositionedUnderscore (ConstantExpressionUtils.kt);
 // java.lang.Long/Double/Float parsing is emulated.
@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type numberKind uint8

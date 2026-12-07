@@ -3,7 +3,7 @@
 
 package resolver
 
-import ts "github.com/agatan/ktrs/internal/sema/typesystem"
+import ts "github.com/agatan/kestrel/internal/sema/typesystem"
 
 // Strategy is a SourceElementPositioningStrategies entry of the checkers' factories.
 type Strategy uint8

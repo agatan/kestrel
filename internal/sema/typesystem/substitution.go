@@ -1,12 +1,12 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/substitution.rs (ConeSubstitutor.kt,
+// Port of crates/kestrel_sema/src/typesystem/substitution.rs (ConeSubstitutor.kt,
 // AbstractConeSubstitutor.kt, ConeSubstitutorByMap.kt, ChainedSubstitutor.kt,
 // ConeTypeSubstitutorByTypeConstructor.kt and SubstitutionUtilities.kt of the Kotlin project,
 // Apache License 2.0). ConeSubstitutor.Empty is EmptySubstitutor; factories that may return
 // Empty upstream return a nil pointer where the concrete type matters.
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 // Substitutor is ConeSubstitutor.
 type Substitutor interface {

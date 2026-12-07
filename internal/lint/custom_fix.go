@@ -1,6 +1,6 @@
 package lint
 
-// The `fix:` of a pattern rule (ktrs-rules.yml):
+// The `fix:` of a pattern rule (kestrel-rules.yml):
 //
 //	fix: "LocalDate.now($CLOCK)"            # replace the matched node
 //	fix:
@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // fixTemplate is replacement text with metavariable references.

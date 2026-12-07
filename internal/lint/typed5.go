@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	sem "github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	sem "github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // accessorName is the getter/setter name of a property accessor (getX / setX).

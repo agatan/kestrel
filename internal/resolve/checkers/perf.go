@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
-// Per-checker time (KTRS_PERF_COUNTERS, sampled 1/64; the Wave 2 W4 gates): by checker
+// Per-checker time (KESTREL_PERF_COUNTERS, sampled 1/64; the Wave 2 W4 gates): by checker
 // function, the calls and their time, inclusive of what a checker computes on the way (member
 // scopes, supertypes).
 var checkerStats sync.Map // uintptr (the function) -> *perfcount.Sampled
@@ -46,7 +46,7 @@ func init() {
 			st := v.(*perfcount.Sampled)
 			name := "?"
 			if fn := runtime.FuncForPC(k.(uintptr)); fn != nil {
-				name = strings.TrimPrefix(fn.Name(), "github.com/agatan/ktrs/internal/resolve/checkers.")
+				name = strings.TrimPrefix(fn.Name(), "github.com/agatan/kestrel/internal/resolve/checkers.")
 			}
 			rows = append(rows, row{name, st.Calls(), st.Nanos()})
 			total += st.Nanos()

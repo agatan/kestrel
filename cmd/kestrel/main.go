@@ -1,4 +1,4 @@
-// Command ktrs is the Go port of the ktrs CLI (see docs/GO_REWRITE.md).
+// Command kestrel is the Go port of the kestrel CLI (see docs/GO_REWRITE.md).
 package main
 
 import (
@@ -11,8 +11,8 @@ import (
 	"runtime/trace"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/cli"
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/cli"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
 func main() {
@@ -20,8 +20,8 @@ func main() {
 }
 
 func run() int {
-	// KTRS_MEMSTATS=1 also follows the runtime's heap in use (peakHeapInuse).
-	memstats := os.Getenv("KTRS_MEMSTATS") != ""
+	// KESTREL_MEMSTATS=1 also follows the runtime's heap in use (peakHeapInuse).
+	memstats := os.Getenv("KESTREL_MEMSTATS") != ""
 	if memstats {
 		watchGC(observeHeapInuse)
 	}
@@ -29,49 +29,49 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
 	}
-	// KTRS_CPUPROFILE=<file> writes a CPU profile of the run (go tool pprof).
-	if path := os.Getenv("KTRS_CPUPROFILE"); path != "" {
+	// KESTREL_CPUPROFILE=<file> writes a CPU profile of the run (go tool pprof).
+	if path := os.Getenv("KESTREL_CPUPROFILE"); path != "" {
 		f, err := os.Create(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: KTRS_CPUPROFILE: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error: KESTREL_CPUPROFILE: %v\n", err)
 			return 2
 		}
 		if err := pprof.StartCPUProfile(f); err != nil {
-			fmt.Fprintf(os.Stderr, "error: KTRS_CPUPROFILE: %v\n", errors.Join(err, f.Close()))
+			fmt.Fprintf(os.Stderr, "error: KESTREL_CPUPROFILE: %v\n", errors.Join(err, f.Close()))
 			return 2
 		}
 		defer func() {
 			pprof.StopCPUProfile()
 			if err := f.Close(); err != nil {
-				fmt.Fprintf(os.Stderr, "error: KTRS_CPUPROFILE: %v\n", err)
+				fmt.Fprintf(os.Stderr, "error: KESTREL_CPUPROFILE: %v\n", err)
 			}
 		}()
 	}
-	// KTRS_TRACE=<file> writes an execution trace (go tool trace; -pprof=sync shows where
+	// KESTREL_TRACE=<file> writes an execution trace (go tool trace; -pprof=sync shows where
 	// goroutines wait).
-	if path := os.Getenv("KTRS_TRACE"); path != "" {
+	if path := os.Getenv("KESTREL_TRACE"); path != "" {
 		f, err := os.Create(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error: KESTREL_TRACE: %v\n", err)
 			return 2
 		}
 		if err := trace.Start(f); err != nil {
-			fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", errors.Join(err, f.Close()))
+			fmt.Fprintf(os.Stderr, "error: KESTREL_TRACE: %v\n", errors.Join(err, f.Close()))
 			return 2
 		}
 		defer func() {
 			trace.Stop()
 			if err := f.Close(); err != nil {
-				fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
+				fmt.Fprintf(os.Stderr, "error: KESTREL_TRACE: %v\n", err)
 			}
 		}()
 	}
-	// KTRS_PERF_COUNTERS=1 prints the measurement counters of the run to stderr at exit
+	// KESTREL_PERF_COUNTERS=1 prints the measurement counters of the run to stderr at exit
 	// (internal/perfcount).
 	if perfcount.On {
 		defer func() { perfcount.Write(os.Stderr, perfcount.ProcessCPU()) }()
 	}
-	// KTRS_MEMSTATS=1 prints the run's allocation totals and GC cycles to stderr at exit (exact,
+	// KESTREL_MEMSTATS=1 prints the run's allocation totals and GC cycles to stderr at exit (exact,
 	// unlike the sampled heap profile).
 	if memstats {
 		defer func() {
@@ -87,8 +87,8 @@ func run() int {
 				float64(debug.SetMemoryLimit(-1))/1e6)
 		}()
 	}
-	// KTRS_MUTEXPROFILE=<file> writes the mutex contention profile of the run.
-	if path := os.Getenv("KTRS_MUTEXPROFILE"); path != "" {
+	// KESTREL_MUTEXPROFILE=<file> writes the mutex contention profile of the run.
+	if path := os.Getenv("KESTREL_MUTEXPROFILE"); path != "" {
 		runtime.SetMutexProfileFraction(1)
 		defer func() {
 			f, err := os.Create(path)
@@ -96,27 +96,27 @@ func run() int {
 				err = errors.Join(pprof.Lookup("mutex").WriteTo(f, 0), f.Close())
 			}
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "error: KTRS_MUTEXPROFILE: %v\n", err)
+				fmt.Fprintf(os.Stderr, "error: KESTREL_MUTEXPROFILE: %v\n", err)
 			}
 		}()
 	}
-	// KTRS_MEMPROFILE=<file> writes the heap profile at the end of the run (alloc_space shows
-	// what the run allocated, inuse_space what it retains), or at KTRS_MEMPROFILE_AT=body-end
-	// (the end of the body phase, where the live heap peaks). KTRS_MEMPROFILE_RATE=<bytes> sets
+	// KESTREL_MEMPROFILE=<file> writes the heap profile at the end of the run (alloc_space shows
+	// what the run allocated, inuse_space what it retains), or at KESTREL_MEMPROFILE_AT=body-end
+	// (the end of the body phase, where the live heap peaks). KESTREL_MEMPROFILE_RATE=<bytes> sets
 	// the sampling rate (default 64 KiB; a few hundred bytes for exact per-site object counts).
-	if path := os.Getenv("KTRS_MEMPROFILE"); path != "" {
+	if path := os.Getenv("KESTREL_MEMPROFILE"); path != "" {
 		runtime.MemProfileRate = 64 << 10
-		if r := os.Getenv("KTRS_MEMPROFILE_RATE"); r != "" {
+		if r := os.Getenv("KESTREL_MEMPROFILE_RATE"); r != "" {
 			rate, err := strconv.Atoi(r)
 			if err != nil || rate <= 0 {
-				fmt.Fprintf(os.Stderr, "error: KTRS_MEMPROFILE_RATE=%q: want a positive byte count\n", r)
+				fmt.Fprintf(os.Stderr, "error: KESTREL_MEMPROFILE_RATE=%q: want a positive byte count\n", r)
 				return 2
 			}
 			runtime.MemProfileRate = rate
 		}
 		defer func() {
 			if !perfcount.HeapProfileAtExit() {
-				return // written at KTRS_MEMPROFILE_AT's point (perfcount.HeapSnapshot)
+				return // written at KESTREL_MEMPROFILE_AT's point (perfcount.HeapSnapshot)
 			}
 			// The profile is as of the last completed GC: without one here, everything
 			// allocated after it (with the batch GC policy, often the whole body phase) is
@@ -127,7 +127,7 @@ func run() int {
 				err = errors.Join(pprof.Lookup("heap").WriteTo(f, 0), f.Close())
 			}
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "error: KTRS_MEMPROFILE: %v\n", err)
+				fmt.Fprintf(os.Stderr, "error: KESTREL_MEMPROFILE: %v\n", err)
 			}
 		}()
 	}

@@ -1,8 +1,8 @@
 package ast
 
-// Hand-written accessors of crates/ktrs_syntax/src/ast/declarations.rs (the rest is generated).
+// Hand-written accessors of crates/kestrel_syntax/src/ast/declarations.rs (the rest is generated).
 
-import "github.com/agatan/ktrs/internal/syntax"
+import "github.com/agatan/kestrel/internal/syntax"
 
 // KtDeclarationOrCompanionBlock is an element of KtClassBody.declarationsAndCompanionBlocks:
 // a declaration or a companion block.

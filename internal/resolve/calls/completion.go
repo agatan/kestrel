@@ -3,7 +3,7 @@ package calls
 // Call completion: a port of FirCallCompleter.kt, PostponedArgumentsAnalyzer.kt,
 // CompletionModeCalculator.kt, the call-tree part of ConstraintSystemCompleter.kt
 // (getOrderedNotAnalyzedPostponedArguments, findStatementOfFirstAtomWithVariable, candidate
-// traversal of CandidateTraversal.kt), via crates/ktrs_resolve/src/calls/completion/mod.rs.
+// traversal of CandidateTraversal.kt), via crates/kestrel_resolve/src/calls/completion/mod.rs.
 //
 // Boundary with body resolution: lambda bodies are analyzed by body resolution through
 // Host.AnalyzeLambda (LambdaAnalyzer.analyzeAndGetLambdaReturnArguments). The results writer does
@@ -16,9 +16,9 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // InferenceSession is the FirInferenceSession of the current context (nil is DEFAULT).

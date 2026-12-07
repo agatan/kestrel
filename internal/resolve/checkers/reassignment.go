@@ -1,14 +1,14 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/expression/reassignment.rs:
+// Port of crates/kestrel_resolve/src/checkers/expression/reassignment.rs:
 // FirReassignmentAndInvisibleSetterChecker (kotlinc 2.4.21).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // reassignmentAndInvisibleSetterChecker is FirReassignmentAndInvisibleSetterChecker.

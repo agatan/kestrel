@@ -1,6 +1,6 @@
 package sema
 
-// StandardClassIds and the builtin FunctionTypeKinds (port of crates/ktrs_sema/src/standard.rs;
+// StandardClassIds and the builtin FunctionTypeKinds (port of crates/kestrel_sema/src/standard.rs;
 // core/names .../StandardClassIds.kt and core/compiler.common .../FunctionTypeKind.kt of the
 // Kotlin project, Apache License 2.0).
 

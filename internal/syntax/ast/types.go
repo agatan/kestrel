@@ -1,8 +1,8 @@
 package ast
 
-// Hand-written accessors of crates/ktrs_syntax/src/ast/types.rs (the rest is generated).
+// Hand-written accessors of crates/kestrel_syntax/src/ast/types.rs (the rest is generated).
 
-import "github.com/agatan/ktrs/internal/syntax"
+import "github.com/agatan/kestrel/internal/syntax"
 
 // KtTypeElement is KtUserType, KtNullableType, KtFunctionType, KtDynamicType,
 // KtIntersectionType or KtUnionType; the node kind tells which (User, Nullable, ... below).

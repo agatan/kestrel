@@ -5,7 +5,7 @@
 // FirWhenExhaustivenessComputer, IntegerLiteralAndOperatorApproximationTransformer and the
 // error-node diagnostic collector of compiler/fir/checkers (ErrorNodeDiagnosticCollectorComponent,
 // coneDiagnosticToFirDiagnostic.kt) of kotlinc 2.4.21 (Kotlin project, Apache License 2.0), via
-// crates/ktrs_resolve/src/body.
+// crates/kestrel_resolve/src/body.
 //
 // Raw HIR is immutable and shared. Every executable body arena is resolved on a private deep
 // copy (hir.Body.Clone), which becomes the FIR-equivalent resolved tree; the result, a
@@ -25,11 +25,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // LocalSymbolKind tags a LocalSymbol.

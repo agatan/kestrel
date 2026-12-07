@@ -1,7 +1,7 @@
 // Package conformance runs the Kotlin compiler's diagnostic test data
-// (compiler/testData/diagnostics of third_party/kotlin, kotlinc 2.4.21) through the Go ktrs and
-// scores it against the expected diagnostics: the Go form of crates/ktrs_conformance and the
-// checker suite crates/ktrs_resolve/tests/conformance_checkers.rs.
+// (compiler/testData/diagnostics of third_party/kotlin, kotlinc 2.4.21) through the Go kestrel and
+// scores it against the expected diagnostics: the Go form of crates/kestrel_conformance and the
+// checker suite crates/kestrel_resolve/tests/conformance_checkers.rs.
 package conformance
 
 import (

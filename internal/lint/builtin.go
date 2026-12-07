@@ -7,8 +7,8 @@ import (
 )
 
 // BuiltinRules selects the built-in rules (detekt's and the ktlint wrapper's) that run; custom
-// rules always run. The zero value selects none: ktrs runs only the custom rules unless the
-// project opts in (`builtinRules` of ktrs.yml, --builtin-rules). Each entry is a preset (`all`,
+// rules always run. The zero value selects none: kestrel runs only the custom rules unless the
+// project opts in (`builtinRules` of kestrel.yml, --builtin-rules). Each entry is a preset (`all`,
 // `detekt`: every rule set but ktlint's, `ktlint`: the ktlint wrapper, detekt 1.x's
 // `formatting`), a rule set (`potential-bugs`) or one rule (`style:MagicNumber`, as reports
 // print it). The selected rules then follow the detekt configuration (active, options).

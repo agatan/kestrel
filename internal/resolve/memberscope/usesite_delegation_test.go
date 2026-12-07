@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // fakeScope is a supertype scope with fixed members by name, in order.

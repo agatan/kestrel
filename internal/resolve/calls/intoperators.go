@@ -1,15 +1,15 @@
 package calls
 
-// Port of crates/ktrs_resolve/src/calls/integer_operators.rs (FirIntegerConstantOperatorScope,
+// Port of crates/kestrel_resolve/src/calls/integer_operators.rs (FirIntegerConstantOperatorScope,
 // the wrapped integer operators of integer literal operator types).
 
 import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 var (

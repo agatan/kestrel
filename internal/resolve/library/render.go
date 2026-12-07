@@ -2,7 +2,7 @@ package library
 
 // Debug rendering of symbols in the style of FirRenderer output for deserialized declarations
 // (public abstract interface List<out E> : R|kotlin/collections/Collection<E>|), port of
-// crates/ktrs_resolve/src/library/render.rs, plus DumpExtras: the side-table data, for the
+// crates/kestrel_resolve/src/library/render.rs, plus DumpExtras: the side-table data, for the
 // differential oracle.
 
 import (
@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // RenderClass renders a class-like symbol with its members (nested classes by name).

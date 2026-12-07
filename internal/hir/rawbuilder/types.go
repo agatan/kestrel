@@ -1,14 +1,14 @@
 package rawbuilder
 
-// Port of crates/ktrs_hir_builder/src/types.rs: toFirType, convertKtTypeElement,
+// Port of crates/kestrel_hir_builder/src/types.rs: toFirType, convertKtTypeElement,
 // visitTypeProjection, visitAnnotationEntry, extractTypeParameter and addTypeConstraints of
 // PsiRawFirBuilder.kt.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 func (b *builder) toFirOrImplicitType(r ast.KtTypeReference, ok bool) sema.TypeRefId {

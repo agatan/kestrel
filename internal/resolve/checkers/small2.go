@@ -1,6 +1,6 @@
 package checkers
 
-// Port of the small checkers of crates/ktrs_resolve/src/checkers:
+// Port of the small checkers of crates/kestrel_resolve/src/checkers:
 // declaration/published_api, expression/{receiver_access_before_super_call,when_subject,
 // large_arity,polymorphic_signature,spread_of_nullable} (kotlinc 2.4.21 checkers of the same
 // names).
@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // publishedApiChecker is FirPublishedApiChecker.

@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // HeaderTimings are the wall times of the header phases.

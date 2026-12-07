@@ -1,13 +1,13 @@
 package calls
 
-// Port of CandidateFactory.kt via crates/ktrs_resolve/src/calls/candidate_factory.rs. Call
+// Port of CandidateFactory.kt via crates/kestrel_resolve/src/calls/candidate_factory.rs. Call
 // refinement extensions (compiler plugins) are not supported.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // CandidateFactory is CandidateFactory.

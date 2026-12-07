@@ -2,7 +2,7 @@ package resolver
 
 // Diagnostic messages: the default message patterns of FirErrorsDefaultMessages /
 // FirJvmErrorsDefaultMessages (generated messageTable) and java.text.MessageFormat formatting
-// of rendered arguments. Port of crates/ktrs_resolve/src/checkers/messages.rs (the message part
+// of rendered arguments. Port of crates/kestrel_resolve/src/checkers/messages.rs (the message part
 // of KtDiagnosticRenderers / AbstractKtDiagnosticWithParametersRenderer of kotlinc 2.4.21,
 // Kotlin project, Apache License 2.0).
 

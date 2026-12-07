@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/{jvm_names,cyclic_type_bounds} and
+// Port of crates/kestrel_resolve/src/checkers/declaration/{jvm_names,cyclic_type_bounds} and
 // expression/reflection_api (kotlinc 2.4.21 FirJvm*NameCheckers, FirCyclicTypeBoundsChecker,
 // FirReflectionApiCallChecker).
 
@@ -8,11 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 func checkJvmName(name string, source sema.Source, r *Reporter) {

@@ -1,6 +1,6 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/{types/upper_bound,
+// Ports of crates/kestrel_resolve/src/checkers/{types/upper_bound,
 // expression/type_in_lhs_of_callable_reference} (kotlinc 2.4.21 FirUpperBoundViolatedTypeChecker,
 // FirUpperBoundViolatedQualifiedAccessExpressionChecker, checkUpperBoundViolated,
 // FE10LikeConeSubstitutor, FirTypeInLhsOfCallableReferenceChecker).
@@ -10,12 +10,12 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // upperBoundOptions are the flags of checkUpperBoundViolated.
@@ -75,9 +75,9 @@ func upperBoundViolatedQualifiedAccessChecker(ctx *Context, e *ExprNode, r *Repo
 	upperBoundViolatedQualifiedAccess(ctx, e, r, true)
 }
 
-// VerifyW4Checkers (KTRS_VERIFY_W4_CHECKERS) runs the full check where a checker's negative
+// VerifyW4Checkers (KESTREL_VERIFY_W4_CHECKERS) runs the full check where a checker's negative
 // summary skipped it, and panics when it reports.
-var VerifyW4Checkers = os.Getenv("KTRS_VERIFY_W4_CHECKERS") != ""
+var VerifyW4Checkers = os.Getenv("KESTREL_VERIFY_W4_CHECKERS") != ""
 
 // upperBoundViolatedQualifiedAccess: skipUnbounded lets a call without written type arguments
 // whose type parameters are all bounded by Any? only, and whose inferred arguments carry no
@@ -123,7 +123,7 @@ func upperBoundViolatedQualifiedAccess(ctx *Context, e *ExprNode, r *Reporter, s
 			scratch := &Reporter{File: r.File}
 			upperBoundViolatedQualifiedAccess(ctx, e, scratch, false)
 			if len(scratch.Diagnostics) != 0 {
-				panic(fmt.Sprintf("KTRS_VERIFY_W4_CHECKERS: upperBoundViolatedQualifiedAccessChecker skipped %v", scratch.Diagnostics))
+				panic(fmt.Sprintf("KESTREL_VERIFY_W4_CHECKERS: upperBoundViolatedQualifiedAccessChecker skipped %v", scratch.Diagnostics))
 			}
 		}
 		return

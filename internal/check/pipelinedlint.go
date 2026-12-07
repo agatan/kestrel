@@ -4,8 +4,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/lint"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/lint"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // pipelinedLint lints the uncached files of the type-resolution lint groups in the pipelined

@@ -1,8 +1,8 @@
-// Package project is the Go port of crates/ktrs_project: the Kotlin compilations exported from
-// Gradle by the `dev.ktrs` Gradle plugin (`gradle-plugin/`), turned into analysis sessions.
+// Package project is the Go port of crates/kestrel_project: the Kotlin compilations exported from
+// Gradle by the `dev.kestrel` Gradle plugin (`gradle-plugin/`), turned into analysis sessions.
 //
 // kotlinc sees other modules of the same build as compiled class directories on the classpath.
-// ktrs analyzes the whole project from source instead: classpath entries that are an output of
+// kestrel analyzes the whole project from source instead: classpath entries that are an output of
 // another compilation (Compilation.Outputs, decided by the Gradle plugin from Gradle's task
 // model) become a source dependency on that compilation's session. They need not exist. Every
 // other entry is a binary: a jar or directory that has to exist to be read.
@@ -20,7 +20,7 @@ import (
 	"strings"
 )
 
-// GradleModel is build/ktrs/model.json.
+// GradleModel is build/kestrel/model.json.
 type GradleModel struct {
 	RootDir       string
 	GradleVersion string
@@ -30,7 +30,7 @@ type GradleModel struct {
 	Failed []FailedCompilation
 	// Detekt are the detekt Gradle tasks.
 	Detekt []DetektTask
-	// DetektOmitted: the export left the detekt tasks out (-Pktrs.typesOnly), so Detekt being
+	// DetektOmitted: the export left the detekt tasks out (-Pkestrel.typesOnly), so Detekt being
 	// empty does not mean the project has no detekt.
 	DetektOmitted bool
 }
@@ -47,7 +47,7 @@ type DetektTask struct {
 	AutoCorrect            *bool    `json:"autoCorrect"`
 	BasePath               *string  `json:"basePath"`
 	Classpath              Resolved[[]string]
-	// PluginClasspath are the detektPlugins jars (third-party rule sets ktrs cannot run).
+	// PluginClasspath are the detektPlugins jars (third-party rule sets kestrel cannot run).
 	PluginClasspath Resolved[[]string]
 	// DetektVersion is the version of detekt-cli on the task's detekt classpath; nil in models
 	// of older plugins and when the classpath has no detekt-cli jar.
@@ -250,7 +250,7 @@ type LanguageSettings struct {
 	ReturnValueChecker *string         `json:"returnValueChecker"`
 	JvmDefault         *string         `json:"jvmDefault"`
 	Jsr305             []string        `json:"jsr305"`
-	// UnknownArgs are the arguments ktrs does not interpret (IgnoredArgs: the ones that may
+	// UnknownArgs are the arguments kestrel does not interpret (IgnoredArgs: the ones that may
 	// change diagnostics).
 	UnknownArgs []string `json:"unknownArgs"`
 }
@@ -265,7 +265,7 @@ func IsCodegenOnlyArg(arg string) bool {
 	return strings.HasPrefix(arg, "-Xbackend-threads=")
 }
 
-// IgnoredArgs are the arguments ktrs ignores although they may change kotlinc's diagnostics.
+// IgnoredArgs are the arguments kestrel ignores although they may change kotlinc's diagnostics.
 func (s *LanguageSettings) IgnoredArgs() []string {
 	var out []string
 	for _, a := range s.UnknownArgs {
@@ -342,7 +342,7 @@ func SettingsOf(c *Compilation) LanguageSettings {
 }
 
 // KotlincLanguageFeatures are the language feature facts of kotlinc 2.4.21, dumped by
-// scripts/language_features/dump.sh (a copy of crates/ktrs_project/data; a test keeps them
+// scripts/language_features/dump.sh (a copy of crates/kestrel_project/data; a test keeps them
 // equal).
 //
 //go:embed data/kotlinc-2.4.21-language-features.tsv
@@ -405,7 +405,7 @@ func detectCompilerVersion(c *Compilation) *string {
 	return stdlib(c.Libraries)
 }
 
-// KnownPlugin is a compiler plugin ktrs recognizes on the plugin classpath.
+// KnownPlugin is a compiler plugin kestrel recognizes on the plugin classpath.
 type KnownPlugin string
 
 const (
@@ -420,9 +420,9 @@ const (
 	PluginSamWithReceiver      KnownPlugin = "sam-with-receiver"
 )
 
-// IsEmulated: ktrs emulates the plugin's effect on declarations (resolver/plugins*.go). The
+// IsEmulated: kestrel emulates the plugin's effect on declarations (resolver/plugins*.go). The
 // others are detected but not implemented: code that depends on what they generate or rewrite is
-// checked as if the plugin were absent, and `ktrs check` warns about it.
+// checked as if the plugin were absent, and `kestrel check` warns about it.
 func (p KnownPlugin) IsEmulated() bool {
 	return p == PluginKotlinxSerialization || p == PluginAllOpen || p == PluginNoArg
 }
@@ -450,7 +450,7 @@ var pluginClasspathInfrastructure = []string{"kotlin-stdlib", "annotations-", "k
 	"kotlin-annotation-processing", "symbol-processing-"}
 
 // detectPlugins are the known compiler plugins on the plugin classpath, and the jars that are
-// neither known plugins nor infrastructure (unknown compiler plugins: `ktrs check` warns that
+// neither known plugins nor infrastructure (unknown compiler plugins: `kestrel check` warns that
 // they are checked as if absent).
 func detectPlugins(c *Compilation) (known []KnownPlugin, unknown []string) {
 jars:
@@ -493,7 +493,7 @@ type Session struct {
 	Friends  []int
 	Settings LanguageSettings
 	Plugins  []KnownPlugin
-	// UnknownPluginJars are the compiler plugin jars ktrs does not know (checked as if absent).
+	// UnknownPluginJars are the compiler plugin jars kestrel does not know (checked as if absent).
 	UnknownPluginJars []string
 }
 
@@ -513,7 +513,7 @@ func FromModel(m *GradleModel) (*Project, error) {
 	for i := range m.Compilations {
 		c := &m.Compilations[i]
 		if !slices.Contains(c.Outputs, c.Destination) {
-			return nil, fmt.Errorf("%s:%s: the model does not list the outputs of this compilation; it was exported by an older dev.ktrs Gradle plugin: export it again with the plugin of this ktrs version",
+			return nil, fmt.Errorf("%s:%s: the model does not list the outputs of this compilation; it was exported by an older dev.kestrel Gradle plugin: export it again with the plugin of this kestrel version",
 				strings.TrimRight(c.Project, ":"), c.Task)
 		}
 		for _, o := range c.Outputs {

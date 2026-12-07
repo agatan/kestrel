@@ -1,11 +1,11 @@
 package check
 
-// detekt plugins (detektPlugins(...) jars) whose rules ktrs does not run: the port of
-// crates/ktrs/src/plugin_rules.rs.
+// detekt plugins (detektPlugins(...) jars) whose rules kestrel does not run: the port of
+// crates/kestrel/src/plugin_rules.rs.
 //
-// ktrs cannot load JVM rule sets. Their rules have to be ported as custom rules
-// (ktrs-rules.yml); a rule that is active in the configuration but not provided by ktrs would
-// otherwise silently report nothing. This lists such rules so that `ktrs check` warns.
+// kestrel cannot load JVM rule sets. Their rules have to be ported as custom rules
+// (kestrel-rules.yml); a rule that is active in the configuration but not provided by kestrel would
+// otherwise silently report nothing. This lists such rules so that `kestrel check` warns.
 
 import (
 	"errors"
@@ -16,9 +16,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/zip"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 var ruleSetProviderServices = []string{"META-INF/services/dev.detekt.api.RuleSetProvider", "META-INF/services/io.gitlab.arturbosch.detekt.api.RuleSetProvider"}
@@ -39,7 +39,7 @@ type pluginRules struct {
 }
 
 // readPlugin reads jar if it provides detekt rule sets and is not part of detekt itself (whose
-// rules ktrs implements natively); nil for other jars.
+// rules kestrel implements natively); nil for other jars.
 func readPlugin(jar string) (*pluginRules, error) {
 	// detekt's own rule artifacts (detekt-rules-*, detekt-formatting), implemented natively.
 	if name := filepath.Base(jar); strings.HasPrefix(name, "detekt-rules-") || strings.HasPrefix(name, "detekt-formatting") {
@@ -163,7 +163,7 @@ func warnPlugins(missing map[string][]string, stderr io.Writer) {
 		if len(rules) == 0 {
 			continue
 		}
-		fmt.Fprintf(stderr, "warning: detekt plugin %s: %d active rules are not implemented by ktrs and are not checked: %s (port them as custom rules in ktrs-rules.yml, or deactivate them in ktrs.yml)\n",
+		fmt.Fprintf(stderr, "warning: detekt plugin %s: %d active rules are not implemented by kestrel and are not checked: %s (port them as custom rules in kestrel-rules.yml, or deactivate them in kestrel.yml)\n",
 			filepath.Base(jar), len(rules), strings.Join(rules, ", "))
 	}
 }

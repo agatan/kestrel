@@ -1,5 +1,5 @@
 // Package checkers ports the checker stage of FIR (compiler/fir/checkers) via
-// crates/ktrs_resolve/src/checkers: a collector visits a file and runs the registered checkers
+// crates/kestrel_resolve/src/checkers: a collector visits a file and runs the registered checkers
 // on every declaration, type reference and expression.
 //
 // # Module map (upstream → file)
@@ -14,13 +14,13 @@
 package checkers
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Sym is a FirBasedSymbol of a declaration: a source declaration of the file or a local

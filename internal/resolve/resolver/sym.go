@@ -3,7 +3,7 @@ package resolver
 // Sym is checkers::context::Sym: a class-like, callable or type parameter symbol (one field
 // set).
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 type Sym struct {
 	Class    sema.ClassSymbol

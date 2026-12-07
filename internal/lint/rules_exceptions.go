@@ -1,14 +1,14 @@
 package lint
 
 // The detekt exceptions rule set (rules without type resolution): ports of
-// crates/ktrs_lint/src/rules/detekt/exceptions, themselves ports of detekt-rules-exceptions
+// crates/kestrel_lint/src/rules/detekt/exceptions, themselves ports of detekt-rules-exceptions
 // (dev/detekt/rules/exceptions/*.kt, Copyright detekt contributors, Apache License 2.0).
 // Modified: translated to Rust, then to Go.
 
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // catchParameter is KtCatchClause.catchParameter: the single parameter of the clause.

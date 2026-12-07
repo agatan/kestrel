@@ -5,7 +5,7 @@
 # The version must have been downloaded by some Gradle build (kotlin-compiler-embeddable and
 # kotlin-stdlib of that version). Diagnostics go to stderr; class files to a temporary directory.
 # KOTLINC_GRADLE_STYLE=1 renders diagnostics as Gradle does (`w: file:///path:line:col message`,
-# the format of `ktrs check`).
+# the format of `kestrel check`).
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 <kotlin version> <files...>" >&2; exit 2; }
 version=$1

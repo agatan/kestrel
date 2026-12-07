@@ -6,12 +6,12 @@ import (
 	"testing"
 )
 
-// BenchmarkMemberScopeLoadAll builds the member scopes of every class of KTRS_MEMBER_SCOPE_ROOTS
+// BenchmarkMemberScopeLoadAll builds the member scopes of every class of KESTREL_MEMBER_SCOPE_ROOTS
 // (fresh session per iteration), for profiling.
 func BenchmarkMemberScopeLoadAll(b *testing.B) {
-	env := os.Getenv("KTRS_MEMBER_SCOPE_ROOTS")
+	env := os.Getenv("KESTREL_MEMBER_SCOPE_ROOTS")
 	if env == "" {
-		b.Skip("KTRS_MEMBER_SCOPE_ROOTS not set")
+		b.Skip("KESTREL_MEMBER_SCOPE_ROOTS not set")
 	}
 	roots := strings.Split(env, ":")
 	queries, err := JavaSymbolQueries(roots)

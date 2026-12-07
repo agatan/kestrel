@@ -1,6 +1,6 @@
 package checkers
 
-import ts "github.com/agatan/ktrs/internal/sema/typesystem"
+import ts "github.com/agatan/kestrel/internal/sema/typesystem"
 
 // Features read by checkers the Rust port does not have (features_gen.go is generated from it).
 var (

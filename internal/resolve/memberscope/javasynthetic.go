@@ -2,7 +2,7 @@ package memberscope
 
 // Port of the accessor naming conventions (FirJavaSyntheticNamesProvider, propertiesConventionUtil.kt,
 // JvmAbi.kt) and the synthetic property symbols of Synthetics.kt via
-// crates/ktrs_resolve/src/java/synthetic.rs. A synthetic property is a SyntheticProperty symbol
+// crates/kestrel_resolve/src/java/synthetic.rs. A synthetic property is a SyntheticProperty symbol
 // with origin Synthetic(JavaSyntheticProperty), its getter (and setter) as accessors and
 // Original = the getter. Symbols are cached per (session, getter, setter), so the same
 // accessors always yield the same property.
@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func isUpperASCII(b byte) bool { return 'A' <= b && b <= 'Z' }

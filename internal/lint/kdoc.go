@@ -20,7 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // docComment is KtDeclaration.docComment: the first KDoc among the declaration's children,

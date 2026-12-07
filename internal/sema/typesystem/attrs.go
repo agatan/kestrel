@@ -1,11 +1,11 @@
 package typesystem
 
-// The ConeAttributes combination rules (port of crates/ktrs_sema/src/typesystem/attrs.rs;
+// The ConeAttributes combination rules (port of crates/kestrel_sema/src/typesystem/attrs.rs;
 // compiler/fir/cones .../ConeAttributes.kt, CompilerConeAttributes.kt and friends of the
 // Kotlin project, Apache License 2.0). Upstream combines attribute sets key by key; Attrs is a
 // fixed struct, so each key's union/intersect/add is spelled out.
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 const (
 	// unionAnd: union keeps the attribute only when both sides have it.

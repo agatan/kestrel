@@ -1,8 +1,8 @@
 package checkers
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // The checkers of `dynamic` types on the JVM (the Rust port has none): the type resolver reports

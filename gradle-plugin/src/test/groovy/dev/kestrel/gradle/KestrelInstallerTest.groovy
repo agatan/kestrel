@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import com.sun.net.httpserver.HttpServer
 import groovy.json.JsonOutput
@@ -14,12 +14,12 @@ import java.security.MessageDigest
 
 import static org.junit.Assert.*
 
-class KtrsInstallerTest {
+class KestrelInstallerTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder()
     HttpServer server
     def project
-    KtrsExtension extension
-    KtrsInstaller installer
+    KestrelExtension extension
+    KestrelInstaller installer
     byte[] archive
     String checksum
     int requests
@@ -32,14 +32,14 @@ class KtrsInstallerTest {
     @Before void setup() {
         project = ProjectBuilder.builder().withProjectDir(temporary.newFolder('project'))
             .withGradleUserHomeDir(temporary.newFolder('gradle')).build()
-        project.pluginManager.apply(KtrsPlugin)
-        project.extensions.extraProperties.set('ktrs.githubToken', 'fixture-token')
-        extension = project.extensions.getByType(KtrsExtension)
+        project.pluginManager.apply(KestrelPlugin)
+        project.extensions.extraProperties.set('kestrel.githubToken', 'fixture-token')
+        extension = project.extensions.getByType(KestrelExtension)
         extension.version.set('1.2.3')
         def source = temporary.newFolder('source')
-        new File(source, 'ktrs').text = '#!/bin/sh\nprintf "fixture binary\\n"\n'
+        new File(source, 'kestrel').text = '#!/bin/sh\nprintf "fixture binary\\n"\n'
         def tarball = temporary.newFile('fixture.tar.gz')
-        assertEquals(0, new ProcessBuilder('tar', '-czf', tarball.path, '-C', source.path, 'ktrs').start().waitFor())
+        assertEquals(0, new ProcessBuilder('tar', '-czf', tarball.path, '-C', source.path, 'kestrel').start().waitFor())
         archive = tarball.bytes
         checksum = MessageDigest.getInstance('SHA-256').digest(archive).encodeHex().toString()
         server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
@@ -48,7 +48,7 @@ class KtrsInstallerTest {
             authorizations << exchange.requestHeaders.getFirst('Authorization')
             byte[] response
             if (exchange.requestURI.path.contains('/releases/tags/')) {
-                def name = "ktrs-${KtrsInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}.tar.gz"
+                def name = "kestrel-${KestrelInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}.tar.gz"
                 response = JsonOutput.toJson([assets: missingAsset ? [] : [
                     [name: name, url: 'https://api.github.com/archive'],
                     [name: "${name}.sha256", url: 'https://api.github.com/checksum']
@@ -69,7 +69,7 @@ class KtrsInstallerTest {
         }
         server.start()
         int port = server.address.port
-        installer = new KtrsInstaller() {
+        installer = new KestrelInstaller() {
             @Override protected HttpURLConnection openConnection(URL url) {
                 (HttpURLConnection) new URL("http://127.0.0.1:${port}${url.file}").openConnection()
             }
@@ -79,12 +79,12 @@ class KtrsInstallerTest {
     @After void stopServer() { server?.stop(0) }
 
     @Test void mapsSupportedPlatformsAndRejectsUnsupportedOnes() {
-        assertEquals('aarch64-apple-darwin', KtrsInstaller.target('Mac OS X', 'aarch64'))
-        assertEquals('aarch64-apple-darwin', KtrsInstaller.target('Darwin', 'arm64'))
-        for (arch in ['amd64', 'x86_64']) assertEquals('x86_64-unknown-linux-gnu', KtrsInstaller.target('Linux', arch))
-        for (arch in ['aarch64', 'arm64']) assertEquals('aarch64-unknown-linux-gnu', KtrsInstaller.target('Linux', arch))
+        assertEquals('aarch64-apple-darwin', KestrelInstaller.target('Mac OS X', 'aarch64'))
+        assertEquals('aarch64-apple-darwin', KestrelInstaller.target('Darwin', 'arm64'))
+        for (arch in ['amd64', 'x86_64']) assertEquals('x86_64-unknown-linux-gnu', KestrelInstaller.target('Linux', arch))
+        for (arch in ['aarch64', 'arm64']) assertEquals('aarch64-unknown-linux-gnu', KestrelInstaller.target('Linux', arch))
         for (platform in [['Windows 11', 'amd64'], ['Mac OS X', 'x86_64'], ['Linux', 'riscv64']]) {
-            assertThrows(GradleException) { KtrsInstaller.target(*platform) }
+            assertThrows(GradleException) { KestrelInstaller.target(*platform) }
         }
     }
 
@@ -92,12 +92,12 @@ class KtrsInstallerTest {
         def binary = installer.install(project, extension)
         assertTrue(binary.canExecute())
         assertEquals('#!/bin/sh\nprintf "fixture binary\\n"\n', binary.text)
-        assertTrue(binary.path.endsWith("caches/ktrs/1.2.3/${KtrsInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}/ktrs"))
+        assertTrue(binary.path.endsWith("caches/kestrel/1.2.3/${KestrelInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}/kestrel"))
         assertEquals(3, requests)
         assertEquals(['Bearer fixture-token'] * 3, authorizations)
         assertEquals(binary, installer.install(project, extension))
         assertEquals(3, requests)
-        assertEquals(['install.lock', 'ktrs'], binary.parentFile.list().toList().sort())
+        assertEquals(['install.lock', 'kestrel'], binary.parentFile.list().toList().sort())
     }
 
     @Test void parallelInstallsInOneJvmDownloadOnce() {
@@ -134,12 +134,12 @@ class KtrsInstallerTest {
 
     @Test void reportsMissingAssets() {
         missingAsset = true
-        assertTrue(assertThrows(GradleException) { installer.install(project, extension) }.message.contains('missing ktrs-'))
+        assertTrue(assertThrows(GradleException) { installer.install(project, extension) }.message.contains('missing kestrel-'))
     }
 
     @Test void explainsCredentialsForUnauthenticated401And404() {
         for (status in [401, 404]) {
-            def rejected = new KtrsInstaller() {
+            def rejected = new KestrelInstaller() {
                 @Override protected HttpURLConnection openConnection(URL url) {
                     new HttpURLConnection(url) {
                         @Override int getResponseCode() { status }
@@ -152,7 +152,7 @@ class KtrsInstallerTest {
             def failure = assertThrows(GradleException) {
                 rejected.request(new URL('https://api.github.com/missing'), null, 'application/vnd.github+json') { it.bytes }
             }
-            for (text in ['HTTP ' + status, 'PAT with repo read access', 'ktrs.githubToken', 'gpr.key', 'GITHUB_TOKEN']) {
+            for (text in ['HTTP ' + status, 'PAT with repo read access', 'kestrel.githubToken', 'gpr.key', 'GITHUB_TOKEN']) {
                 assertTrue(failure.message, failure.message.contains(text))
             }
         }
@@ -160,24 +160,24 @@ class KtrsInstallerTest {
 
     @Test void tokenPropertiesHaveRequiredPrecedence() {
         project.extensions.extraProperties.set('gpr.key', 'packages-token')
-        assertEquals('fixture-token', KtrsInstaller.token(project))
-        project.extensions.extraProperties.set('ktrs.githubToken', '')
-        assertEquals('packages-token', KtrsInstaller.token(project))
-        assertEquals('env-token', KtrsInstaller.token(null, '', 'env-token'))
-        assertNull(KtrsInstaller.token(null, null, null))
+        assertEquals('fixture-token', KestrelInstaller.token(project))
+        project.extensions.extraProperties.set('kestrel.githubToken', '')
+        assertEquals('packages-token', KestrelInstaller.token(project))
+        assertEquals('env-token', KestrelInstaller.token(null, '', 'env-token'))
+        assertNull(KestrelInstaller.token(null, null, null))
     }
 
     @Test void defaultsToBakedPluginVersion() {
-        assertFalse(KtrsInstaller.pluginVersion().isEmpty())
+        assertFalse(KestrelInstaller.pluginVersion().isEmpty())
         def defaultExtension = ProjectBuilder.builder().withProjectDir(temporary.newFolder('defaults')).build()
-        defaultExtension.pluginManager.apply(KtrsPlugin)
-        assertEquals(KtrsInstaller.pluginVersion(), defaultExtension.extensions.getByType(KtrsExtension).version.get())
-        assertEquals('agatan/ktrs', extension.repository.get())
+        defaultExtension.pluginManager.apply(KestrelPlugin)
+        assertEquals(KestrelInstaller.pluginVersion(), defaultExtension.extensions.getByType(KestrelExtension).version.get())
+        assertEquals('agatan/kestrel', extension.repository.get())
     }
 
     private void assertNoInstallation() {
         def directory = new File(project.gradle.gradleUserHomeDir,
-            "caches/ktrs/1.2.3/${KtrsInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}")
+            "caches/kestrel/1.2.3/${KestrelInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}")
         assertEquals(['install.lock'], directory.list().toList())
     }
 }

@@ -6,7 +6,7 @@ package proto
 import (
 	"reflect"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 // AnnotationValueType is the enum Annotation.Argument.Value.Type of the schema.
@@ -3929,7 +3929,7 @@ func (m *VersionRequirementTable) decode(r *reader) error {
 func (m *VersionRequirementTable) required(r *reader) {
 }
 
-// rustLayout is the field order of the Rust structs (crates/ktrs_jvm/src/metadata/proto.rs),
+// rustLayout is the field order of the Rust structs (crates/kestrel_jvm/src/metadata/proto.rs),
 // with the fields only the Rust port has (deviation R4) printed empty by the oracle dump.
 var rustLayout = map[reflect.Type][]rsdebug.Field{
 	reflect.TypeFor[Annotation]():              {{Name: "id"}, {Name: "argument"}},

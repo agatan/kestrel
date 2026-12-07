@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 func loadCorpus(b *testing.B) [][]byte {
@@ -13,7 +13,7 @@ func loadCorpus(b *testing.B) [][]byte {
 		b.Fatal(err)
 	}
 	roots := DefaultRoots(repo)
-	if env := os.Getenv("KTRS_DIFF_CORPUS"); env != "" {
+	if env := os.Getenv("KESTREL_DIFF_CORPUS"); env != "" {
 		roots = []string{env}
 	}
 	c, err := Collect(roots...)

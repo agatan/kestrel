@@ -245,11 +245,11 @@ func TestInflateMatchesZlib(t *testing.T) {
 	t.Logf("%d streams, zlib outcomes %v, %d differ", len(all), kinds, bad)
 }
 
-// Every deflated entry of real jars (KTRS_JVM_ROOTS, else the Kotlin stdlib of the Gradle
+// Every deflated entry of real jars (KESTREL_JVM_ROOTS, else the Kotlin stdlib of the Gradle
 // distribution) inflates to the bytes compress/flate produces.
 func TestInflateRealJars(t *testing.T) {
 	var jars []string
-	if env := os.Getenv("KTRS_JVM_ROOTS"); env != "" {
+	if env := os.Getenv("KESTREL_JVM_ROOTS"); env != "" {
 		for _, p := range strings.Split(env, ":") {
 			if strings.HasSuffix(p, ".jar") {
 				jars = append(jars, p)
@@ -266,7 +266,7 @@ func TestInflateRealJars(t *testing.T) {
 		}
 	}
 	if len(jars) == 0 {
-		t.Skip("no jar found (set KTRS_JVM_ROOTS)")
+		t.Skip("no jar found (set KESTREL_JVM_ROOTS)")
 	}
 	for _, path := range jars {
 		a, err := Open(path, DefaultRelease)

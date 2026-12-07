@@ -1,16 +1,16 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/targets (kotlinc 2.4.21 KotlinTarget.kt,
+// Port of crates/kestrel_resolve/src/checkers/targets (kotlinc 2.4.21 KotlinTarget.kt,
 // AnnotationTargetLists.kt, getActualTargetList of FirHelpers.kt and FirProperty.hasBackingField
 // / hasAnnotatableBackingField of declarationAttributes.kt).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // kotlinTarget is KotlinTarget.

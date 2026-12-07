@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agatan/ktrs/internal/gitbase"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/gitbase"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 // lintCommand is cmd_lint of the Rust CLI. Rules and features without a Go implementation
@@ -95,7 +95,7 @@ func lintCommand(env Env, args []string) (code int) {
 				continue
 			}
 			if len(a) > 1 && strings.HasPrefix(a, "-") {
-				fmt.Fprintf(env.Stderr, "error: ktrs lint: unknown option %s\n", a)
+				fmt.Fprintf(env.Stderr, "error: kestrel lint: unknown option %s\n", a)
 				return usage(env)
 			}
 			paths = append(paths, a)
@@ -104,7 +104,7 @@ func lintCommand(env Env, args []string) (code int) {
 	// A missing target is a typo, not an empty project: linting nothing would pass silently (C5).
 	for _, p := range paths {
 		if _, err := os.Stat(p); err != nil {
-			fmt.Fprintf(env.Stderr, "error: ktrs lint: %v\n", err)
+			fmt.Fprintf(env.Stderr, "error: kestrel lint: %v\n", err)
 			return 2
 		}
 	}
@@ -113,10 +113,10 @@ func lintCommand(env Env, args []string) (code int) {
 		baseDir = *base
 		// A value flag takes the next argument as is: `--base --bogus` fails here.
 		if info, err := os.Stat(baseDir); err != nil {
-			fmt.Fprintf(env.Stderr, "error: ktrs lint: --base: %v\n", err)
+			fmt.Fprintf(env.Stderr, "error: kestrel lint: --base: %v\n", err)
 			return 2
 		} else if !info.IsDir() {
-			fmt.Fprintf(env.Stderr, "error: ktrs lint: --base %s is not a directory\n", baseDir)
+			fmt.Fprintf(env.Stderr, "error: kestrel lint: --base %s is not a directory\n", baseDir)
 			return 2
 		}
 	} else {
@@ -130,14 +130,14 @@ func lintCommand(env Env, args []string) (code int) {
 	if c, err := canonicalize(baseDir); err == nil {
 		baseDir = c
 	}
-	// ktrs.yml in the base directory: the ktrs options (builtinRules, failOnStaleBaseline); its
-	// rule configuration is for ktrs check (ktrs lint takes --config).
+	// kestrel.yml in the base directory: the kestrel options (builtinRules, failOnStaleBaseline); its
+	// rule configuration is for kestrel check (kestrel lint takes --config).
 	settings, err := lint.LoadProjectSettings(filepath.Join(baseDir, lint.ProjectConfigFile))
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
 	}
-	// Custom rules only unless built-in rules are selected (--builtin-rules over ktrs.yml).
+	// Custom rules only unless built-in rules are selected (--builtin-rules over kestrel.yml).
 	selection := settings.BuiltinRules
 	if builtinRules != nil {
 		if selection, err = lint.ParseBuiltinRules(*builtinRules); err != nil {
@@ -147,13 +147,13 @@ func lintCommand(env Env, args []string) (code int) {
 	}
 	builtin := !selection.None()
 	if failOnStale && writeBaselinePath != nil {
-		fmt.Fprintln(env.Stderr, "error: ktrs lint: --write-baseline and --fail-on-stale-baseline cannot be combined: the run replaces the baseline it would check")
+		fmt.Fprintln(env.Stderr, "error: kestrel lint: --write-baseline and --fail-on-stale-baseline cannot be combined: the run replaces the baseline it would check")
 		return 2
 	}
-	// --write-baseline replaces the baseline: failOnStaleBaseline of ktrs.yml does not apply.
+	// --write-baseline replaces the baseline: failOnStaleBaseline of kestrel.yml does not apply.
 	failOnStale = failOnStale || (settings.FailOnStaleBaseline && writeBaselinePath == nil)
 	if failOnStale && baselinePath == nil {
-		fmt.Fprintln(env.Stderr, "error: ktrs lint: --fail-on-stale-baseline (or failOnStaleBaseline of ktrs.yml) needs --baseline")
+		fmt.Fprintln(env.Stderr, "error: kestrel lint: --fail-on-stale-baseline (or failOnStaleBaseline of kestrel.yml) needs --baseline")
 		return 2
 	}
 	var user *lint.Config
@@ -176,14 +176,14 @@ func lintCommand(env Env, args []string) (code int) {
 		providers = r.Providers
 		config = lint.Detekt1EffectiveConfig(user, buildUpon, providers, true)
 		if u := lint.UnportedActiveRules(config, r.Unported); builtin && len(u) > 0 {
-			fmt.Fprintf(env.Stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s\n", len(u), strings.Join(u, ", "))
+			fmt.Fprintf(env.Stderr, "warning: detekt 1.x: %d active rules have no kestrel implementation (detekt 2 removed them) and are not checked: %s\n", len(u), strings.Join(u, ", "))
 		}
 	} else if detektVersion != nil && lint.IsDetekt2Alpha7OrLater(*detektVersion) {
 		r := lint.Detekt2Alpha7RulesOf(providers)
 		providers = r.Providers
 		config = lint.Detekt2Alpha7EffectiveConfig(user, buildUpon, providers)
 		if u := lint.UnportedActiveRules(config, r.Unported); builtin && len(u) > 0 {
-			fmt.Fprintf(env.Stderr, "warning: detekt %s: %d active rules have no ktrs implementation and are not checked: %s\n", *detektVersion, len(u), strings.Join(u, ", "))
+			fmt.Fprintf(env.Stderr, "warning: detekt %s: %d active rules have no kestrel implementation and are not checked: %s\n", *detektVersion, len(u), strings.Join(u, ", "))
 		}
 	} else {
 		config = lint.EffectiveConfig(user, buildUpon, providers)
@@ -214,7 +214,7 @@ func lintCommand(env Env, args []string) (code int) {
 		}()
 		engine.BaseRevision = rev
 	}
-	// Custom rules (ktrs-rules.yml next to the detekt config, or in the base directory).
+	// Custom rules (kestrel-rules.yml next to the detekt config, or in the base directory).
 	anchor := joinPath(baseDir, "detekt.yml")
 	if configPath != nil {
 		anchor = *configPath
@@ -231,7 +231,7 @@ func lintCommand(env Env, args []string) (code int) {
 		}
 	}
 	if skippedTyped > 0 {
-		fmt.Fprintf(env.Stderr, "warning: %d custom rules need type resolution and are skipped (use `ktrs lint --model ... --task detektMain`)\n", skippedTyped)
+		fmt.Fprintf(env.Stderr, "warning: %d custom rules need type resolution and are skipped (use `kestrel lint --model ... --task detektMain`)\n", skippedTyped)
 	}
 	if err := engine.AddCustomRules(custom, config); err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
@@ -239,7 +239,7 @@ func lintCommand(env Env, args []string) (code int) {
 	}
 	if engine.RuleCount() == 0 {
 		// Nothing would be checked: never a silent pass.
-		fmt.Fprintln(env.Stderr, "error: ktrs lint: no rule to run: add custom rules (ktrs-rules.yml, --rules; rules requiring types need ktrs check) or select built-in rules (--builtin-rules all, builtinRules of ktrs.yml)")
+		fmt.Fprintln(env.Stderr, "error: kestrel lint: no rule to run: add custom rules (kestrel-rules.yml, --rules; rules requiring types need kestrel check) or select built-in rules (--builtin-rules all, builtinRules of kestrel.yml)")
 		return 2
 	}
 	for _, w := range engine.Warnings {
@@ -279,9 +279,9 @@ func lintCommand(env Env, args []string) (code int) {
 		return 2
 	}
 	engine.Autocorrect = autoCorrect
-	// Test-only: the differential lint tests compare with the Rust ktrs, whose parser deviates
+	// Test-only: the differential lint tests compare with the Rust kestrel, whose parser deviates
 	// from kotlinc in error recovery (docs/GO_REWRITE.md, deviations R1-R3).
-	engine.ParserRustOracleCompat = os.Getenv("KTRS_PARSER_RUST_ORACLE_COMPAT") == "1"
+	engine.ParserRustOracleCompat = os.Getenv("KESTREL_PARSER_RUST_ORACLE_COMPAT") == "1"
 	start := time.Now()
 	issues, err := engine.LintFiles(sources)
 	if err != nil {
@@ -352,7 +352,7 @@ func lintCommand(env Env, args []string) (code int) {
 	return lintExitCode(issues)
 }
 
-// customRules are the custom rules (ktrs-rules.yml): the --rules files plus the ktrs-rules.yml
+// customRules are the custom rules (kestrel-rules.yml): the --rules files plus the kestrel-rules.yml
 // next to each detekt config file.
 func customRules(explicit, configs []string) ([]lint.CustomRule, error) {
 	files := slices.Clone(explicit)

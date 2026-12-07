@@ -5,13 +5,13 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	api "github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	api "github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 var _ api.Backend = (*FileSemantic)(nil)

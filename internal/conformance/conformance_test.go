@@ -81,22 +81,22 @@ func readBaseline(t *testing.T, path string) map[string]int {
 	return out
 }
 
-// The checker suite against kotlinc 2.4.21's test data (KTRS_CONFORMANCE=1; long). The FP, FN,
+// The checker suite against kotlinc 2.4.21's test data (KESTREL_CONFORMANCE=1; long). The FP, FN,
 // CRASH and VERDICT lines must be in testdata/checkers.txt (a ratchet: a new line fails, a gone
-// one is logged; KTRS_CONFORMANCE_BLESS=1 rewrites the baseline). KTRS_CONFORMANCE_FILTER keeps
-// the tests whose path contains it; KTRS_CONFORMANCE_OUT receives the lines with their text.
+// one is logged; KESTREL_CONFORMANCE_BLESS=1 rewrites the baseline). KESTREL_CONFORMANCE_FILTER keeps
+// the tests whose path contains it; KESTREL_CONFORMANCE_OUT receives the lines with their text.
 // TestBuildBinaryModules compiles the dependency modules of the multi-module tests that are not
 // in the cache yet (scripts/ci/build_kotlin_test_modules.sh), running the suite once.
 func TestBuildBinaryModules(t *testing.T) {
-	if os.Getenv("KTRS_CONFORMANCE_BUILD_MODULES") != "1" {
-		t.Skip("KTRS_CONFORMANCE_BUILD_MODULES=1 compiles the dependency modules")
+	if os.Getenv("KESTREL_CONFORMANCE_BUILD_MODULES") != "1" {
+		t.Skip("KESTREL_CONFORMANCE_BUILD_MODULES=1 compiles the dependency modules")
 	}
 	s, err := NewSuite(repoRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.BuildModules = true
-	files, err := s.Files(os.Getenv("KTRS_CONFORMANCE_FILTER"))
+	files, err := s.Files(os.Getenv("KESTREL_CONFORMANCE_FILTER"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +108,14 @@ func TestBuildBinaryModules(t *testing.T) {
 }
 
 func TestCheckersConformance(t *testing.T) {
-	if os.Getenv("KTRS_CONFORMANCE") != "1" {
-		t.Skip("KTRS_CONFORMANCE=1 runs the checker suite")
+	if os.Getenv("KESTREL_CONFORMANCE") != "1" {
+		t.Skip("KESTREL_CONFORMANCE=1 runs the checker suite")
 	}
 	s, err := NewSuite(repoRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	filter := os.Getenv("KTRS_CONFORMANCE_FILTER")
+	filter := os.Getenv("KESTREL_CONFORMANCE_FILTER")
 	files, err := s.Files(filter)
 	if err != nil {
 		t.Fatal(err)
@@ -130,15 +130,15 @@ func TestCheckersConformance(t *testing.T) {
 	if total := out.Run + out.Failed + skippedCount(out); total != len(files) {
 		t.Fatalf("%d tests collected, %d accounted for", len(files), total)
 	}
-	if p := os.Getenv("KTRS_CONFORMANCE_OUT"); p != "" {
+	if p := os.Getenv("KESTREL_CONFORMANCE_OUT"); p != "" {
 		if err := os.WriteFile(p, []byte(strings.Join(out.Details, "\n")+"\n"+strings.Join(out.Lines, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	basePath := "testdata/checkers.txt"
-	if os.Getenv("KTRS_CONFORMANCE_BLESS") == "1" {
+	if os.Getenv("KESTREL_CONFORMANCE_BLESS") == "1" {
 		if filter != "" {
-			t.Fatal("KTRS_CONFORMANCE_BLESS needs the whole suite (no KTRS_CONFORMANCE_FILTER)")
+			t.Fatal("KESTREL_CONFORMANCE_BLESS needs the whole suite (no KESTREL_CONFORMANCE_FILTER)")
 		}
 		if out.Failed > 0 {
 			t.Fatalf("%d tests failed: not blessed", out.Failed)
@@ -170,12 +170,12 @@ func TestCheckersConformance(t *testing.T) {
 	}
 }
 
-// TestDebugSource prints the diagnostics of a test-data-style file (KTRS_DBG_SOURCE), as the
+// TestDebugSource prints the diagnostics of a test-data-style file (KESTREL_DBG_SOURCE), as the
 // suite runs it: a debugging aid.
 func TestDebugSource(t *testing.T) {
-	p := os.Getenv("KTRS_DBG_SOURCE")
+	p := os.Getenv("KESTREL_DBG_SOURCE")
 	if p == "" {
-		t.Skip("KTRS_DBG_SOURCE")
+		t.Skip("KESTREL_DBG_SOURCE")
 	}
 	s, err := NewSuite(repoRoot(t))
 	if err != nil {
@@ -185,18 +185,18 @@ func TestDebugSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KTRS_CONFORMANCE_DUMP", "1")
+	t.Setenv("KESTREL_CONFORMANCE_DUMP", "1")
 	out := s.Run([]string{abs}, 1)
 	t.Log("\n" + out.Summary())
 }
 
 // newSuiteOrSkip is NewSuite, skipping the test without the environment unless
-// KTRS_REQUIRE_ENV=1.
+// KESTREL_REQUIRE_ENV=1.
 func newSuiteOrSkip(t *testing.T) *Suite {
 	t.Helper()
 	s, err := NewSuite(repoRoot(t))
 	if err != nil {
-		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
 			t.Fatal(err)
 		}
 		t.Skipf("conformance environment: %v", err)

@@ -3,7 +3,7 @@ package memberscope
 import (
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // hiddenNames are the names of the members that may hide a call (Wave 2 W2b): every member

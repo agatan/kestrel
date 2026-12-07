@@ -1,4 +1,4 @@
-// Package resolver is the port of the session runtime and header phases of ktrs_resolve
+// Package resolver is the port of the session runtime and header phases of kestrel_resolve
 // (session.rs, source_provider.rs, type_resolver.rs, scopes, phases): FIR source sessions over
 // the HIR with their composite symbol providers, the TypeEnv backed by symbols and the header
 // phases (IMPORTS, SUPERTYPES, SEALED_CLASS_INHERITORS, TYPES, annotations, STATUS).
@@ -12,8 +12,8 @@ package resolver
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // DeclSymbolKind tags a DeclSymbol.

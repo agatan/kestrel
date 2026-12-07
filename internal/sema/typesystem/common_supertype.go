@@ -1,12 +1,12 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/common_supertype.rs (NewCommonSuperTypeCalculator.kt
+// Port of crates/kestrel_sema/src/typesystem/common_supertype.rs (NewCommonSuperTypeCalculator.kt
 // and ConeInferenceContext.commonSuperTypeOrNull of the Kotlin project, Apache License 2.0).
 
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // CommonSuperTypeOrNull is ConeInferenceContext.commonSuperTypeOrNull(types).

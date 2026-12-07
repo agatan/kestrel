@@ -1,14 +1,14 @@
 package java
 
-// Port of crates/ktrs_java/src/source/types.rs: upstream java-direct's
+// Port of crates/kestrel_java/src/source/types.rs: upstream java-direct's
 // model/{JavaTypeOverAst,JavaAnnotationOverAst}.kt and
 // JavaTypeResolver.recoverInheritedOuterTypeArguments (Kotlin project, Apache License 2.0).
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/java/syntax"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java/syntax"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func concatAnnotations(a, b []Annotation) []Annotation {

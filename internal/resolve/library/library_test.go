@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/resolve/providers"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/resolve/providers"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
-// stdlib is kotlin-stdlib 2.4.21 from the Gradle cache (KTRS_STDLIB overrides).
+// stdlib is kotlin-stdlib 2.4.21 from the Gradle cache (KESTREL_STDLIB overrides).
 func stdlib(t *testing.T) string {
-	if p := os.Getenv("KTRS_STDLIB"); p != "" {
+	if p := os.Getenv("KESTREL_STDLIB"); p != "" {
 		return p
 	}
 	home, _ := os.UserHomeDir()
 	found, _ := filepath.Glob(filepath.Join(home, ".gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.4.21/*/kotlin-stdlib-2.4.21.jar"))
 	if len(found) == 0 {
-		t.Skip("kotlin-stdlib 2.4.21 not in the Gradle cache (KTRS_STDLIB)")
+		t.Skip("kotlin-stdlib 2.4.21 not in the Gradle cache (KESTREL_STDLIB)")
 	}
 	return found[0]
 }

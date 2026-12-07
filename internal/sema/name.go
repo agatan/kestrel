@@ -1,7 +1,7 @@
 package sema
 
 // Names, fully qualified names and class ids (org.jetbrains.kotlin.name; port of
-// crates/ktrs_sema/src/name.rs). All are interned uint32 handles: comparison and hashing are
+// crates/kestrel_sema/src/name.rs). All are interned uint32 handles: comparison and hashing are
 // integer operations.
 
 import (

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/harness"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 // javacClasses compiles Java sources into a fresh class directory (skips without javac).
@@ -133,10 +133,10 @@ fun c() = a(listOf(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(abs("build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(abs("build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(abs("build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(abs("build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return abs("app/src/c.kt")

@@ -1,7 +1,7 @@
 # Custom rules without a build
 
 Requirement: teams add project-specific, type-aware rules without a toolchain or a
-custom ktrs build, so CI stays "download one binary, run it".
+custom kestrel build, so CI stays "download one binary, run it".
 
 ## Prior art
 
@@ -22,25 +22,25 @@ without a build step. Type information is what makes rules precise (ruleguard).
 
 ## Running custom rules: built-in rules are opt-in
 
-`ktrs lint` and `ktrs check` run the custom rules and, by default, no built-in detekt/ktlint
-rule, so ktrs can run next to an existing detekt job. Select built-in rules in `ktrs.yml`
-(project root; for `ktrs lint` the `--base` directory) or with `--builtin-rules` (which wins):
+`kestrel lint` and `kestrel check` run the custom rules and, by default, no built-in detekt/ktlint
+rule, so kestrel can run next to an existing detekt job. Select built-in rules in `kestrel.yml`
+(project root; for `kestrel lint` the `--base` directory) or with `--builtin-rules` (which wins):
 
 ```yaml
-# ktrs.yml
+# kestrel.yml
 builtinRules: [potential-bugs, style:MagicNumber]   # presets: all, detekt, ktlint; true = all, false/[] = none
 ```
 
 ```sh
-ktrs lint --rules ktrs-rules.yml src/                 # custom rules only
-ktrs lint --builtin-rules detekt,ktlint src/          # plus every built-in rule
-ktrs check . --custom-only                            # custom rules only, whatever ktrs.yml selects
+kestrel lint --rules kestrel-rules.yml src/                 # custom rules only
+kestrel lint --builtin-rules detekt,ktlint src/          # plus every built-in rule
+kestrel check . --custom-only                            # custom rules only, whatever kestrel.yml selects
 ```
 
 An entry is a preset (`all`; `detekt`: every detekt rule set; `ktlint`: the ktlint wrapper, or
 detekt 1.x's `formatting`), a rule set (`potential-bugs`) or a rule as reports print it
 (`style:MagicNumber`); one that matches no built-in rule is an error. The detekt config
-(`--config` for `ktrs lint`, the tasks' configs or `--detekt-config` for `ktrs check`)
+(`--config` for `kestrel lint`, the tasks' configs or `--detekt-config` for `kestrel check`)
 configures the selected built-in rules and every custom rule: `active`, `autoCorrect`,
 `excludes`/`includes`, `severity` and the rules' options, under the rule set of the rule
 (`custom` unless the rules file sets `ruleSet:`):
@@ -52,12 +52,12 @@ custom:
     excludes: ['**/test/**']
 ```
 
-`ktrs check` lints the files of the model's detekt tasks; a model without detekt tasks (a
-project without detekt, or exported with `-Pktrs.typesOnly`) is linted per compilation: its
+`kestrel check` lints the files of the model's detekt tasks; a model without detekt tasks (a
+project without detekt, or exported with `-Pkestrel.typesOnly`) is linted per compilation: its
 Kotlin sources, with type resolution, so typed custom rules work without detekt at all. Their
 config is `--detekt-config`, else `detekt.yml` at the root if present; their rules are the
-`ktrs-rules.yml` next to it or at the root. Without any active rule `ktrs check` skips the
-lint (`no rule is active: lint skipped`), and `ktrs lint` exits 2.
+`kestrel-rules.yml` next to it or at the root. Without any active rule `kestrel check` skips the
+lint (`no rule is active: lint skipped`), and `kestrel lint` exits 2.
 
 ### Baselines: `--write-baseline`, `--baseline`, `--fail-on-stale-baseline`
 
@@ -65,23 +65,23 @@ Adopting a rule on a code base with existing violations: snapshot them, fail on 
 keep the snapshot from rotting.
 
 ```sh
-ktrs check . --write-baseline ktrs-baseline.json   # write today's findings; none is reported
-ktrs check . --baseline ktrs-baseline.json --fail-on-stale-baseline
-ktrs lint --base . --rules ktrs-rules.yml --baseline ktrs-baseline.json --fail-on-stale-baseline src/
+kestrel check . --write-baseline kestrel-baseline.json   # write today's findings; none is reported
+kestrel check . --baseline kestrel-baseline.json --fail-on-stale-baseline
+kestrel lint --base . --rules kestrel-rules.yml --baseline kestrel-baseline.json --fail-on-stale-baseline src/
 ```
 
 - `--write-baseline FILE` writes every finding of the run (also those `--baseline` suppresses;
   never `@Suppress`-ed ones nor those `--auto-correct`/`--fix` corrected) and reports none, so
-  re-running with `--baseline FILE` reports nothing. The file is ktrs's format unless it ends
+  re-running with `--baseline FILE` reports nothing. The file is kestrel's format unless it ends
   in `.xml`, which writes detekt's `baseline.xml` (each id once, existing
   `<ManuallySuppressedIssues>` kept). A file of the other format at `FILE` is an error, never
   overwritten.
-- ktrs's format, one finding per line and sorted (the same findings always write the same
+- kestrel's format, one finding per line and sorted (the same findings always write the same
   file):
 
   ```json
   {
-    "ktrsBaseline": 1,
+    "kestrelBaseline": 1,
     "issues": [
       {"rule":"custom:NoSleep","file":"src/main/kotlin/com/example/Jobs.kt","signature":"Thread.sleep(10)","count":2},
       {"rule":"project:DuplicateTableName","file":"src/test/kotlin/com/example/FakeUsers.kt","signature":"FakeUsers : Table"}
@@ -89,35 +89,35 @@ ktrs lint --base . --rules ktrs-rules.yml --baseline ktrs-baseline.json --fail-o
   }
   ```
 
-  `rule` is `ruleSet:RuleId`, `file` is relative to the project (`ktrs check`: the root
-  directory; `ktrs lint`: `--base`), `signature` is detekt's signature of the reported element
+  `rule` is `ruleSet:RuleId`, `file` is relative to the project (`kestrel check`: the root
+  directory; `kestrel lint`: `--base`), `signature` is detekt's signature of the reported element
   (enclosing classes and the element; two-phase findings use the element `reportAt` names).
   No line numbers: an edit elsewhere in the file keeps the entry. `count` is the number of
   identical findings it covers (default 1).
 - `--baseline FILE` reads either format (detekt's when the file starts with `<`). As in
-  detekt, a listed finding is not reported however often it occurs. For `ktrs check` it
+  detekt, a listed finding is not reported however often it occurs. For `kestrel check` it
   replaces the detekt tasks' own baselines; without it the tasks' baselines apply.
-- `--fail-on-stale-baseline` (or `failOnStaleBaseline: true` in `ktrs.yml`) makes each entry
+- `--fail-on-stale-baseline` (or `failOnStaleBaseline: true` in `kestrel.yml`) makes each entry
   that suppressed no finding an error: `error: stale baseline entry: "custom:NoSleep"
-  "src/main/kotlin/com/example/Jobs.kt" "Thread.sleep(10)" (ktrs-baseline.json)` on stderr
-  (detekt ids for an XML baseline), `staleBaseline` entries in `ktrs check --format json`, and
+  "src/main/kotlin/com/example/Jobs.kt" "Thread.sleep(10)" (kestrel-baseline.json)` on stderr
+  (detekt ids for an XML baseline), `staleBaseline` entries in `kestrel check --format json`, and
   exit 1 even without new findings. Each entry is used by one finding: an entry of `count` 2
   with one finding left reports one stale entry. A finding `--auto-correct`/`--fix` corrected
   uses no entry (its violation is gone), so its entry is stale in the same run. Without a
   baseline, or with a baseline file that does not exist, the run exits 2. Combined with
   `--write-baseline` it exits 2 (the run replaces the baseline); `failOnStaleBaseline` of
-  `ktrs.yml` does not apply to a `--write-baseline` run. A finding several detekt tasks report
+  `kestrel.yml` does not apply to a `--write-baseline` run. A finding several detekt tasks report
   for one file uses one entry.
-- The stale check is for full runs: run it on every file the baseline covers. `ktrs lint` on a
-  few files (or `ktrs check --detekt-task` on some tasks) leaves the other files' entries unused
+- The stale check is for full runs: run it on every file the baseline covers. `kestrel lint` on a
+  few files (or `kestrel check --detekt-task` on some tasks) leaves the other files' entries unused
   and reports them as stale.
 
 ## Design: two tiers, both configured in YAML next to detekt.yml
 
-### Tier 1 — declarative pattern rules (`ktrs-rules.yml`) — implemented
+### Tier 1 — declarative pattern rules (`kestrel-rules.yml`) — implemented
 
-Rules live in `ktrs-rules.yml` next to the detekt config (loaded automatically by
-`ktrs check` for each detekt task's config directory, and by `ktrs lint --config
+Rules live in `kestrel-rules.yml` next to the detekt config (loaded automatically by
+`kestrel check` for each detekt task's config directory, and by `kestrel lint --config
 detekt.yml` / `--base dir`), or are passed with `--rules file.yml` (repeatable).
 
 ```yaml
@@ -157,7 +157,7 @@ rules:
 ```
 
 Worked examples (forbid `Any?.toString()`, forbid Exposed transactions inside `*Repository*`
-classes), tested by `internal/harness/customlint_test.go`: `docs/examples/ktrs-rules.yml`.
+classes), tested by `internal/harness/customlint_test.go`: `docs/examples/kestrel-rules.yml`.
 
 `detekt.yml` configures custom rules like built-in ones and wins over the rules file
 (`custom: { NoLocalDateNow: { active: false } }`, `severity`, `excludes`, ...). Findings are
@@ -171,7 +171,7 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | Key | Matches | Needs types |
 |---|---|---|
 | `pattern: "<kotlin>"` | the code shape (see below) | no |
-| `kind: CALL_EXPRESSION` | node kind (ktrs or PSI name: `FUN`/`FUNCTION`, `PROPERTY`, `CLASS`, `DOT_QUALIFIED_EXPRESSION`, ...) | no |
+| `kind: CALL_EXPRESSION` | node kind (kestrel or PSI name: `FUN`/`FUNCTION`, `PROPERTY`, `CLASS`, `DOT_QUALIFIED_EXPRESSION`, ...) | no |
 | `regex: "..."` | the node's text contains a match | no |
 | `name: "..."` | the declaration's name contains a match (`{ kind: CLASS, name: Repository }`) | no |
 | `modifier: suspend` | the declaration has the modifier keyword | no |
@@ -204,7 +204,7 @@ resolution (detekt tasks with a classpath such as `detektMain`), like detekt's
 
 #### Patterns
 
-Kotlin source, parsed with the ktrs parser into the PSI-shaped tree and compared structurally:
+Kotlin source, parsed with the kestrel parser into the PSI-shaped tree and compared structurally:
 node kinds and token texts must be equal; whitespace, comments and list commas are ignored.
 
 - `$NAME` matches any single node (an expression, a name, a type, an argument);
@@ -217,7 +217,7 @@ node kinds and token texts must be equal; whitespace, comments and list commas a
 
 #### Fixes (`fix:`)
 
-A rule with `fix:` is auto-correctable: `ktrs lint --auto-correct` and `ktrs check --fix` (alias
+A rule with `fix:` is auto-correctable: `kestrel lint --auto-correct` and `kestrel check --fix` (alias
 `--auto-correct`) write its fixes, through the same pipeline as detekt's and ktlint's
 corrections. Without the flag the findings are reported and no file changes.
 
@@ -431,8 +431,8 @@ Tier-2 script, whose JavaScript regexes support lookaround and backreferences.
 ### Tier 2 — script rules (JavaScript / TypeScript) — implemented
 
 For logic that patterns can't express, a rule is a JavaScript (or TypeScript) module run by an
-embedded QuickJS engine inside ktrs — no Node, no build step. List the scripts in
-`ktrs-rules.yml` (paths relative to the file, `*` globs in the file name), or pass a script
+embedded QuickJS engine inside kestrel — no Node, no build step. List the scripts in
+`kestrel-rules.yml` (paths relative to the file, `*` globs in the file name), or pass a script
 directly with `--rules rule.js`:
 
 ```yaml
@@ -449,7 +449,7 @@ export default {
   // optional: active (default true), severity, aliases (a name or a list: more @Suppress names,
   // as detekt's `aliases`); any other key is a load error
   visit: {
-    // Called for each node of the kind (ktrs or PSI kind names: CALL_EXPRESSION, FUN/FUNCTION, ...).
+    // Called for each node of the kind (kestrel or PSI kind names: CALL_EXPRESSION, FUN/FUNCTION, ...).
     CALL_EXPRESSION(node, ctx) {
       const call = ctx.semantic.call(node);
       if (!call || !call.symbol.containingClass?.startsWith("org.slf4j.")) return;
@@ -462,7 +462,7 @@ export default {
 };
 ```
 
-API (all handles are lazy: properties call into ktrs when read):
+API (all handles are lazy: properties call into kestrel when read):
 
 - `node`: `kind`, `text`, `range` (`[start, end]` offsets), `parent`, `children` (without
   whitespace/comments), `name` (declarations), `callee` (calls), `receiver`/`selector`
@@ -611,7 +611,7 @@ TypeScript files (`.ts`) are type-stripped before evaluation (annotations, `as`/
 generic parameter lists, `interface`/`type` declarations, `import type`, `!`); syntax that needs
 code generation (`enum`, `namespace`, decorators) is rejected — compile such rules to JS.
 
-#### Shared helpers: modules, `ktrs:std`, node helpers
+#### Shared helpers: modules, `kestrel:std`, node helpers
 
 Rules share code through ES module imports between script files:
 
@@ -623,7 +623,7 @@ lib: ['rules/lib']          # optional: files here are never registered as rules
 
 ```js
 // rules/lib/table.js — a library: no `export default` rule
-import { snakeToCamel } from "ktrs:std";
+import { snakeToCamel } from "kestrel:std";
 export function tableColumns(object) {
   return (object.body?.children ?? []).filter((p) => p.kind === "PROPERTY").flatMap((p) => {
     const column = p.initializer?.argument("name", 0)?.stringValue;
@@ -644,7 +644,7 @@ export default {
 };
 ```
 
-- Specifiers: `ktrs:std`, or a path relative to the importing file (`./lib/table.js`,
+- Specifiers: `kestrel:std`, or a path relative to the importing file (`./lib/table.js`,
   `../shared/x.ts`). `./x.js` also finds `x.ts` (the TypeScript convention); a specifier
   without an extension tries `.js`, then `.ts`. TypeScript libraries are type-stripped like rules.
 - Forms: `import x from`, `import { a, b as c } from`, `import * as ns from`, `import "m"`,
@@ -667,7 +667,7 @@ export default {
 - Imports are bound when the importing module starts (after the imported module ran); bindings
   are snapshots of the exported values, while `ns.x` of `import * as ns` reads the live value.
 
-`ktrs:std` (pure functions): `camelToSnake("parseHTTPResponse")` → `parse_http_response`,
+`kestrel:std` (pure functions): `camelToSnake("parseHTTPResponse")` → `parse_http_response`,
 `snakeToCamel("created_at")` → `createdAt` (`USER_ID` → `userId`, leading `_` kept),
 `isScreamingSnake("MAX_SIZE")`, `isCamel("displayName")`.
 
@@ -696,17 +696,17 @@ numbers, lists and maps as JS values.
 Implementation notes:
 
 - Engine: goja (pure Go). It has no ES modules, so every module is rewritten to a factory
-  function whose imports call back into ktrs's loader (`internal/lint/script_modules.go`). No
+  function whose imports call back into kestrel's loader (`internal/lint/script_modules.go`). No
   engine exists unless scripts are configured. (The former
   Rust implementation embedded QuickJS; the API is the same.)
-- ktrs selects nodes from the kind index and calls JS once per subscribed kind and file with all
+- kestrel selects nodes from the kind index and calls JS once per subscribed kind and file with all
   node ids; files without such nodes never enter JS. Engines are pooled per script set (a goja
   runtime is single-threaded); modules are compiled once per rules file, and every file sees fresh
   module state.
 - `kind`, `parent`, `children`, `range` and `text` are read in JS from typed arrays of the file's
   tree (kinds, parents, subtree ends, byte and UTF-16 starts), handed to the engine once per
   file; the file text crosses once per file and `text` is a substring of it. Other properties
-  (`name`, `callee`, `receiver`, `selector`, `arguments`, `ctx.semantic`) call into ktrs.
+  (`name`, `callee`, `receiver`, `selector`, `arguments`, `ctx.semantic`) call into kestrel.
 - The cost is per visited node, so subscribe to the narrowest kind and prefer Tier 1 patterns
   (which run natively) for simple shapes.
 - Pattern that made a project's 38 script rules ~2x faster as a whole (lint phase 6.6 -> 3.4 s):
@@ -889,7 +889,7 @@ API:
   findings on this fact point to. It defaults to the visited node. `ctx.options`,
   `ctx.option(name, default)`, `ctx.semantic` and `ctx.file` are the same as in `visit`;
   `ctx.report` and `ctx.fix` are not available (findings come from `finish`). Two-phase rules
-  can import modules and `ktrs:std` like other scripts, and can be instantiated with `extends:`
+  can import modules and `kestrel:std` like other scripts, and can be instantiated with `extends:`
   (each instance collects and finishes on its own).
 - `finish(index, ctx)` runs once, after every file is collected, also when no file emitted a
   fact (the index is then empty):
@@ -898,11 +898,11 @@ API:
   - `index.entries()` returns all entries.
   - Each entry is `{ key, data, file, range, line, col, module }`:
     - `file` is the path relative to the base directory (`--base`, or the project root under
-      `ktrs check`).
+      `kestrel check`).
     - `range` is the anchor's `[start, end]` byte offsets.
     - `line` and `col` are the 1-based position of the anchor.
-    - `module` is the Gradle project path of the detekt task under `ktrs check` (`:module-a`).
-      Under `ktrs lint`, it is the nearest directory of `file` below the base with a
+    - `module` is the Gradle project path of the detekt task under `kestrel check` (`:module-a`).
+      Under `kestrel lint`, it is the nearest directory of `file` below the base with a
       `build.gradle.kts`, `build.gradle` or `pom.xml` (`services/orders`), else the directory
       that holds its `src` directory, else its top-level directory (`module-a`); paths are
       relative to the base, with `/`. It is `""` for a file directly in the base directory or
@@ -922,11 +922,11 @@ API:
   visits. Excluded files contribute no facts.
 - Baselines: findings carry the anchor's signature, so detekt baselines list them like other
   findings.
-- Scope: `ktrs lint` builds one index over all files of the run. `ktrs check` builds one index
+- Scope: `kestrel lint` builds one index over all files of the run. `kestrel check` builds one index
   per lint group (the detekt tasks with identical settings, linted by one engine). Two tasks
   with different detekt configs therefore do not share an index.
-- Cache: under `ktrs check`, the facts of a file are stored with its cached lint result (the
-  `facts` of the file's entry in `build/ktrs/go-cache/lint.json`). The cache key covers the file
+- Cache: under `kestrel check`, the facts of a file are stored with its cached lint result (the
+  `facts` of the file's entry in `build/kestrel/go-cache/lint.json`). The cache key covers the file
   content and the rule scripts. An incremental run collects only the changed files, then
   `finish` runs over cached and fresh facts.
 - Not in v1: auto-correct from `finish` (findings only), and `ctx.semantic` in `finish`.
@@ -947,8 +947,8 @@ More examples, all tested in `internal/lint/project_test.go`:
 
 Implementation notes: Engine.lint returns the issues and the facts (`lint.Fact`) of a file.
 `Engine.Finish` sorts all facts, groups them by rule, and runs each rule's `finish` in a fresh
-goja runtime, bounded by the script timeout. `ktrs lint` (`Engine.LintFiles`) calls it after the
-parallel per-file pass. `ktrs check` calls it per lint group over the cached and fresh results.
+goja runtime, bounded by the script timeout. `kestrel lint` (`Engine.LintFiles`) calls it after the
+parallel per-file pass. `kestrel check` calls it per lint group over the cached and fresh results.
 
 ### Base revision (`--base-ref <git-ref>`)
 
@@ -957,15 +957,15 @@ breaks callers that omit the argument (invisible in a generated schema diff), an
 can apply to new API only. `--base-ref` gives custom rules each file's version in a git revision:
 
 ```sh
-ktrs lint --base-ref origin/main src/          # --base <dir> stays the project directory
-ktrs check --base-ref origin/main              # the lint half; not with --types-only
-./gradlew ktrsCheck -Pktrs.baseRef=origin/main # the same through the Gradle plugin
+kestrel lint --base-ref origin/main src/          # --base <dir> stays the project directory
+kestrel check --base-ref origin/main              # the lint half; not with --types-only
+./gradlew kestrelCheck -Pkestrel.baseRef=origin/main # the same through the Gradle plugin
 ```
 
 - The base version of a file is read with `git cat-file` at `<git-ref>`, by the file's path
   relative to the repository's top level (no rename detection: a moved file is new). The
-  repository is the one containing the `--base` directory (`ktrs lint`, default: the working
-  directory) or the project directory (`ktrs check`). An invalid ref, a directory outside a git
+  repository is the one containing the `--base` directory (`kestrel lint`, default: the working
+  directory) or the project directory (`kestrel check`). An invalid ref, a directory outside a git
   repository or a failing read is an error (exit 2), never a silent pass.
 - A file the base does not have (new, or outside the repository) is entirely new.
 - Declarations of the two versions are matched by a stable key: the containing declarations'
@@ -987,7 +987,7 @@ ktrs check --base-ref origin/main              # the lint half; not with --types
   `not:`) does not run, `ctx.base` is `null` and `ctx.isNew`/`ctx.isChanged` are `false`: the
   rules report nothing and never fail. An empty `--base-ref ""` is an error.
 - Only files with candidate nodes of such a rule read their base version (once per file). The
-  resolved commit is part of `ktrs check`'s lint cache keys.
+  resolved commit is part of `kestrel check`'s lint cache keys.
 
 Tier 1: `new:` and `changed:` constrain a matcher like any other key; they need a `kind` or
 `pattern` to anchor the rule. New API may only use `= null` defaults:

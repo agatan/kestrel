@@ -1,9 +1,9 @@
 package inference
 
 // Port of ConstraintSystemCompletionContext.kt and ConstraintSystemCompletionMode.kt via
-// crates/ktrs_resolve/src/inference/completion.rs.
+// crates/kestrel_resolve/src/inference/completion.rs.
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 // CompletionMode is ConstraintSystemCompletionMode.
 type CompletionMode uint8

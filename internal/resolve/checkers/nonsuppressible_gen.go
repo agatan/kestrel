@@ -1,6 +1,6 @@
 package checkers
 
-// Generated from crates/ktrs_resolve/src/checkers/non_suppressible.rs (FirNonSuppressibleErrorNames.kt
+// Generated from crates/kestrel_resolve/src/checkers/non_suppressible.rs (FirNonSuppressibleErrorNames.kt
 // of kotlinc 2.4.21, Kotlin project, Apache License 2.0).
 
 // firNonSuppressibleErrorNames is FIR_NON_SUPPRESSIBLE_ERROR_NAMES, sorted.

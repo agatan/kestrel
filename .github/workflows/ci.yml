@@ -32,7 +32,7 @@ concurrency:
 
 env:
   # Conformance children at once; the runner has 4 cores and 16 GB.
-  KTRS_CONFORMANCE_JOBS: '4'
+  KESTREL_CONFORMANCE_JOBS: '4'
 
 jobs:
   test:
@@ -59,7 +59,7 @@ jobs:
       - name: Cache the Kotlin test environment
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ktrs/kotlin-test-env
+          path: ~/.cache/kestrel/kotlin-test-env
           key: kotlin-test-env-${{ hashFiles('scripts/ci/fetch_kotlin_test_env.sh', 'third_party/kotlin/COMMIT') }}
       - name: Fetch the Kotlin test environment
         run: scripts/ci/fetch_kotlin_test_env.sh && scripts/ci/fetch_kotlin_test_env.sh --check
@@ -69,22 +69,22 @@ jobs:
       - name: Build the binary dependency modules of the conformance suite
         run: scripts/ci/build_kotlin_test_modules.sh
       - name: Vet
-        run: go vet ./... && GOOS=linux go vet ./cmd/ktrs/...
+        run: go vet ./... && GOOS=linux go vet ./cmd/kestrel/...
       - name: Build
-        run: go build -o bin/ktrs ./cmd/ktrs
-      # KTRS_REQUIRE_ENV=1: a test whose environment (jars, JDK) is missing fails instead of
+        run: go build -o bin/kestrel ./cmd/kestrel
+      # KESTREL_REQUIRE_ENV=1: a test whose environment (jars, JDK) is missing fails instead of
       # skipping.
       - name: Tests
-        run: KTRS_REQUIRE_ENV=1 go test ./...
+        run: KESTREL_REQUIRE_ENV=1 go test ./...
       - name: Race detector (parallel checks)
-        run: KTRS_REQUIRE_ENV=1 go test -race -count=3 -run TestCheckFilesParallelMatchesSequential ./internal/harness
-      # The plugin's TestKit builds run the ktrs binary built above (docs/STATUS.md C5); they need
+        run: KESTREL_REQUIRE_ENV=1 go test -race -count=3 -run TestCheckFilesParallelMatchesSequential ./internal/harness
+      # The plugin's TestKit builds run the kestrel binary built above (docs/STATUS.md C5); they need
       # network access for the Gradle plugin classpath and Maven Central.
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
       - name: Gradle plugin tests
-        run: gradle -p gradle-plugin test --no-daemon "-Pktrs.testBinary=$GITHUB_WORKSPACE/bin/ktrs"
+        run: gradle -p gradle-plugin test --no-daemon "-Pkestrel.testBinary=$GITHUB_WORKSPACE/bin/kestrel"
       - name: Upload Gradle plugin test report
         if: failure()
         uses: actions/upload-artifact@v5
@@ -96,7 +96,7 @@ jobs:
       # The kotlinc 2.4.21 checker test data, ratcheted line by line against
       # internal/conformance/testdata/checkers.txt (a new FP, FN or CRASH line fails).
       - name: Checker conformance
-        run: KTRS_CONFORMANCE=1 KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/checkers.txt go test ./internal/conformance -run '^TestCheckersConformance$' -v
+        run: KESTREL_CONFORMANCE=1 KESTREL_CONFORMANCE_OUT=$RUNNER_TEMP/checkers.txt go test ./internal/conformance -run '^TestCheckersConformance$' -v
       - name: Upload conformance report
         if: always()
         # A full artifact storage quota must not fail the tests or block a release.
@@ -108,12 +108,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # Only the public-corpus job downloads the binary, so upload it only when that job runs.
-      - name: Upload ktrs binary
+      - name: Upload kestrel binary
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.public_corpus)
         uses: actions/upload-artifact@v5
         with:
-          name: ktrs-linux
-          path: bin/ktrs
+          name: kestrel-linux
+          path: bin/kestrel
           if-no-files-found: error
           retention-days: 7
 
@@ -130,8 +130,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          name: ktrs-linux
-          path: ${{ runner.temp }}/ktrs
+          name: kestrel-linux
+          path: ${{ runner.temp }}/kestrel
       - uses: actions/setup-java@v5
         id: jdk17
         with:
@@ -144,12 +144,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
-      - name: Compare ktrs with kotlinc
+      - name: Compare kestrel with kotlinc
         env:
           JDK_17: ${{ steps.jdk17.outputs.path }}
         run: |
-          chmod +x "$RUNNER_TEMP/ktrs/ktrs"
-          KTRS_BIN=$RUNNER_TEMP/ktrs/ktrs KTRS_GRADLE=$(command -v gradle) \
+          chmod +x "$RUNNER_TEMP/kestrel/kestrel"
+          KESTREL_BIN=$RUNNER_TEMP/kestrel/kestrel KESTREL_GRADLE=$(command -v gradle) \
             scripts/public_corpus/ci.sh ${{ matrix.project }} "$RUNNER_TEMP/corpus"
       - name: Instruction count of a cold check
         if: matrix.project == 'detekt'
@@ -157,12 +157,12 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq valgrind > /dev/null
           # No budget name yet: the budgets of the Rust implementation no longer apply
           # (scripts/ci/instruction_budget.tsv); this run reports the Go count.
-          scripts/ci/instruction_count.sh "$RUNNER_TEMP/ktrs/ktrs" "$RUNNER_TEMP/corpus/detekt"
+          scripts/ci/instruction_count.sh "$RUNNER_TEMP/kestrel/kestrel" "$RUNNER_TEMP/corpus/detekt"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v5
         with:
           name: public-corpus-${{ matrix.project }}
-          path: ${{ runner.temp }}/corpus/${{ matrix.project }}/build/ktrs-public-corpus/
+          path: ${{ runner.temp }}/corpus/${{ matrix.project }}/build/kestrel-public-corpus/
           if-no-files-found: ignore
           retention-days: 7

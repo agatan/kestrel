@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/session.rs: finding Java classes by ClassId across Java
+// Port of crates/kestrel_java/src/session.rs: finding Java classes by ClassId across Java
 // sources, the classpath and Kotlin sources, with lazy, cached model construction (upstream's
 // JavaClassFinderImpl / BinaryJavaClassReader.kt and java-direct's JavaClassFinderOverAstImpl /
 // JavaPackageIndexer, Kotlin project, Apache License 2.0).
@@ -14,12 +14,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/flight"
-	cf "github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/zip"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/flight"
+	cf "github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ExternalClassProvider supplies classes visible to Java code that are neither Java sources
@@ -190,7 +190,7 @@ type sharedModel struct {
 }
 
 // binaryModelRace counts the binary models built and those dropped for an equal model another
-// goroutine stored first (KTRS_PERF_COUNTERS).
+// goroutine stored first (KESTREL_PERF_COUNTERS).
 var binaryModelRace = perfcount.NewRace("java.binaryModel")
 
 // models are the binary class models by located class, one per distinct resolution of the

@@ -3,7 +3,7 @@ package body
 // Implicit types: ReturnTypeCalculatorWithJump and ImplicitBodyResolveComputationSession. Port of
 // FirImplicitBodyResolve.kt, DeclarationApproximationUtils.kt, bareTypes.kt (subset) and
 // extractLambdaInfoFromFunctionType of FirCallCompleterUtils.kt of kotlinc 2.4.21 (Kotlin
-// project, Apache License 2.0), via crates/ktrs_resolve/src/body/implicit.rs.
+// project, Apache License 2.0), via crates/kestrel_resolve/src/body/implicit.rs.
 //
 // The computation status Computing is per goroutine; Computed is the published
 // CallableData.ReturnType.
@@ -12,14 +12,14 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/flight"
-	"github.com/agatan/ktrs/internal/goroutine"
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/flight"
+	"github.com/agatan/kestrel/internal/goroutine"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // implicitState is the state of implicit type computations of a Phase

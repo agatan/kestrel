@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func TestInnerClassArgumentGroupsAreInnermostFirst(t *testing.T) {

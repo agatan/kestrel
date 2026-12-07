@@ -1,6 +1,6 @@
 package body
 
-// Port of crates/ktrs_resolve/src/body/cfa/initialization.rs, itself a port of
+// Port of crates/kestrel_resolve/src/body/cfa/initialization.rs, itself a port of
 // compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/cfa/
 // {FirPropertyInitializationAnalyzer,VariableInitializationCheckProcessor}.kt and
 // cfa/util/PropertyInitializationInfoCollector.kt of kotlinc 2.4.21 (Kotlin project, Apache
@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // unsetCfgNode is an unset node reference of the graph (ExplicitReceiverExitNode).

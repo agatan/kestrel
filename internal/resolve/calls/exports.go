@@ -3,8 +3,8 @@ package calls
 // Helpers of call resolution that body resolution uses too (crate-visible in the Rust port).
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func IsInnerClass(c sema.ClassSymbol) bool                      { return isInnerClass(c) }

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // isAttachableComment: an EOL, block or KDoc comment (shebangs are not comments here).

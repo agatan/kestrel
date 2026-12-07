@@ -2,10 +2,10 @@ package inference
 
 // Port of VariableFixationFinder.kt (VariableFixationFinder, AbstractVariableReadinessCalculator),
 // LegacyVariableReadinessCalculator.kt and VariableReadinessCalculator.kt (lexicographic, 2.4)
-// via crates/ktrs_resolve/src/inference/fixation_finder.rs.
+// via crates/kestrel_resolve/src/inference/fixation_finder.rs.
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // VariableForFixation is VariableFixationFinder.VariableForFixation.

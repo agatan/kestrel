@@ -26,11 +26,11 @@ const (
 	RetainBytes = 256 << 10
 )
 
-// Poison (KTRS_ARENA_POISON=1, for tests) makes Reset clear the objects it frees and never hand
+// Poison (KESTREL_ARENA_POISON=1, for tests) makes Reset clear the objects it frees and never hand
 // their memory out again: an object used after its Reset reads as zero (and nothing else is
 // written over it), so a use the owner missed shows up as a crash or a changed result instead
 // of reading an unrelated live object.
-var Poison = os.Getenv("KTRS_ARENA_POISON") == "1"
+var Poison = os.Getenv("KESTREL_ARENA_POISON") == "1"
 
 // Slab is not safe for concurrent use: keep one per worker or per unit of work. The zero
 // value is ready; a nil *Slab allocates every object on its own. Chunks start small and double

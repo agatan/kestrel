@@ -1,6 +1,6 @@
 package conformance
 
-// The checker suite (crates/ktrs_resolve/tests/conformance_checkers.rs): every case of
+// The checker suite (crates/kestrel_resolve/tests/conformance_checkers.rs): every case of
 // compiler/testData/diagnostics/{tests,testsWithStdLib} is resolved through BODY_RESOLVE and
 // checked; the factories of the suite are scored in all positions (FP/FN lines), and the
 // verdict of each test (any error of any factory) is compared with kotlinc's
@@ -22,12 +22,12 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/checkers"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/checkers"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Stats are the counts of one factory.
@@ -38,7 +38,7 @@ type Outcome struct {
 	Stats       map[string]*Stats
 	Run, Failed int
 	Skipped     map[string]int
-	// Verdicts by "kotlinc/ktrs" (accept, reject, unmarked).
+	// Verdicts by "kotlinc/kestrel" (accept, reject, unmarked).
 	Verdicts map[string]int
 	// Lines are the FP, FN, CRASH, KOTLINC-CRASH and VERDICT lines, keyed as the baselines
 	// (`kind factory path:offset`, paths from compiler/testData/).
@@ -52,7 +52,7 @@ var scoredFactoriesFile string
 
 // scoredFactories are the factories the suite scores (testdata/scored_factories.txt: the
 // factories compared on the cases that use them, then those compared on every case), plus
-// KTRS_CONFORMANCE_EXTRA_FACTORIES.
+// KESTREL_CONFORMANCE_EXTRA_FACTORIES.
 func scoredFactories() ([]string, error) {
 	var out []string
 	for _, line := range strings.Split(scoredFactoriesFile, "\n") {
@@ -62,12 +62,12 @@ func scoredFactories() ([]string, error) {
 		}
 		out = append(out, line)
 	}
-	for _, name := range strings.Split(os.Getenv("KTRS_CONFORMANCE_EXTRA_FACTORIES"), ",") {
+	for _, name := range strings.Split(os.Getenv("KESTREL_CONFORMANCE_EXTRA_FACTORIES"), ",") {
 		if name = strings.TrimSpace(name); name == "" {
 			continue
 		}
 		if _, ok := resolver.FindFactory(name); !ok {
-			return nil, fmt.Errorf("KTRS_CONFORMANCE_EXTRA_FACTORIES: unknown factory %s", name)
+			return nil, fmt.Errorf("KESTREL_CONFORMANCE_EXTRA_FACTORIES: unknown factory %s", name)
 		}
 		if !slices.Contains(out, name) {
 			out = append(out, name)
@@ -382,14 +382,14 @@ func (s *Suite) score(path string, out *Outcome) {
 	if err != nil {
 		out.Failed++
 		out.Lines = append(out.Lines, crashLine(path, err.Error()))
-		if os.Getenv("KTRS_CONFORMANCE_DUMP") != "" {
+		if os.Getenv("KESTREL_CONFORMANCE_DUMP") != "" {
 			fmt.Fprintf(os.Stderr, "CRASH %s: %v\n", displayPath(path), err)
 		}
 		return
 	}
 	out.Run++
 	c := r.c
-	if os.Getenv("KTRS_CONFORMANCE_DUMP") != "" {
+	if os.Getenv("KESTREL_CONFORMANCE_DUMP") != "" {
 		var b strings.Builder
 		for _, d := range r.actual {
 			if !d.psi {
@@ -421,11 +421,11 @@ func (s *Suite) score(path string, out *Outcome) {
 	if v := verdictOf(c, markupHasError); v != 0 {
 		rejects := slices.ContainsFunc(r.actual, func(d actualDiag) bool { return d.psi && strings.HasPrefix(d.message, "error:") })
 		key := map[kotlincVerdict]string{kotlincAccepts: "accept", kotlincRejects: "reject", kotlincUnmarked: "unmarked"}[v]
-		ktrs := "accept"
+		kestrel := "accept"
 		if rejects {
-			ktrs = "reject"
+			kestrel = "reject"
 		}
-		out.Verdicts[key+"/"+ktrs]++
+		out.Verdicts[key+"/"+kestrel]++
 		switch {
 		case v == kotlincAccepts && rejects:
 			out.Lines = append(out.Lines, "VERDICT false-error "+displayPath(path))
@@ -866,15 +866,15 @@ func (o *Outcome) Summary() string {
 	fmt.Fprintf(&b, "FP %d, FN %d, CRASH %d, VERDICT %d\n", fp, fn, crash, verdict)
 	n := func(k string) int { return o.Verdicts[k] }
 	accepts, rejects := n("accept/accept")+n("accept/reject"), n("reject/reject")+n("reject/accept")
-	fmt.Fprintf(&b, "VERDICTS kotlinc accepts %d: ktrs false errors %d; kotlinc rejects %d: ktrs misses %d; unmarked: ktrs errors %d\n",
+	fmt.Fprintf(&b, "VERDICTS kotlinc accepts %d: kestrel false errors %d; kotlinc rejects %d: kestrel misses %d; unmarked: kestrel errors %d\n",
 		accepts, n("accept/reject"), rejects, n("reject/accept"), n("unmarked/reject"))
 	return b.String()
 }
 
-// DefaultJobs is the parallelism of a run (KTRS_CONFORMANCE_JOBS, else GOMAXPROCS).
+// DefaultJobs is the parallelism of a run (KESTREL_CONFORMANCE_JOBS, else GOMAXPROCS).
 func DefaultJobs() int {
 	var j int
-	if _, err := fmt.Sscan(os.Getenv("KTRS_CONFORMANCE_JOBS"), &j); err == nil && j > 0 {
+	if _, err := fmt.Sscan(os.Getenv("KESTREL_CONFORMANCE_JOBS"), &j); err == nil && j > 0 {
 		return j
 	}
 	return runtime.GOMAXPROCS(0)

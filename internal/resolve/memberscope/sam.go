@@ -2,16 +2,16 @@ package memberscope
 
 // Port of the SAM interface detection of FirSamResolver.kt (resolveFunctionTypeIfSamInterface,
 // getSamInfoForPossibleSamType, getSingleAbstractMethodOrNull) via
-// crates/ktrs_resolve/src/java/sam.rs: which interfaces (Java or Kotlin `fun interface`s) are
+// crates/kestrel_resolve/src/java/sam.rs: which interfaces (Java or Kotlin `fun interface`s) are
 // SAM types, their single abstract method and the function type a lambda converts to. SAM
 // constructors and compiler-plugin SAM conversion transformers are not ported.
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // SamInfo is SAMInfo: the abstract method and its (unsubstituted) function type.

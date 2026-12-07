@@ -1,6 +1,6 @@
 package firjava
 
-// Port of javaTypeUtils.kt via crates/ktrs_resolve/src/java/enhancement/type_enhancement.rs.
+// Port of javaTypeUtils.kt via crates/kestrel_resolve/src/java/enhancement/type_enhancement.rs.
 // Upstream returns one type whose warning-level enhancements are carried by
 // EnhancedTypeForWarningAttribute; there is no such type attribute here: enhance computes the
 // type with error-level qualifiers only, and with forWarnings the type the attribute would hold
@@ -9,8 +9,8 @@ package firjava
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // enhance is ConeKotlinType.enhance(session, qualifiers): ok false when nothing changes.

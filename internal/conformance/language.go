@@ -1,7 +1,7 @@
 package conformance
 
 // Language settings of the upstream diagnostic test runners (the port of
-// crates/ktrs_resolve/tests/common/language.rs): LanguageVersion.LATEST_STABLE (2.4) with the
+// crates/kestrel_resolve/tests/common/language.rs): LanguageVersion.LATEST_STABLE (2.4) with the
 // test's `// LANGUAGE: +A -B` directives applied.
 
 import (
@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/project"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/project"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // upstreamFeature is a LanguageFeature entry of the Kotlin checkout.
@@ -78,7 +78,7 @@ func upstreamFeatures(repo string) (map[string]upstreamFeature, error) {
 	return out, nil
 }
 
-// unimplementedFeatures are experimental features ktrs names (a checker asks for them, e.g. for
+// unimplementedFeatures are experimental features kestrel names (a checker asks for them, e.g. for
 // UNSUPPORTED_FEATURE or a deprecation's error half) but whose resolution it does not
 // implement: a test that turns one on cannot be reproduced. The Rust suite's set (its
 // LanguageFeature::ALL lacks the last seven), so that both suites score the same tests.
@@ -87,7 +87,7 @@ var unimplementedFeatures = []string{"ContextSensitiveResolutionUsingExpectedTyp
 	"ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier", "IntrinsicConstEvaluation", "NameBasedDestructuring",
 	"ProperUninitializedEnumEntryAccessAnalysis"}
 
-// modeled: a feature ktrs implements (a ts.LanguageFeature).
+// modeled: a feature kestrel implements (a ts.LanguageFeature).
 func modeled(name string) bool {
 	_, ok := ts.LanguageFeatureNamed(name)
 	return ok && !slices.Contains(unimplementedFeatures, name)
@@ -98,7 +98,7 @@ type skipError string
 
 func (s skipError) Error() string { return string(s) }
 
-// applyLanguageDirective applies `+A -B`: a toggle that changes a feature ktrs does not model
+// applyLanguageDirective applies `+A -B`: a toggle that changes a feature kestrel does not model
 // cannot be reproduced.
 func applyLanguageDirective(s *resolver.LanguageVersionSettings, directive string, features map[string]upstreamFeature) error {
 	for _, token := range strings.FieldsFunc(directive, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == '\n' }) {

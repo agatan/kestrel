@@ -64,7 +64,7 @@ func TestErrorsHaveMessages(t *testing.T) {
 }
 
 // Deep nesting needs no special stack in Go (goroutine stacks grow); the cases of
-// crates/ktrs_syntax/tests/deep_nesting.rs.
+// crates/kestrel_syntax/tests/deep_nesting.rs.
 func TestDeepNesting(t *testing.T) {
 	const n = 2000
 	parseAndCheck(t, "fun f() = "+strings.Repeat("foo(a, { x -> if (x) {\n", n)+"1"+strings.Repeat("} })\n", n))

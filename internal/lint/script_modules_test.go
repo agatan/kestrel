@@ -35,7 +35,7 @@ func ruleIDs(rules []CustomRule) []string {
 
 // The table-DSL helper shared by rules: the columns of an `object X : Table(...)`.
 const tableLibJS = `
-import { snakeToCamel } from "ktrs:std";
+import { snakeToCamel } from "kestrel:std";
 
 export function isTable(node) {
   return node.supertypes.some((s) => s.shortName === "Table");
@@ -113,7 +113,7 @@ const helpersJS = `export const unused = 1;`
 
 func TestScriptModulesSharedHelpers(t *testing.T) {
 	dir := writeTree(t, map[string]string{
-		"ktrs-rules.yml":         "scripts: ['rules/*.js', 'rules/lib/*.js']\nlib: ['rules/lib']\n",
+		"kestrel-rules.yml":      "scripts: ['rules/*.js', 'rules/lib/*.js']\nlib: ['rules/lib']\n",
 		"rules/ColumnNames.js":   columnNamesJS,
 		"rules/UserMessages.js":  userMessagesJS,
 		"rules/helpers.js":       helpersJS,
@@ -170,7 +170,7 @@ fun place(o: Order) {
 		rel = append(rel, filepath.ToSlash(r))
 	}
 	slices.Sort(rel)
-	eq(t, rel, "ktrs-rules.yml", "rules/ColumnNames.js", "rules/UserMessages.js", "rules/helpers.js", "rules/lib/messages.ts", "rules/lib/table.js")
+	eq(t, rel, "kestrel-rules.yml", "rules/ColumnNames.js", "rules/UserMessages.js", "rules/helpers.js", "rules/lib/messages.ts", "rules/lib/table.js")
 }
 
 func TestScriptModuleSyntax(t *testing.T) {
@@ -326,7 +326,7 @@ func TestScriptModuleLoadErrors(t *testing.T) {
 		t.Errorf("library as --rules: %v", err)
 	}
 	// The rules file names the cycle too (CustomRuleInputFiles reads the graph for the cache).
-	dir = writeTree(t, map[string]string{"ktrs-rules.yml": "scripts: ['*.js']\n", "a.js": `import "./b.js";`, "b.js": `import "./a.js";`})
+	dir = writeTree(t, map[string]string{"kestrel-rules.yml": "scripts: ['*.js']\n", "a.js": `import "./b.js";`, "b.js": `import "./a.js";`})
 	for _, f := range []func(string) error{
 		func(p string) error { _, err := LoadCustomRules(p); return err },
 		func(p string) error { _, err := CustomRuleInputFiles(p); return err },
@@ -335,7 +335,7 @@ func TestScriptModuleLoadErrors(t *testing.T) {
 			t.Errorf("cycle in rules file: %v", err)
 		}
 	}
-	dir = writeTree(t, map[string]string{"ktrs-rules.yml": "scripts: ['*.js']\nlib: ['missing']\n", "a.js": helpersJS})
+	dir = writeTree(t, map[string]string{"kestrel-rules.yml": "scripts: ['*.js']\nlib: ['missing']\n", "a.js": helpersJS})
 	if _, err := LoadCustomRules(filepath.Join(dir, CustomRulesFileName)); err == nil || !strings.Contains(err.Error(), "lib directory") {
 		t.Errorf("missing lib directory: %v", err)
 	}
@@ -343,8 +343,8 @@ func TestScriptModuleLoadErrors(t *testing.T) {
 
 func TestScriptStd(t *testing.T) {
 	js := `
-import { camelToSnake, snakeToCamel, isScreamingSnake, isCamel } from "ktrs:std";
-import * as std from "ktrs:std";
+import { camelToSnake, snakeToCamel, isScreamingSnake, isCamel } from "kestrel:std";
+import * as std from "kestrel:std";
 export default {
   id: "Std",
   visit: {
@@ -441,7 +441,7 @@ typealias S = String
 // Offsets of literal parts are UTF-8 byte offsets in the file, also after non-ASCII text.
 func TestScriptStringPartsNonASCIIOffsets(t *testing.T) {
 	dir := writeTree(t, map[string]string{
-		"ktrs-rules.yml":        "scripts: ['rules/*.js']\n",
+		"kestrel-rules.yml":     "scripts: ['rules/*.js']\n",
 		"rules/UserMessages.js": userMessagesJS,
 		"rules/lib/messages.ts": messagesLibTS,
 	})
@@ -507,7 +507,7 @@ func TestScriptModuleSymlinkAliases(t *testing.T) {
 	dir := writeTree(t, map[string]string{
 		"rules/lib/counter.js": "globalThis.evals = (globalThis.evals || 0) + 1;\nexport const n = 1;",
 		"rules/a.js":           "import { n } from \"./lib/counter.js\";\nimport { n as m } from \"./alias.js\";\nexport default { id: \"A\", visit: { KT_FILE(f, ctx) { ctx.report(f, String(globalThis.evals)); } } };",
-		"ktrs-rules.yml":       "scripts: ['rules/*.js']\n",
+		"kestrel-rules.yml":    "scripts: ['rules/*.js']\n",
 	})
 	if err := os.Symlink(filepath.Join(dir, "rules", "lib", "counter.js"), filepath.Join(dir, "rules", "alias.js")); err != nil {
 		t.Fatal(err)
@@ -531,7 +531,7 @@ func TestScriptModuleSymlinkAliases(t *testing.T) {
 // rules file's directory that import helpers next to them.
 func TestCustomRuleInputFilesFollowTheLoader(t *testing.T) {
 	dir := writeTree(t, map[string]string{
-		"config/ktrs-rules.yml":    "scripts: ['../shared/*.js']\n",
+		"config/kestrel-rules.yml": "scripts: ['../shared/*.js']\n",
 		"shared/Rule.js":           "import { x } from \"./helpers/x.js\";\nexport default { id: \"R\", visit: { KT_FILE(f, ctx) { ctx.report(f, x); } } };",
 		"shared/helpers/x.js":      "export const x = \"x\";",
 		"shared/helpers/unused.js": "export const y = 1;",

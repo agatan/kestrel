@@ -1,13 +1,13 @@
 package firjava
 
 // Port of predefinedEnhancementInfo.kt (and SignatureBuildingComponents) via
-// crates/ktrs_resolve/src/java/enhancement/predefined.rs.
+// crates/kestrel_resolve/src/java/enhancement/predefined.rs.
 
 import (
 	"strings"
 	"sync"
 
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // PredefinedFunctionEnhancementInfo is PredefinedFunctionEnhancementInfo.

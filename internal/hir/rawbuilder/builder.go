@@ -1,5 +1,5 @@
 // Package rawbuilder is the raw HIR builder: it converts the lossless CST of a Kotlin file into
-// a hir.File. Port of crates/ktrs_hir_builder (itself a port of
+// a hir.File. Port of crates/kestrel_hir_builder (itself a port of
 // compiler/fir/raw-fir/psi2fir/.../PsiRawFirBuilder.kt and raw-fir.common's
 // AbstractRawFirBuilder.kt, ConversionUtils.kt, Context.kt, Destructuring.kt from the Kotlin
 // project, Apache License 2.0).
@@ -14,10 +14,10 @@ package rawbuilder
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 // BuildFile builds the raw HIR of a parsed .kt file.

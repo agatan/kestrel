@@ -1,11 +1,11 @@
 package java
 
-// Port of crates/ktrs_java/src/env.rs.
+// Port of crates/kestrel_java/src/env.rs.
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ClassShape is what type construction needs of a class without building its model: the

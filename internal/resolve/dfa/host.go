@@ -1,5 +1,5 @@
 // Package dfa is the control flow graph and data flow analysis (smart casts): a port of
-// crates/ktrs_resolve/src/dfa (FirDataFlowAnalyzer.kt, LogicSystem.kt, Flow.kt, DfaVariables.kt,
+// crates/kestrel_resolve/src/dfa (FirDataFlowAnalyzer.kt, LogicSystem.kt, Flow.kt, DfaVariables.kt,
 // the CFG builder and renderer of compiler/fir/resolve/.../dfa and fir/semantics.api/.../dfa).
 //
 // The analyzer is driven by body resolution exactly where the FIR transformers call
@@ -9,10 +9,10 @@
 package dfa
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ExprRef is the identity of an expression (FIR object identity), allocated by body

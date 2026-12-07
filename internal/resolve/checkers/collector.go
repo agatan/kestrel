@@ -1,7 +1,7 @@
 package checkers
 
 // Port of the diagnostic collector (AbstractDiagnosticCollectorVisitor,
-// CheckerRunningDiagnosticCollectorVisitor) via crates/ktrs_resolve/src/checkers/collector.rs:
+// CheckerRunningDiagnosticCollectorVisitor) via crates/kestrel_resolve/src/checkers/collector.rs:
 // visits a file and runs the checkers on every element. Non-local declarations and header type
 // refs come from the file arena (their resolved types from the symbols, see headertypes.go);
 // executable code from the resolved body arenas.
@@ -12,14 +12,14 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/slab"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/slab"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type collector struct {
@@ -905,7 +905,7 @@ func (c *collector) visitChildren(a Arena, id sema.ExprId) {
 		}
 	case *hir.ErrorExpr:
 		forEachChild(k, visit)
-		// FirErrorExpression.acceptChildren visits nonExpressionElement too (R23: the Rust ktrs
+		// FirErrorExpression.acceptChildren visits nonExpressionElement too (R23: the Rust kestrel
 		// skips it, so `val a = m["k"] = v` misses NO_SET_METHOD).
 		switch {
 		case !k.HasNonExpression:

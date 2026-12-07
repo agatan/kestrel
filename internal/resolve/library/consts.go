@@ -1,15 +1,15 @@
 package library
 
 // Port of FirConstDeserializer.kt and FirJvmConstDeserializer.kt via
-// crates/ktrs_resolve/src/library/consts.rs.
+// crates/kestrel_resolve/src/library/consts.rs.
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // constDeserializer is FirConstDeserializer.loadConstant (nil: no constant).

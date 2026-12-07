@@ -1,10 +1,10 @@
 package calls
 
-// Port of CallInfo.kt and CallKind.kt via crates/ktrs_resolve/src/calls/call_info.rs.
+// Port of CallInfo.kt and CallKind.kt via crates/kestrel_resolve/src/calls/call_info.rs.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ImplicitInvokeMode is ImplicitInvokeMode.

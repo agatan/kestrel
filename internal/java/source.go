@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/source/mod.rs and the source half of session.rs: the Java source
+// Port of crates/kestrel_java/src/source/mod.rs and the source half of session.rs: the Java source
 // producer of the Java model (upstream compiler/java-direct: model/*OverAst.kt,
 // JavaClassFinderOverAstImpl, JavaPackageIndexer, Kotlin project, Apache License 2.0), over
 // this package's own syntax tree; models are built eagerly per class.
@@ -16,8 +16,8 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/java/syntax"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java/syntax"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // SourceFile is a Java source file of the module; Text is read from Path on first use when

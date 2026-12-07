@@ -1,14 +1,14 @@
 package rawbuilder
 
-// Port of crates/ktrs_hir_builder/src/expressions.rs: the expression visitors of
+// Port of crates/kestrel_hir_builder/src/expressions.rs: the expression visitors of
 // PsiRawFirBuilder.kt and the expression helpers of AbstractRawFirBuilder.kt,
 // ConversionUtils.kt and PsiConversionUtils.kt.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 // destructuringKind is DestructuringKind.

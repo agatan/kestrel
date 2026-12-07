@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/not_implemented (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/not_implemented (kotlinc 2.4.21
 // FirNotImplementedOverrideChecker).
 
 import (
@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type implStatus uint8
@@ -128,9 +128,9 @@ func (a *overrideFindings) equal(b *overrideFindings) bool {
 		slices.Equal(a.manyDelegates, b.manyDelegates) && slices.Equal(a.incorrectlyDelegated, b.incorrectlyDelegated)
 }
 
-// VerifyOverridePrune (KTRS_VERIFY_OVERRIDE_PRUNE) runs notImplementedOverrideChecker over every
+// VerifyOverridePrune (KESTREL_VERIFY_OVERRIDE_PRUNE) runs notImplementedOverrideChecker over every
 // name where it pruned them, and panics when that finds something else.
-var VerifyOverridePrune = os.Getenv("KTRS_VERIFY_OVERRIDE_PRUNE") != ""
+var VerifyOverridePrune = os.Getenv("KESTREL_VERIFY_OVERRIDE_PRUNE") != ""
 
 // overrideCandidateNames are the names notImplementedOverrideChecker can report something for
 // (false: all of them). implementationStatus reports nothing for a member the class declares in
@@ -306,7 +306,7 @@ func notImplementedOverrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 			collect(name, &full)
 		}
 		if !full.equal(&found) {
-			panic(fmt.Sprintf("KTRS_VERIFY_OVERRIDE_PRUNE: %v: pruned %+v, full %+v", class.ClassId(), found, full))
+			panic(fmt.Sprintf("KESTREL_VERIFY_OVERRIDE_PRUNE: %v: pruned %+v, full %+v", class.ClassId(), found, full))
 		}
 	}
 	notImplemented, invisible, ambiguous, manyDelegates, incorrectlyDelegated := found.notImplemented, found.invisible, found.ambiguous, found.manyDelegates, found.incorrectlyDelegated

@@ -1,7 +1,7 @@
 package inference
 
 // Port of ResultTypeResolver.kt and TypeVariableDirectionCalculator.ResolveDirection via
-// crates/ktrs_resolve/src/inference/result_type_resolver.rs. The variable is passed by id: the
+// crates/kestrel_resolve/src/inference/result_type_resolver.rs. The variable is passed by id: the
 // transactions run in between (isEqualityConstraintCompatible) may add and roll back
 // constraints, and the constraints are re-read afterwards, as upstream reads the same mutable
 // object.
@@ -9,8 +9,8 @@ package inference
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ResolveDirection is TypeVariableDirectionCalculator.ResolveDirection.

@@ -1,10 +1,10 @@
-// Package sema is the semantic model of ktrs: names, types and symbols, the counterpart of
-// FIR (port of crates/ktrs_sema).
+// Package sema is the semantic model of kestrel: names, types and symbols, the counterpart of
+// FIR (port of crates/kestrel_sema).
 package sema
 
-// Global, concurrent, append-only interning (port of crates/ktrs_sema/src/intern.rs).
+// Global, concurrent, append-only interning (port of crates/kestrel_sema/src/intern.rs).
 //
-// ktrs is a batch tool: everything interned lives for the whole process, so interned data is
+// kestrel is a batch tool: everything interned lives for the whole process, so interned data is
 // handed out by pointer and compared by id, as the Kotlin compiler shares immutable `Name` and
 // `ConeKotlinType` objects. Ids start at 1: 0 is free for "none" (Rust's `IdNz`). Ids depend
 // on the order of interning across goroutines, so nothing may depend on their values.

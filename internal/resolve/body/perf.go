@@ -6,11 +6,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/calls"
 )
 
-// Counters of the body phase (KTRS_PERF_COUNTERS).
+// Counters of the body phase (KESTREL_PERF_COUNTERS).
 var (
 	// publishRace: body resolutions published or dropped because another goroutine published
 	// the same body first.

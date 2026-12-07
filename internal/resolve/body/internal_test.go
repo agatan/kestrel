@@ -3,9 +3,9 @@ package body
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 // An assignment whose left-hand side is missing has no call shape, and the ref of a missing

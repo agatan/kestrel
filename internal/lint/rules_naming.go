@@ -1,7 +1,7 @@
 package lint
 
 // The detekt naming rules without type resolution: ports of
-// crates/ktrs_lint/src/rules/detekt/naming, themselves ports of detekt-rules-naming (Copyright
+// crates/kestrel_lint/src/rules/detekt/naming, themselves ports of detekt-rules-naming (Copyright
 // detekt contributors, Apache License 2.0). Modified: translated to Rust, then to Go.
 
 import (
@@ -9,7 +9,7 @@ import (
 	"path"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // classOrObjectName is KtClassOrObject.name: the identifier, or Companion for an unnamed

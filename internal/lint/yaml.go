@@ -1,4 +1,4 @@
-// Package lint is the Go port of crates/ktrs_lint: detekt/ktlint compatible configuration,
+// Package lint is the Go port of crates/kestrel_lint: detekt/ktlint compatible configuration,
 // rules, suppression and reporting (Phase 10 of docs/GO_REWRITE.md).
 package lint
 

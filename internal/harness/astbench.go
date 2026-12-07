@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
-// ASTWalk is the accessor mix of `ktrs-oracle bench ast` (ast_walk in
-// crates/ktrs_oracle/src/main.rs): per node, what a lint rule typically asks. It returns the
+// ASTWalk is the accessor mix of `kestrel-oracle bench ast` (ast_walk in
+// crates/kestrel_oracle/src/main.rs): per node, what a lint rule typically asks. It returns the
 // same checksum as the Rust walk.
 func ASTWalk(t *syntax.Tree) int {
 	sink := 0

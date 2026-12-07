@@ -1,4 +1,4 @@
-module github.com/agatan/ktrs
+module github.com/agatan/kestrel
 
 go 1.27
 

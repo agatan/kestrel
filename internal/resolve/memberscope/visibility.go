@@ -3,7 +3,7 @@ package memberscope
 // Port of Visibilities.kt (compare, isPrivate), JavaVisibilities.kt (compareTo, normalize) and
 // FirVisibilityChecker.isVisibleForOverriding via scopes/member/visibility.rs.
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 func isPrivate(v sema.Visibility) bool { return v == sema.Private || v == sema.PrivateToThis }
 

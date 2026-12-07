@@ -1,7 +1,7 @@
 package syntax
 
 // Port of KotlinExpressionParsing.java (and the precedence table of
-// BinaryOperationPrecedence.kt) via crates/ktrs_syntax/src/parsing/expression_parsing.rs.
+// BinaryOperationPrecedence.kt) via crates/kestrel_syntax/src/parsing/expression_parsing.rs.
 
 // precedence is BinaryOperationPrecedence, ordered from the highest-binding (AS) to the
 // lowest-binding (ASSIGNMENT); the value is the enum ordinal and higherPriority is ordinal - 1.

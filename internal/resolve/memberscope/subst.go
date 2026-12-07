@@ -10,9 +10,9 @@ import (
 	"encoding/binary"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // link is one link of a chain: a ConeSubstitutorByMap or (raw) the ConeRawScopeSubstitutor of a

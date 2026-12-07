@@ -1,7 +1,7 @@
 package calls
 
 // Inference sessions: a port of FirInferenceSession.kt and FirPCLAInferenceSession.kt via
-// crates/ktrs_resolve/src/calls/completion/pcla.rs.
+// crates/kestrel_resolve/src/calls/completion/pcla.rs.
 //
 // The session of the lambda being analyzed lives in body resolution's context (upstream
 // BodyResolveContext.inferenceSession): body resolution returns it from Host.InferenceSession
@@ -10,9 +10,9 @@ package calls
 // completed (runLambdaCompletion), the system of that nested call's candidate.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // commonSystem is a currentCommonSystem entry: own (candidate nil) or

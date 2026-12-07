@@ -1,6 +1,6 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/declaration/{type_parameter_bounds,
+// Ports of crates/kestrel_resolve/src/checkers/declaration/{type_parameter_bounds,
 // inconsistent_type_parameters} (kotlinc 2.4.21 FirTypeParameterBoundsChecker,
 // checkInconsistentTypeParameters / buildDeepSubstitutionMultimap).
 
@@ -8,11 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 var inlineOnlyClassId = sema.ParseClassId("kotlin/internal/InlineOnly")

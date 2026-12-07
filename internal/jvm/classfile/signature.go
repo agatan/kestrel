@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 const maxSignatureDepth = 256

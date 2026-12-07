@@ -1,6 +1,6 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/{declaration/annotation_class,
+// Ports of crates/kestrel_resolve/src/checkers/{declaration/annotation_class,
 // declaration/repeatable_annotations, expression/jvm_serializable_lambda} (kotlinc 2.4.21
 // FirAnnotationClassDeclarationChecker, FirRepeatableAnnotationChecker,
 // FirJvmSerializableLambdaChecker).
@@ -8,11 +8,11 @@ package checkers
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func classKindOfSymbol(c sema.ClassSymbol) (sema.ClassKind, bool) {

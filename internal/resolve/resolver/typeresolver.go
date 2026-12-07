@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // TypeResolutionConfiguration is TypeResolutionConfiguration.
@@ -373,7 +373,7 @@ func (t *TypeResolver) resolveType(cfg *TypeResolutionConfiguration, id sema.Typ
 		return ResolvedType{Type: errorOther("union types"), Diagnostic: ConeDiag{Kind: ConeUnsupported}}
 	case *hir.FunctionTypeRef:
 		// Bare types are allowed for the cast type itself, not for the types of a function
-		// type (R22: the Rust ktrs lets the first nested user type, `G` of `x as G.(G) -> G`,
+		// type (R22: the Rust kestrel lets the first nested user type, `G` of `x as G.(G) -> G`,
 		// take the flag).
 		t.BareTypesAllowed = false
 		return t.createFunctionType(cfg, k, annotations)

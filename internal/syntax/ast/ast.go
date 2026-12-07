@@ -1,4 +1,4 @@
-// Package ast is the typed view over the CST, the Go port of crates/ktrs_syntax/src/ast (itself
+// Package ast is the typed view over the CST, the Go port of crates/kestrel_syntax/src/ast (itself
 // a port of the navigation accessors of the Kotlin PSI classes, org.jetbrains.kotlin.psi.Kt*,
 // Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
 // License 2.0; mutation APIs, stubs and references are not ported).
@@ -16,7 +16,7 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Seq is a lazy sequence of child nodes of one node, optionally descending one level into

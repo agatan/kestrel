@@ -1,7 +1,7 @@
 package conformance
 
 // The classpath upstream's test infrastructure gives a diagnostic test (the port of
-// crates/ktrs_resolve/tests/common/environment.rs; sources of truth: Kotlin v2.4.21
+// crates/kestrel_resolve/tests/common/environment.rs; sources of truth: Kotlin v2.4.21
 // JvmEnvironmentConfigurator.kt and BaseDiagnosticConfiguration.kt).
 //
 //	| test                                  | Kotlin runtime                                        | JDK                |
@@ -50,7 +50,7 @@ const (
 type Environment struct {
 	stdlib, minimalStdlib, scriptRuntime, kotlinTest, reflect, stdlibJdk8, annotationsJvm string
 	mockJdk, modifiedMockJdk, mockJdkAnnotations, fullJdk                                 string
-	// fullJdks are the lib/modules of JDK 17 and 21 (KTRS_JDK17_HOME, KTRS_JDK21_HOME, else
+	// fullJdks are the lib/modules of JDK 17 and 21 (KESTREL_JDK17_HOME, KESTREL_JDK21_HOME, else
 	// Homebrew's openjdk@17/@21).
 	fullJdks           map[jdkKind]string
 	foreignAnnotations []string
@@ -85,13 +85,13 @@ func LocateEnvironment(repo string) (*Environment, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := os.Getenv("KTRS_KOTLIN_TEST_ENV")
+	base := os.Getenv("KESTREL_KOTLIN_TEST_ENV")
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		base = filepath.Join(home, ".cache/ktrs/kotlin-test-env")
+		base = filepath.Join(home, ".cache/kestrel/kotlin-test-env")
 	}
 	fetched := filepath.Join(base, strings.TrimSpace(string(commit)), "third-party/mockJDKs")
 	const fetch = "run scripts/ci/fetch_kotlin_test_env.sh"
@@ -125,11 +125,11 @@ func LocateEnvironment(repo string) (*Environment, error) {
 	}
 	e.fullJdks = map[jdkKind]string{}
 	for kind, v := range map[jdkKind]string{jdkFull17: "17", jdkFull21: "21"} {
-		home := os.Getenv("KTRS_JDK" + v + "_HOME")
+		home := os.Getenv("KESTREL_JDK" + v + "_HOME")
 		if home == "" {
 			home = "/opt/homebrew/opt/openjdk@" + v + "/libexec/openjdk.jdk/Contents/Home"
 		}
-		if e.fullJdks[kind], err = existing(filepath.Join(home, "lib/modules"), "KTRS_JDK"+v+"_HOME must point at a JDK "+v); err != nil {
+		if e.fullJdks[kind], err = existing(filepath.Join(home, "lib/modules"), "KESTREL_JDK"+v+"_HOME must point at a JDK "+v); err != nil {
 			return nil, err
 		}
 	}

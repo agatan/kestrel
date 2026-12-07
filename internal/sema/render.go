@@ -1,13 +1,13 @@
 package sema
 
 // Type rendering (ConeTypeRendererForReadability-like with fully qualified class names; port
-// of crates/ktrs_sema/src/render.rs).
+// of crates/kestrel_sema/src/render.rs).
 
 import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 func RenderType(t TypeId) string {

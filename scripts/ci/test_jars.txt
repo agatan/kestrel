@@ -2,7 +2,7 @@
 # (~/.gradle/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<sha1>/<artifact>-<version>.jar).
 # CI fetches every line and fails when one is absent; the conformance suites fail on a missing jar
 # of their environment (internal/conformance/environment.go), other tests skip (fail with
-# KTRS_REQUIRE_ENV=1, as CI runs them).
+# KESTREL_REQUIRE_ENV=1, as CI runs them).
 # Kotlin 2.4.21: the ported compiler (stdlib for the suites, the rest for scripts/kotlinc.sh).
 org.jetbrains.kotlin:kotlin-stdlib:2.4.21
 org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21

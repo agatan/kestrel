@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // offsetBefore is ktlint's node.startOffset - 1 on a character boundary.

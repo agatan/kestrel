@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/harness"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 func writeTree(t *testing.T, dir string, files map[string]string) {
@@ -31,10 +31,10 @@ func writeModel(t *testing.T, dir string, model map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTree(t, dir, map[string]string{"build/ktrs/model.json": string(b)})
+	writeTree(t, dir, map[string]string{"build/kestrel/model.json": string(b)})
 }
 
-// checkIn runs ktrs check on dir: the exit code, stdout and stderr.
+// checkIn runs kestrel check on dir: the exit code, stdout and stderr.
 func checkIn(dir string, o Options) (int, string, string) {
 	var out, errOut bytes.Buffer
 	o.Version = "test"
@@ -53,7 +53,7 @@ const typedNoPrintlnJS = `export default {
 };
 `
 
-// A model without detekt tasks and without detekt.yml: ktrs check runs the custom rules (a typed
+// A model without detekt tasks and without detekt.yml: kestrel check runs the custom rules (a typed
 // one too, with type resolution) over the compilations' sources and no built-in rule; a written
 // baseline round-trips, and fixing a finding makes its entry stale.
 func TestCheckCustomRulesWithoutDetektTasks(t *testing.T) {
@@ -75,11 +75,11 @@ fun println(x: Int) = x
 fun answer() = println(42)
 `
 	writeTree(t, dir, map[string]string{
-		"lib/src/Lib.kt":   code0,
-		"ktrs-rules.yml":   "ruleSet: project\nscripts: ['noPrintln.js']\n",
-		"noPrintln.js":     typedNoPrintlnJS,
-		"ktrs.yml":         "failOnStaleBaseline: false\n",
-		"lib/src/Other.kt": "package com.example\n\nfun other() = 1\n",
+		"lib/src/Lib.kt":    code0,
+		"kestrel-rules.yml": "ruleSet: project\nscripts: ['noPrintln.js']\n",
+		"noPrintln.js":      typedNoPrintlnJS,
+		"kestrel.yml":       "failOnStaleBaseline: false\n",
+		"lib/src/Other.kt":  "package com.example\n\nfun other() = 1\n",
 	})
 	out := filepath.Join(dir, "lib/build/classes/kotlin/main")
 	writeModel(t, dir, map[string]any{"rootDir": dir, "gradleVersion": "9",
@@ -99,7 +99,7 @@ fun answer() = println(42)
 	if code, stdout, stderr := checkIn(dir, Options{Format: FormatText, BuiltinRules: &lint.AllBuiltinRules}); code != 1 || !strings.Contains(stdout, "[project:NoPrintln]") || !strings.Contains(stdout, "[style:") {
 		t.Errorf("--builtin-rules all: exit %d\n%s\n%s", code, stdout, stderr)
 	}
-	baseline := filepath.Join(dir, "ktrs-baseline.json")
+	baseline := filepath.Join(dir, "kestrel-baseline.json")
 	if code, stdout, stderr := checkIn(dir, Options{Format: FormatText, WriteBaseline: baseline}); code != 0 || strings.Contains(stdout, "NoPrintln") || !strings.Contains(stderr, "with 1 findings") {
 		t.Fatalf("--write-baseline: exit %d\n%s\n%s", code, stdout, stderr)
 	}
@@ -109,8 +109,8 @@ fun answer() = println(42)
 	if code, stdout, stderr := checkIn(dir, Options{Format: FormatText, Baseline: baseline, FailOnStaleBaseline: true}); code != 0 || strings.Contains(stdout, "NoPrintln") {
 		t.Errorf("reload: exit %d\n%s\n%s", code, stdout, stderr)
 	}
-	// ktrs.yml can ask for the stale check; fixing the finding makes its entry stale.
-	writeTree(t, dir, map[string]string{"ktrs.yml": "failOnStaleBaseline: true\n", "lib/src/Lib.kt": strings.Replace(code0, `println("hi " + name)`, `print("hi " + name)`, 1)})
+	// kestrel.yml can ask for the stale check; fixing the finding makes its entry stale.
+	writeTree(t, dir, map[string]string{"kestrel.yml": "failOnStaleBaseline: true\n", "lib/src/Lib.kt": strings.Replace(code0, `println("hi " + name)`, `print("hi " + name)`, 1)})
 	code, stdout, stderr = checkIn(dir, Options{Format: FormatJSON, Baseline: baseline})
 	var doc struct {
 		ExitCode      int `json:"exitCode"`
@@ -159,7 +159,7 @@ func TestCheckDetektTasksCustomOnlyAndBaselines(t *testing.T) {
 		"module-a/src/Users.kt":     "package com.example.a\n\nobject Users : Table(\"users\")\n\nfun answer() = 42\n",
 		"module-b/src/FakeUsers.kt": "package com.example.b\n\nobject FakeUsers : Table(\"users\")\n",
 		"config/detekt.yml":         "style:\n  FunctionOnlyReturningConstant:\n    active: true\n",
-		"config/ktrs-rules.yml":     "ruleSet: project\nscripts: ['*.js']\n",
+		"config/kestrel-rules.yml":  "ruleSet: project\nscripts: ['*.js']\n",
 		"config/duplicateTable.js":  duplicateTableJS,
 	})
 	baselinePath := filepath.Join(dir, "config/baseline.json")
@@ -225,7 +225,7 @@ func TestCheckWithoutRulesSkipsTheLint(t *testing.T) {
 	}
 }
 
-// A detekt task selection (ktrs.yml or --detekt-task) on a model without detekt tasks fails as
+// A detekt task selection (kestrel.yml or --detekt-task) on a model without detekt tasks fails as
 // an unknown task would; a typo in the built-in selection fails with nothing to lint; and
 // --write-baseline with --fail-on-stale-baseline is rejected.
 func TestCheckLintOptionErrorsWithoutSources(t *testing.T) {
@@ -237,11 +237,11 @@ func TestCheckLintOptionErrorsWithoutSources(t *testing.T) {
 	if code, _, stderr := checkIn(dir, Options{Format: FormatText, DetektTasks: []string{"detekt"}}); code != 2 || !strings.Contains(stderr, "no detekt tasks") {
 		t.Errorf("--detekt-task: exit %d\n%s", code, stderr)
 	}
-	writeTree(t, dir, map[string]string{"ktrs.yml": "detektTasks: [detektMain]\n"})
+	writeTree(t, dir, map[string]string{"kestrel.yml": "detektTasks: [detektMain]\n"})
 	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 2 || !strings.Contains(stderr, "detektMain") {
-		t.Errorf("detektTasks of ktrs.yml: exit %d\n%s", code, stderr)
+		t.Errorf("detektTasks of kestrel.yml: exit %d\n%s", code, stderr)
 	}
-	writeTree(t, dir, map[string]string{"ktrs.yml": "builtinRules: [potential-bug]\n"})
+	writeTree(t, dir, map[string]string{"kestrel.yml": "builtinRules: [potential-bug]\n"})
 	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 2 || !strings.Contains(stderr, `"potential-bug"`) {
 		t.Errorf("typo in builtinRules: exit %d\n%s", code, stderr)
 	}
@@ -249,7 +249,7 @@ func TestCheckLintOptionErrorsWithoutSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTree(t, dir, map[string]string{"ktrs.yml": "builtinRules: formatting\n"})
+	writeTree(t, dir, map[string]string{"kestrel.yml": "builtinRules: formatting\n"})
 	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 0 {
 		t.Errorf("detekt 1.x rule set: exit %d\n%s", code, stderr)
 	}
@@ -269,10 +269,10 @@ func TestCheckOverlappingTasksShareOneBaseline(t *testing.T) {
 	src := filepath.Join(dir, "src/A.kt")
 	cfg := filepath.Join(dir, "config/detekt.yml")
 	writeTree(t, dir, map[string]string{
-		"src/A.kt":              "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n",
-		"config/detekt.yml":     "",
-		"config/ktrs-rules.yml": "ruleSet: custom\nrules:\n  - id: NoSleep\n    message: use delay\n    match: { pattern: Thread.sleep($MS) }\n",
-		"config/baseline.json":  "{\"ktrsBaseline\": 1, \"issues\": [{\"rule\": \"custom:NoSleep\", \"file\": \"src/A.kt\", \"signature\": \"Thread.sleep(10)\", \"count\": 2}]}\n",
+		"src/A.kt":                 "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n",
+		"config/detekt.yml":        "",
+		"config/kestrel-rules.yml": "ruleSet: custom\nrules:\n  - id: NoSleep\n    message: use delay\n    match: { pattern: Thread.sleep($MS) }\n",
+		"config/baseline.json":     "{\"kestrelBaseline\": 1, \"issues\": [{\"rule\": \"custom:NoSleep\", \"file\": \"src/A.kt\", \"signature\": \"Thread.sleep(10)\", \"count\": 2}]}\n",
 	})
 	task := func(name string, buildUpon bool, baseline string) map[string]any {
 		return map[string]any{"project": ":", "task": name, "sources": []string{src}, "config": []string{cfg},

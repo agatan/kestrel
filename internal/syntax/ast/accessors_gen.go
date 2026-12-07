@@ -3,7 +3,7 @@
 
 package ast
 
-import "github.com/agatan/ktrs/internal/syntax"
+import "github.com/agatan/kestrel/internal/syntax"
 
 // AsExpression is the Rust KtDeclaration::as_expression.
 func (x KtDeclaration) AsExpression() KtExpression {

@@ -1,7 +1,7 @@
 package lint
 
 // ktlint standard rules as wrapped by detekt's detekt-rules-ktlint-wrapper (rule set ktlint),
-// part 1: ports of crates/ktrs_lint/src/rules/ktlint, themselves ports of
+// part 1: ports of crates/kestrel_lint/src/rules/ktlint, themselves ports of
 // ktlint-ruleset-standard (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley
 // Shyiko; MIT License) with the wrapper metadata of detekt-rules-ktlint-wrapper (detekt
 // contributors; Apache License 2.0). Modified: translated to Rust, then to Go.
@@ -9,7 +9,7 @@ package lint
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // ktSimple registers a ktlint rule without settings.

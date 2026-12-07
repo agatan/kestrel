@@ -1,7 +1,7 @@
 package metadata
 
 // Port of BinaryVersion.kt, MetadataVersion.kt and BuiltInsBinaryVersion.kt (Kotlin project,
-// core/metadata, Apache License 2.0) via crates/ktrs_jvm/src/metadata/version.rs.
+// core/metadata, Apache License 2.0) via crates/kestrel_jvm/src/metadata/version.rs.
 
 import (
 	"strconv"
@@ -98,7 +98,7 @@ type Compiler struct {
 // Kotlinc2421 is kotlinc 2.4.21 (MetadataVersion.INSTANCE = 2.4.0), the default.
 var Kotlinc2421 = Compiler{Instance: [3]int32{2, 4, 0}}
 
-// RustOracle reproduces the Rust ktrs (MetadataVersion::INSTANCE = 2.5.0, deviation R5 of
+// RustOracle reproduces the Rust kestrel (MetadataVersion::INSTANCE = 2.5.0, deviation R5 of
 // docs/GO_REWRITE.md); only the differential tests use it.
 var RustOracle = Compiler{Instance: [3]int32{2, 5, 0}}
 

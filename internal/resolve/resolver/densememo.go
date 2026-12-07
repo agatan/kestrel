@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
 // denseIdMemo is idMemo indexed by the id itself: a directory of chunks of 1,024 slots, both

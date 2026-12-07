@@ -1,14 +1,14 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/property_accessors (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/property_accessors (kotlinc 2.4.21
 // FirPropertyAccessorsTypesChecker).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type accessorsProperty struct {
@@ -241,7 +241,7 @@ func (p *accessorsProperty) isEffectivelyFinal() bool {
 	return p.ctx.R.Modality(class) == sema.Final
 }
 
-// ---- crates/ktrs_resolve/src/checkers/declaration/context_parameters (kotlinc 2.4.21
+// ---- crates/kestrel_resolve/src/checkers/declaration/context_parameters (kotlinc 2.4.21
 // FirCoroutineContextAsContextParameter*Checker, FirContextualPropertyWithBackingFieldChecker,
 // FirContextParametersDeclarationChecker, FirContextualFunctionTypeChecker).
 

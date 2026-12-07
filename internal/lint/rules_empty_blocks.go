@@ -1,6 +1,6 @@
 package lint
 
-// The detekt empty-blocks rule set: ports of crates/ktrs_lint/src/rules/detekt/empty_blocks,
+// The detekt empty-blocks rule set: ports of crates/kestrel_lint/src/rules/detekt/empty_blocks,
 // themselves ports of detekt-rules-empty-blocks (dev/detekt/rules/emptyblocks/*.kt, Copyright
 // detekt contributors, Apache License 2.0). Modified: translated to Rust, then to Go.
 
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 const (

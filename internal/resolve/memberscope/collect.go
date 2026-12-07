@@ -1,6 +1,6 @@
 package memberscope
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 // Callables collects the members a scope processes by name into a buffer reused across calls.
 // A closure appending to a local slice, handed to a scope method, puts both the closure and the

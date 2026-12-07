@@ -1,12 +1,12 @@
 package body
 
-// FirSession.doUnify (crates/ktrs_resolve/src/checkers/type_compat.rs).
+// FirSession.doUnify (crates/kestrel_resolve/src/checkers/type_compat.rs).
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func normalizeProjection(p sema.Projection) sema.Projection {

@@ -1,11 +1,11 @@
 package inference
 
-// Port of ConstraintIncorporator.kt via crates/ktrs_resolve/src/inference/incorporator.rs; the
+// Port of ConstraintIncorporator.kt via crates/kestrel_resolve/src/inference/incorporator.rs; the
 // incorporator's Context is the injector.
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // incorporate is incorporate(typeVariable, constraint, isCausedByFixation): \alpha is v,

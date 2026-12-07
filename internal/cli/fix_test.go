@@ -29,13 +29,13 @@ const fixRuleJS = `export default {
 };
 `
 
-// ktrs lint --auto-correct writes the fixes of custom rules (patterns and scripts); without it
+// kestrel lint --auto-correct writes the fixes of custom rules (patterns and scripts); without it
 // the findings are reported and the file is unchanged; @Suppress keeps a finding's code.
 func TestLintAutoCorrectsCustomRules(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "A.kt")
 	code := "package com.example.app\n\nsuspend fun f() {\n    Thread.sleep(10)\n    println(\"x\")\n}\n\n@Suppress(\"NoPrintln\")\nfun g() = println(1)\n"
-	for name, text := range map[string]string{"ktrs-rules.yml": fixRulesYAML, "rule.js": fixRuleJS, "A.kt": code} {
+	for name, text := range map[string]string{"kestrel-rules.yml": fixRulesYAML, "rule.js": fixRuleJS, "A.kt": code} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +47,7 @@ func TestLintAutoCorrectsCustomRules(t *testing.T) {
 	}
 	run := func(extra ...string) (int, string, string) {
 		var out, errOut bytes.Buffer
-		args := append([]string{"lint", "--base", dir, "--config", cfg, "--rules", filepath.Join(dir, "ktrs-rules.yml")}, extra...)
+		args := append([]string{"lint", "--base", dir, "--config", cfg, "--rules", filepath.Join(dir, "kestrel-rules.yml")}, extra...)
 		code := Run(Env{Args: append(args, src), Stdout: &out, Stderr: &errOut})
 		return code, out.String(), errOut.String()
 	}

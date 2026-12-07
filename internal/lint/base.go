@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/syntax"
-	. "github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // BaseRevision supplies the files of the base revision (internal/gitbase).

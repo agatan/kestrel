@@ -1,7 +1,7 @@
-# Local builds (`go build ./cmd/ktrs`, `go build -o bin/ktrs ./cmd/ktrs`).
-/ktrs
+# Local builds (`go build ./cmd/kestrel`, `go build -o bin/kestrel ./cmd/kestrel`).
+/kestrel
 /bin/
-/.ktrs-cache/
+/.kestrel-cache/
 /.claude/
 # Build output of the former Rust implementation, in checkouts that still have it.
 /target/

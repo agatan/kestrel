@@ -1,9 +1,9 @@
 package dfa
 
-// Port of Flow.kt via crates/ktrs_resolve/src/dfa/flow.rs. A Flow is a value of persistent
+// Port of Flow.kt via crates/kestrel_resolve/src/dfa/flow.rs. A Flow is a value of persistent
 // maps: forking copies the handles, and a PersistentFlow is a frozen flow (identity by pointer).
 
-import "github.com/agatan/ktrs/internal/slab"
+import "github.com/agatan/kestrel/internal/slab"
 
 type (
 	statementMap   = PMap[DataFlowVariable, TypeStatement]

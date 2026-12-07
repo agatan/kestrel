@@ -2,16 +2,16 @@ package library
 
 // Port of AnnotationDeserializer.kt, AnnotationDeserializationUtil.kt,
 // AnnotationDeserializerWithProtocol.kt and FirBuiltinAnnotationDeserializer.kt via
-// crates/ktrs_resolve/src/library/annotations.rs. Annotations are AnnotationValues; the
+// crates/kestrel_resolve/src/library/annotations.rs. Annotations are AnnotationValues; the
 // use-site target is implied by the symbol that carries them (property, getter, setter,
 // backing field).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // callableKind is AnnotationDeserializer.CallableKind.

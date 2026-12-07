@@ -1,9 +1,9 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/strict_equality.rs
+// Port of crates/kestrel_sema/src/typesystem/strict_equality.rs
 // (AbstractStrictEqualityTypeChecker.kt of the Kotlin project, Apache License 2.0).
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 // StrictEqualTypes is AbstractStrictEqualityTypeChecker.strictEqualTypes: String! != String,
 // A<String!> != A<String>, A<in Nothing> != A<out Any?>, A<*> != A<out Any?>. Different error

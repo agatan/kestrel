@@ -3,7 +3,7 @@ package lint
 // ktlint rules: SpacingAroundColon, SpacingAroundParens, TypeParameterListSpacing (see ktlint_rules1.go for the license).
 
 import (
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 func kindIs(t *Tree, n NodeID, ok bool, kind Kind) bool { return ok && t.Kind(n) == kind }

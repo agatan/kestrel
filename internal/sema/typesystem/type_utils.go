@@ -1,6 +1,6 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/type_utils.rs (compiler/fir/semantics.api
+// Port of crates/kestrel_sema/src/typesystem/type_utils.rs (compiler/fir/semantics.api
 // .../TypeUtils.kt, compiler/fir/cones .../ConeTypeUtils.kt, ConeBuiltinTypeUtils.kt and
 // .../resolve/TypeExpansionUtils.kt of the Kotlin project, Apache License 2.0).
 //
@@ -11,7 +11,7 @@ package typesystem
 //     lower.withNullability(true), which is how toTrivialFlexibleType builds it.
 
 import (
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // StandardTypes is StandardTypes (fir/tree Primitives.kt).

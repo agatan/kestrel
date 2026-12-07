@@ -1,18 +1,18 @@
 package calls
 
 // Port of Candidate.kt, CandidateCollector.kt, CheckerSink.kt and ResolutionDiagnostic.kt via
-// crates/ktrs_resolve/src/calls/candidate.rs. A candidate is a shared pointer: atoms of outer
+// crates/kestrel_resolve/src/calls/candidate.rs. A candidate is a shared pointer: atoms of outer
 // calls and postponed atoms refer to it, and resolution stages and completion update it.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // SymbolKind is the kind of a candidate symbol (FirBasedSymbol<*>).
@@ -869,7 +869,7 @@ type CandidateCollector struct {
 	MetInapplicableCandidate bool
 	ForwardedDiagnostics     []*ResolutionDiagnostic
 	// touched: a candidate or forwarded diagnostic ever reached the collector (also when a
-	// later data set or successful level dropped it; KTRS_VERIFY_TOWER_FUSION).
+	// later data set or successful level dropped it; KESTREL_VERIFY_TOWER_FUSION).
 	touched bool
 }
 

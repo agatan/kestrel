@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Without a JDK every java.* reference would be a false error: ktrs check exits 2 before
+// Without a JDK every java.* reference would be a false error: kestrel check exits 2 before
 // checking, and says how to point it at one.
 func TestNoJdkIsExit2(t *testing.T) {
 	dir := t.TempDir()
@@ -29,10 +29,10 @@ func TestNoJdkIsExit2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	notJdk := t.TempDir()
@@ -73,7 +73,7 @@ func TestNoJdkIsExit2(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		code := Run(dir, Options{Format: FormatText, TypesOnly: true, Version: "test"}, &stdout, &stderr)
-		if want := "no JDK found: ktrs check needs the JDK's classes to resolve types; set JAVA_HOME or pass --jdk-home DIR"; code != 2 || !strings.Contains(stderr.String(), want) {
+		if want := "no JDK found: kestrel check needs the JDK's classes to resolve types; set JAVA_HOME or pass --jdk-home DIR"; code != 2 || !strings.Contains(stderr.String(), want) {
 			t.Fatalf("exit %d, stderr %q, want exit 2 and %q", code, stderr.String(), want)
 		}
 	})
@@ -89,7 +89,7 @@ func TestUntypedLintNeedsNoJdk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for p, text := range map[string]string{src: "package com.example\n\nfun f(): Int = 1\n", filepath.Join(dir, "build/ktrs/model.json"): string(b)} {
+	for p, text := range map[string]string{src: "package com.example\n\nfun f(): Int = 1\n", filepath.Join(dir, "build/kestrel/model.json"): string(b)} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}

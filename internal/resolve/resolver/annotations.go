@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ResolveAnnotationsOfFile runs the phase for one file.

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
 var idMemoRace = perfcount.NewRace("resolver.idMemo")

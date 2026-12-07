@@ -1,4 +1,4 @@
-// The built-in module `ktrs:std`: pure helpers for script rules (see docs/CUSTOM_RULES.md).
+// The built-in module `kestrel:std`: pure helpers for script rules (see docs/CUSTOM_RULES.md).
 
 /** `displayName` -> `display_name`, `parseHTTPResponse` -> `parse_http_response`. */
 export function camelToSnake(s) {

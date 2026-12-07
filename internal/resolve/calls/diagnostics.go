@@ -2,12 +2,12 @@ package calls
 
 // Call resolution diagnostics: the call-related ConeDiagnostics of ConeDiagnostics.kt and
 // createConeDiagnosticForCandidateWithError of errorCandidateUtils.kt, via
-// crates/ktrs_resolve/src/calls/diagnostics.rs. Their conversion to FirErrors
+// crates/kestrel_resolve/src/calls/diagnostics.rs. Their conversion to FirErrors
 // (coneDiagnosticToFirDiagnostic.kt) belongs to body resolution, which reports them.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ConeCallDiagnosticKind tags a ConeCallDiagnostic.

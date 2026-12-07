@@ -1,19 +1,19 @@
 // Package typesystem is the cone type system: FIR's ConeTypeContext/ConeInferenceContext, the
 // AbstractTypeChecker, substitution, capturing, intersection, common supertype calculation and
-// type approximation (port of crates/ktrs_sema/src/typesystem). Classifier facts come from
+// type approximation (port of crates/kestrel_sema/src/typesystem). Classifier facts come from
 // the symbol layer through Env.
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/context.rs (ConeTypeContext.kt,
+// Port of crates/kestrel_sema/src/typesystem/context.rs (ConeTypeContext.kt,
 // ConeInferenceContext.kt and the default methods of TypeSystemContext.kt of the Kotlin
-// project, Apache License 2.0). ktrs only has cone types, so the context is concrete; methods
+// project, Apache License 2.0). kestrel only has cone types, so the context is concrete; methods
 // keep the upstream names. Where upstream has a RigidTypeMarker and a KotlinTypeMarker
 // overload that differ (type alias expansion), the rigid one is suffixed Rigid.
 
 import (
 	"fmt"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // TCKind is the kind of a ConeTypeConstructorMarker.

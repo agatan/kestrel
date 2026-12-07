@@ -1,12 +1,12 @@
-// The ktrs Gradle plugin (`dev.ktrs`): exports the Kotlin compilation model of a build and runs
-// `ktrs check` on it. Build and install locally with `gradle publishToMavenLocal` in this directory.
+// The kestrel Gradle plugin (`dev.kestrel`): exports the Kotlin compilation model of a build and runs
+// `kestrel check` on it. Build and install locally with `gradle publishToMavenLocal` in this directory.
 plugins {
     id 'java-gradle-plugin'
     id 'groovy'
     id 'maven-publish'
 }
 
-group = 'dev.ktrs'
+group = 'dev.kestrel'
 version = providers.gradleProperty('version').getOrElse('0.2.0')
 
 repositories { mavenCentral() }
@@ -22,7 +22,7 @@ tasks.register('generateVersionResource') {
     inputs.property('pluginVersion', project.version.toString())
     outputs.dir(versionResources)
     doLast {
-        def resource = versionResources.get().file('dev/ktrs/gradle/version.properties').asFile
+        def resource = versionResources.get().file('dev/kestrel/gradle/version.properties').asFile
         resource.parentFile.mkdirs()
         resource.text = "version=${project.version}\n"
     }
@@ -34,7 +34,7 @@ publishing {
     repositories {
         maven {
             name = 'GitHubPackages'
-            url = uri('https://maven.pkg.github.com/agatan/ktrs')
+            url = uri('https://maven.pkg.github.com/agatan/kestrel')
             credentials {
                 username = System.getenv('GITHUB_ACTOR')
                 password = System.getenv('GITHUB_TOKEN')
@@ -43,10 +43,10 @@ publishing {
     }
 }
 
-// The experimental headers functional test runs a locally built ktrs (`go build -o bin/ktrs ./cmd/ktrs`).
+// The experimental headers functional test runs a locally built kestrel (`go build -o bin/kestrel ./cmd/kestrel`).
 tasks.named('test') {
-    systemProperty 'ktrs.testBinary', providers.gradleProperty('ktrs.testBinary')
-        .getOrElse(rootProject.file('../bin/ktrs').absolutePath)
+    systemProperty 'kestrel.testBinary', providers.gradleProperty('kestrel.testBinary')
+        .getOrElse(rootProject.file('../bin/kestrel').absolutePath)
 }
 
 tasks.withType(GroovyCompile).configureEach { options.release = 17 }
@@ -54,11 +54,11 @@ tasks.withType(JavaCompile).configureEach { options.release = 17 }
 
 gradlePlugin {
     plugins {
-        ktrs {
-            id = 'dev.ktrs'
-            implementationClass = 'dev.ktrs.gradle.KtrsPlugin'
-            displayName = 'ktrs'
-            description = 'Fast Kotlin type checking and detekt-compatible lint with ktrs'
+        kestrel {
+            id = 'dev.kestrel'
+            implementationClass = 'dev.kestrel.gradle.KestrelPlugin'
+            displayName = 'kestrel'
+            description = 'Fast Kotlin type checking and detekt-compatible lint with kestrel'
         }
     }
 }

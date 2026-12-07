@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
+	"github.com/agatan/kestrel/internal/harness"
 )
 
-// ktrs check --fix writes the fixes of typed custom rules (a pattern rule with a call
+// kestrel check --fix writes the fixes of typed custom rules (a pattern rule with a call
 // predicate and a script with requiresTypes) next to the detekt config; without --fix the
 // findings fail the build and the file is unchanged. @Suppress keeps a finding's code.
 func TestCheckFixesTypedCustomRules(t *testing.T) {
@@ -39,7 +39,7 @@ fun loud() = println("!")
 	for p, text := range map[string]string{
 		src: code,
 		cfg: "style:\n  active: false\nnaming:\n  active: false\ncomplexity:\n  active: false\npotential-bugs:\n  active: false\n",
-		filepath.Join(dir, "config/ktrs-rules.yml"): `scripts: ['noPrintln.js']
+		filepath.Join(dir, "config/kestrel-rules.yml"): `scripts: ['noPrintln.js']
 rules:
   - id: InjectedClock
     message: pass the clock
@@ -77,10 +77,10 @@ rules:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	run := func(fix bool) (int, string) {

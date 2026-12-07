@@ -20,7 +20,7 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// ktrs check --base-ref: custom rules see the base revision; the commit is part of the cached
+// kestrel check --base-ref: custom rules see the base revision; the commit is part of the cached
 // lint results' keys (a moved base or no base never reuses a result of another).
 func TestCheckBaseRef(t *testing.T) {
 	dir := t.TempDir()
@@ -36,7 +36,7 @@ func TestCheckBaseRef(t *testing.T) {
 	}
 	cfg := filepath.Join(dir, "config/detekt.yml")
 	write(cfg, "style:\n  active: false\n")
-	write(filepath.Join(dir, "config/ktrs-rules.yml"), `rules:
+	write(filepath.Join(dir, "config/kestrel-rules.yml"), `rules:
   - id: NewApiNullDefaults
     message: "new API: parameter defaults must be null"
     match:
@@ -53,7 +53,7 @@ func TestCheckBaseRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(filepath.Join(dir, "build/ktrs/model.json"), string(b))
+	write(filepath.Join(dir, "build/kestrel/model.json"), string(b))
 	write(filepath.Join(dir, ".gitignore"), "build/\n")
 	gitIn(t, dir, "init", "-q", "-b", "main")
 	gitIn(t, dir, "add", "-A")

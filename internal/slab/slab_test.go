@@ -49,7 +49,7 @@ type node struct {
 // mark stay.
 func TestMarkReset(t *testing.T) {
 	if Poison {
-		t.Skip("KTRS_ARENA_POISON")
+		t.Skip("KESTREL_ARENA_POISON")
 	}
 	var s Slab[node]
 	var plain Slab[[3]int]

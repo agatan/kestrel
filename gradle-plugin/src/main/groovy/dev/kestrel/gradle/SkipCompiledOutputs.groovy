@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -16,16 +16,16 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Generators such as KSP take the compiled classes of the modules they depend on. In builds that
- * run ktrs, the compilations, jars and resource copies that already have an output are skipped:
+ * run kestrel, the compilations, jars and resource copies that already have an output are skipped:
  * the generators read the classes on disk, so a generator reruns when its own sources change
- * (its classpath inputs stay the same) and nothing is compiled. ktrs itself analyzes the
+ * (its classpath inputs stay the same) and nothing is compiled. kestrel itself analyzes the
  * sources of every module, not these classes. Tasks without any output yet (a fresh checkout),
  * tasks whose sources are newer than their outputs, and tasks a running producer of the graph
  * feeds still run: stale classes make generators skip or misgenerate (a processor defers symbols
- * whose types it cannot resolve). Interim until ktrs emits the header classes itself.
+ * whose types it cannot resolve). Interim until kestrel emits the header classes itself.
  *
  * The producers the model depends on directly are never skipped: they build classpath entries
- * that ktrs itself reads ([ClasspathArtifacts#prerequisites]), so a stale one would change the
+ * that kestrel itself reads ([ClasspathArtifacts#prerequisites]), so a stale one would change the
  * verdict. Gradle's own up-to-date check decides for them (it also sees changes that are not
  * source edits: the version of a library repackaged into a shadow jar, the jar's configuration);
  * the producers that feed them follow the rule above.
@@ -37,17 +37,17 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class SkipCompiledOutputs {
     static void configure(Project root) {
-        def ran = root.gradle.sharedServices.registerIfAbsent('ktrsProducersRun', ProducersRun) {}
+        def ran = root.gradle.sharedServices.registerIfAbsent('kestrelProducersRun', ProducersRun) {}
         root.gradle.taskGraph.whenReady { graph ->
-            if (!graph.allTasks.any { it.name == 'ktrsModel' || it.name == 'ktrsCheck' }) return
-            def prerequisites = graph.allTasks.findAll { it instanceof KtrsModelPartTask }.collectMany { graph.getDependencies(it) } as Set
+            if (!graph.allTasks.any { it.name == 'kestrelModel' || it.name == 'kestrelCheck' }) return
+            def prerequisites = graph.allTasks.findAll { it instanceof KestrelModelPartTask }.collectMany { graph.getDependencies(it) } as Set
             graph.allTasks.each { Task t ->
                 if (!isClassProducer(t)) return
                 def upstream = graph.getDependencies(t).findAll { isClassProducer(it) }.collect { it.path }
                 def prerequisite = t in prerequisites
                 t.usesService(ran)
-                t.onlyIf(prerequisite ? 'ktrs: builds a classpath entry that ktrs reads' :
-                    'ktrs: no output yet, sources newer than outputs, or a producer it depends on ran',
+                t.onlyIf(prerequisite ? 'kestrel: builds a classpath entry that kestrel reads' :
+                    'kestrel: no output yet, sources newer than outputs, or a producer it depends on ran',
                     new ProducerRuns(ran: ran, upstream: upstream, prerequisite: prerequisite))
             }
         }
@@ -55,14 +55,14 @@ class SkipCompiledOutputs {
 
     /** Tasks that produce classes, jars or resources (header tasks excepted: Gradle's up-to-date check decides for them). */
     static boolean isClassProducer(Task t) {
-        if (t.name.startsWith(KtrsHeaders.HEADER_TASK_PREFIX)) return false
-        KtrsPlugin.isKotlinJvmCompile(t) || t instanceof org.gradle.api.tasks.compile.AbstractCompile ||
+        if (t.name.startsWith(KestrelHeaders.HEADER_TASK_PREFIX)) return false
+        KestrelPlugin.isKotlinJvmCompile(t) || t instanceof org.gradle.api.tasks.compile.AbstractCompile ||
             t instanceof org.gradle.language.jvm.tasks.ProcessResources || t instanceof org.gradle.api.tasks.bundling.AbstractArchiveTask
     }
 
     /** The source files of a class producer ([isClassProducer]). */
     static Collection<File> sourcesOf(Task t) {
-        if (KtrsPlugin.isKotlinJvmCompile(t)) return t.sources.files
+        if (KestrelPlugin.isKotlinJvmCompile(t)) return t.sources.files
         if (t instanceof org.gradle.api.tasks.compile.AbstractCompile) return t.source.files
         if (t instanceof org.gradle.language.jvm.tasks.ProcessResources) return t.source.files
         t.inputs.files.files
@@ -133,11 +133,11 @@ class ProducerRuns implements Spec<Task> {
         if (outputs.isEmpty()) return sources.any { it.exists() }
         def producer = upstream.find { it in ran.get().paths }
         if (producer != null) {
-            t.logger.info("ktrs: ${t.path} runs: ${producer} runs")
+            t.logger.info("kestrel: ${t.path} runs: ${producer} runs")
             return true
         }
         if (SkipCompiledOutputs.newerThanOutputs(sources, outputs)) {
-            t.logger.lifecycle("ktrs: ${t.path} runs: its sources are newer than its outputs")
+            t.logger.lifecycle("kestrel: ${t.path} runs: its sources are newer than its outputs")
             return true
         }
         false

@@ -8,11 +8,11 @@ import (
 
 	"encoding/json"
 	"fmt"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 	"io"
 )
 
-// Format is the output format of `ktrs check`.
+// Format is the output format of `kestrel check`.
 type Format int
 
 const (
@@ -22,10 +22,10 @@ const (
 )
 
 // document is the JSON document (--format json). Field names are the contract of the format
-// (crates/ktrs/src/check_output.rs): add fields, do not rename or remove them.
+// (crates/kestrel/src/check_output.rs): add fields, do not rename or remove them.
 type document struct {
 	Version string `json:"version"`
-	// ExitCode is the process exit code: 0 passed, 1 diagnostics or lint failures, 2 ktrs could
+	// ExitCode is the process exit code: 0 passed, 1 diagnostics or lint failures, 2 kestrel could
 	// not check (the reason is on stderr; the lists are then what was found until then).
 	ExitCode int     `json:"exitCode"`
 	Summary  summary `json:"summary"`
@@ -33,7 +33,7 @@ type document struct {
 	Diagnostics []jsonDiagnostic `json:"diagnostics"`
 	// Lint are detekt/ktlint findings (after baselines), sorted by file and position.
 	Lint []jsonLintIssue `json:"lint"`
-	// InternalErrors are the files whose analysis crashed (a ktrs failure, never a pass).
+	// InternalErrors are the files whose analysis crashed (a kestrel failure, never a pass).
 	InternalErrors []string `json:"internalErrors"`
 	// StaleBaseline are the baseline entries that suppressed no finding
 	// (--fail-on-stale-baseline; they fail the lint).
@@ -43,7 +43,7 @@ type document struct {
 type jsonStaleEntry struct {
 	// Baseline is the baseline file.
 	Baseline string `json:"baseline"`
-	// Entry is detekt's id, or the quoted rule, file and signature of ktrs's format.
+	// Entry is detekt's id, or the quoted rule, file and signature of kestrel's format.
 	Entry string `json:"entry"`
 }
 

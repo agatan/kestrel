@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// autocorrect lints code with rules under --auto-correct and applies the fixes like `ktrs lint
+// autocorrect lints code with rules under --auto-correct and applies the fixes like `kestrel lint
 // --auto-correct` (nil text: unchanged).
 func autocorrect(t *testing.T, rules []CustomRule, config, code string) ([]Issue, string) {
 	t.Helper()

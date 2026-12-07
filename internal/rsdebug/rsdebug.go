@@ -1,5 +1,5 @@
 // Package rsdebug prints Go values in the format of Rust's `{:?}` (derived Debug), so that the
-// differential tests can compare Go structures with the Rust ktrs's Debug output byte for byte.
+// differential tests can compare Go structures with the Rust kestrel's Debug output byte for byte.
 //
 // Mapping: a struct prints as `Name { field: value, .. }` with its Go type name and the field
 // names of the `rs:"name"` tags (else the snake_case Go name; `rs:"-"` skips a field); Opt as

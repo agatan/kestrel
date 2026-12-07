@@ -1,14 +1,14 @@
 package lint
 
 // The detekt potential-bugs rules without type resolution: ports of
-// crates/ktrs_lint/src/rules/detekt/potential_bugs, themselves ports of
+// crates/kestrel_lint/src/rules/detekt/potential_bugs, themselves ports of
 // detekt-rules-potential-bugs (Copyright detekt contributors, Apache License 2.0). Modified:
 // translated to Rust, then to Go.
 
 import (
 	"strconv"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // classOrObjectKinds are the KtClassOrObject kinds (KtEnumEntry is a KtClass).

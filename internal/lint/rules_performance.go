@@ -1,14 +1,14 @@
 package lint
 
 // The detekt performance rules without type resolution and coroutines' GlobalCoroutineUsage:
-// ports of crates/ktrs_lint/src/rules/detekt/{performance,coroutines}, themselves ports of
+// ports of crates/kestrel_lint/src/rules/detekt/{performance,coroutines}, themselves ports of
 // detekt-rules-performance and detekt-rules-coroutines (Copyright detekt contributors, Apache
 // License 2.0). Modified: translated to Rust, then to Go.
 
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // qualifiedReceiverOfSelector is KtSimpleNameExpression.getReceiverExpression() of a callee: the

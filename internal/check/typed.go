@@ -3,7 +3,7 @@ package check
 // Type resolution for the lint of detekt tasks in detekt's --analysis-mode full (Gradle detekt
 // tasks with a classpath, e.g. detektMain): the compilations whose sources the tasks lint are
 // resolved once (by the type check, or on their own when it failed), then every file is linted
-// with its semantic model. The port of crates/ktrs/src/typed.rs.
+// with its semantic model. The port of crates/kestrel/src/typed.rs.
 
 import (
 	"fmt"
@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agatan/ktrs/internal/project"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/project"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	rsem "github.com/agatan/kestrel/internal/resolve/semantic"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // typedAnalysis is a resolved subset of the project.
@@ -86,7 +86,7 @@ func resolveTyped(modelPath string, files map[string]bool, stderr io.Writer) (*t
 		}
 	}
 	restricted, _ := project.RestrictSessions(p, roots)
-	// Like the Rust ktrs's TypedAnalysis::resolve: no JDK image is added here.
+	// Like the Rust kestrel's TypedAnalysis::resolve: no JDK image is added here.
 	a, err := Load(restricted, nil, nil, "")
 	if err != nil {
 		return nil, err

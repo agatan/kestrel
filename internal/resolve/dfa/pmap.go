@@ -1,6 +1,6 @@
 package dfa
 
-// Persistent collections for data flow (crates/ktrs_resolve/src/dfa/pmap.rs, the counterpart of
+// Persistent collections for data flow (crates/kestrel_resolve/src/dfa/pmap.rs, the counterpart of
 // the kotlinx.collections.immutable maps of PersistentFlow).
 //
 // PMap is a hash array mapped trie whose nodes are never mutated: an update copies the path to

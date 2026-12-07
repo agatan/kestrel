@@ -2,11 +2,11 @@ package calls
 
 // Function type helpers: the parts of FunctionalTypeUtils.kt (createFunctionType, receiverType,
 // returnType, valueParameterTypesIncludingReceiver, contextParameterTypes, ...) used by call
-// resolution, via crates/ktrs_resolve/src/calls/stages/function_types.rs.
+// resolution, via crates/kestrel_resolve/src/calls/stages/function_types.rs.
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func functionArgType(p sema.Projection) sema.TypeId {

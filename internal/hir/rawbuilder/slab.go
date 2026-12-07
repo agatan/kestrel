@@ -1,6 +1,6 @@
 package rawbuilder
 
-import "github.com/agatan/ktrs/internal/hir"
+import "github.com/agatan/kestrel/internal/hir"
 
 // slab hands out node payloads from chunks (4 elements, doubling up to 256): the payloads of
 // a file are a few allocations instead of one each. Pointers stay valid: a full chunk is

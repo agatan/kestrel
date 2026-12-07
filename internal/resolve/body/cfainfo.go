@@ -1,6 +1,6 @@
 package body
 
-// Port of crates/ktrs_resolve/src/body/cfa/info.rs, itself a port of
+// Port of crates/kestrel_resolve/src/body/cfa/info.rs, itself a port of
 // compiler/fir/checkers/checkers.api/src/org/jetbrains/kotlin/fir/analysis/cfa/util/
 // {PathAwareControlFlowGraphVisitor,EventCollectingControlFlowGraphVisitor,CfgTraverser}.kt and
 // MarkedEventOccurrencesRange of core/compiler.common/src/org/jetbrains/kotlin/contracts/
@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
 )
 
 // noLocation is the location of an event that may happen more than once.

@@ -1,6 +1,6 @@
 """Summarizes a time-profile table exported by profile.sh: top functions by self and inclusive
 samples (percent of all samples, idle waits excluded). With --focus <substring>, only samples
-with a matching frame count; with --callers <substring>, prints the nearest ktrs frames above
+with a matching frame count; with --callers <substring>, prints the nearest kestrel frames above
 the leaf frames that match.
 Usage: xsum.py <xml> [--top N] [--focus S] [--callers S]"""
 import argparse
@@ -56,7 +56,7 @@ for row in ET.parse(args.xml).getroot().iter('row'):
     if names:
         selfc[names[0]] += w
         if args.callers and args.callers in names[0]:
-            ks = [n for n in names[1:] if 'ktrs' in n][:3]
+            ks = [n for n in names[1:] if 'kestrel' in n][:3]
             callers[' < '.join(k[:80] for k in ks)] += w
     for n in set(names):
         incl[n] += w

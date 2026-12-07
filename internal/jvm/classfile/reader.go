@@ -1,5 +1,5 @@
 // Package classfile parses JVM class files (JVMS chapter 4): the port of
-// crates/ktrs_jvm/src/classfile. Attribute handling follows ASM, which kotlinc reads binary Java
+// crates/kestrel_jvm/src/classfile. Attribute handling follows ASM, which kotlinc reads binary Java
 // classes with: attributes are recognised by name regardless of class file version, a repeated
 // attribute replaces the earlier one, declared attribute lengths bound the parse but trailing
 // bytes are tolerated, and unknown attributes (Code, Module, ...) are kept as raw bytes.

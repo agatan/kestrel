@@ -1,6 +1,6 @@
 package syntax
 
-// Port of crates/ktrs_java/src/syntax/parser.rs: a declaration-level Java 21 parser written
+// Port of crates/kestrel_java/src/syntax/parser.rs: a declaration-level Java 21 parser written
 // from the JLS (chapters 7-9, 15 for the expression subset). Bodies are skipped by balanced
 // bracket scanning over tokens (the lexer has already consumed strings, character literals,
 // text blocks and comments). Errors are recorded and parsing resumes at the next member; the
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // maxDepth: expression nesting deeper than this is reported as an error instead of recursing.

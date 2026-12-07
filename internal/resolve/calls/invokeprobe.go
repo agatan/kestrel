@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // The invoke receiver task of a call without explicit receiver looks for a variable, property,
@@ -14,11 +14,11 @@ import (
 // 99.97-100% of these tasks find nothing (3.5-7.7% of the CPU). invokeReceiverMayExist
 // answers false only when no scope of the tower the task walks can have such a declaration of
 // that name (Wave 2 W2c); the task is then not made. Anything it does not index answers true.
-// KTRS_VERIFY_TOWER_FUSION=1 makes the task anyway and panics if a task predicted empty finds
+// KESTREL_VERIFY_TOWER_FUSION=1 makes the task anyway and panics if a task predicted empty finds
 // something.
 
-// VerifyTowerFusion (KTRS_VERIFY_TOWER_FUSION=1; tests set it) checks the predictions.
-var VerifyTowerFusion = os.Getenv("KTRS_VERIFY_TOWER_FUSION") != ""
+// VerifyTowerFusion (KESTREL_VERIFY_TOWER_FUSION=1; tests set it) checks the predictions.
+var VerifyTowerFusion = os.Getenv("KESTREL_VERIFY_TOWER_FUSION") != ""
 
 func invokeReceiverMayExist(h Host, n *towerDataElementsForName, name sema.Name) bool {
 	if len(n.locals) > 0 {
@@ -105,13 +105,13 @@ func namesMayHave(s memberscope.NamesAwareScope, name sema.Name) bool {
 }
 
 // checkPredictedEmpty panics when a task invokeReceiverMayExist predicted empty found
-// something (KTRS_VERIFY_TOWER_FUSION).
+// something (KESTREL_VERIFY_TOWER_FUSION).
 func checkPredictedEmpty(t *towerTask, name sema.Name) {
 	if c := t.collector; c.touched || len(c.candidates) != 0 || c.MetInapplicableCandidate || len(c.ForwardedDiagnostics) != 0 {
 		panic(fmt.Sprintf("calls: the invoke receiver task of %v was predicted empty but found %d candidates", name, len(c.candidates)))
 	}
 }
 
-// VerifyHierarchy (KTRS_VERIFY_HIERARCHY=1; tests set it) checks the answers taken from the
+// VerifyHierarchy (KESTREL_VERIFY_HIERARCHY=1; tests set it) checks the answers taken from the
 // class hierarchy cache against the walks they replace (Wave 2 W3b).
-var VerifyHierarchy = os.Getenv("KTRS_VERIFY_HIERARCHY") != ""
+var VerifyHierarchy = os.Getenv("KESTREL_VERIFY_HIERARCHY") != ""

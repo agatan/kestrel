@@ -2,7 +2,7 @@ package dfa
 
 // Port of CFGNode.kt, ControlFlowGraph.kt, FirControlFlowGraphOwners.kt and FlowPath.kt
 // (compiler/fir/semantics.api .../resolve/dfa) of kotlinc 2.4.21 (Kotlin project, Apache License
-// 2.0), via crates/ktrs_resolve/src/dfa/cfg/mod.rs.
+// 2.0), via crates/kestrel_resolve/src/dfa/cfg/mod.rs.
 //
 // Nodes and graphs live in one arena (Cfg) per data flow analyzer; FIR references of nodes are
 // ExprRefs/DeclKeys. The upstream node class hierarchy is NodeKind; marker interfaces are
@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // NodeId is a node of the arena; GraphId a graph.

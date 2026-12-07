@@ -1,9 +1,9 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/empty_intersection.rs (EmptyIntersectionTypeChecker.kt
+// Port of crates/kestrel_sema/src/typesystem/empty_intersection.rs (EmptyIntersectionTypeChecker.kt
 // and EmptyIntersectionTypeKind.kt of the Kotlin project, Apache License 2.0).
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 // EmptyIntersectionTypeKind is EmptyIntersectionTypeKind.
 type EmptyIntersectionTypeKind uint8

@@ -3,7 +3,7 @@ package semantic
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // WhenSubjectKind is the kind of `when` subject whose cases can be enumerated.

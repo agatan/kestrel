@@ -1,14 +1,14 @@
 package calls
 
 // CheckShadowedImplicits / CheckDslScopeViolation of ResolutionStages.kt (with
-// CheckReceiverShadowedByContextParameter), via crates/ktrs_resolve/src/calls/stages/dsl.rs.
+// CheckReceiverShadowedByContextParameter), via crates/kestrel_resolve/src/calls/stages/dsl.rs.
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type implicitKind uint8

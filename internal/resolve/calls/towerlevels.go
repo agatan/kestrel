@@ -1,20 +1,20 @@
 package calls
 
 // Port of TowerLevels.kt, TowerLevelHandler.kt and ConstructorProcessing.kt via
-// crates/ktrs_resolve/src/calls/tower/levels.rs. Not supported yet: backing field candidates of
+// crates/kestrel_resolve/src/calls/tower/levels.rs. Not supported yet: backing field candidates of
 // `field`, companion extensions and FirActualizingScope.
 
 import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // processResult is ProcessResult (true: Found, false: ScopeEmpty).

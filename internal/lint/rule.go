@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/semantic"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/semantic"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // RuleMeta is the static description of a rule (rule.rs).
@@ -15,7 +15,7 @@ type RuleMeta struct {
 	// ID as used in config and @Suppress (e.g. MagicNumber); RuleSet e.g. style or ktlint.
 	ID, RuleSet     string
 	ActiveByDefault bool
-	// RequiresTypes: detekt @RequiresAnalysisApi; such rules do not run in `ktrs lint`.
+	// RequiresTypes: detekt @RequiresAnalysisApi; such rules do not run in `kestrel lint`.
 	RequiresTypes bool
 	// UsesTypes: the rule also runs without types but is more precise with them (custom
 	// rules with insideLoop): type resolution runs for it when the task has a classpath.

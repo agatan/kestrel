@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
@@ -11,19 +11,19 @@ import org.junit.rules.TemporaryFolder
 import static org.junit.Assert.*
 
 /**
- * `ktrsCheck` with the configuration cache on the KSP chain of [KspChainFixture]: the entry is
- * stored, then reused with the same ktrs findings as a build without the cache, and a reused
+ * `kestrelCheck` with the configuration cache on the KSP chain of [KspChainFixture]: the entry is
+ * stored, then reused with the same kestrel findings as a build without the cache, and a reused
  * entry still decides at execution time which compilations run (an edited upstream module is
  * compiled, so the downstream processor sees the new member) and checks the edited sources.
- * Requires a locally built ktrs (system property `ktrs.testBinary`) and network access like
- * [KtrsHeadersTest].
+ * Requires a locally built kestrel (system property `kestrel.testBinary`) and network access like
+ * [KestrelHeadersTest].
  */
-class KtrsConfigurationCacheTest {
+class KestrelConfigurationCacheTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder()
 
     @Test void reusedEntryGivesTheSameFindingsAndSeesEdits() {
-        def binary = new File(System.getProperty('ktrs.testBinary'))
-        Assume.assumeTrue("ktrs binary not built: ${binary}".toString(), binary.canExecute())
+        def binary = new File(System.getProperty('kestrel.testBinary'))
+        Assume.assumeTrue("kestrel binary not built: ${binary}".toString(), binary.canExecute())
         def fixture = new KspChainFixture(temporary.root)
         fixture.write(binary)
         // A kotlinc warning in `c`, so that the findings are not empty.
@@ -36,20 +36,20 @@ class KtrsConfigurationCacheTest {
             fun fresh(x: Int): Int = old(x)
         ''')
 
-        def stored = runner('ktrsCheck', '--configuration-cache').build()
+        def stored = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(stored.output, stored.output.contains('Configuration cache entry stored'))
-        assertEquals(TaskOutcome.SUCCESS, stored.task(':ktrsCheck').outcome)
+        assertEquals(TaskOutcome.SUCCESS, stored.task(':kestrelCheck').outcome)
         def findings = findingsOf(stored)
         assertTrue(stored.output, findings.any { it.contains('c/Old.kt') })
 
-        def reused = runner('ktrsCheck', '--configuration-cache').build()
+        def reused = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(reused.output, reused.output.contains('Configuration cache entry reused'))
         assertEquals(findings, findingsOf(reused))
         // Nothing changed: the compilations that have classes are skipped.
         assertEquals(TaskOutcome.SKIPPED, reused.task(':a:compileKotlin').outcome)
         assertEquals(TaskOutcome.SKIPPED, reused.task(':a:jar').outcome)
 
-        def plain = runner('ktrsCheck').build()
+        def plain = runner('kestrelCheck').build()
         assertFalse(plain.output.contains('Configuration cache entry'))
         assertEquals(findings, findingsOf(plain))
 
@@ -75,24 +75,24 @@ class KtrsConfigurationCacheTest {
 
             fun fresh(x: Int): Int = old(x) + old(x)
         ''')
-        def edited = runner('ktrsCheck', '--configuration-cache').build()
+        def edited = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(edited.output, edited.output.contains('Configuration cache entry reused'))
-        assertTrue(edited.output.contains('ktrs: :a:compileKotlin runs: its sources are newer than its outputs'))
+        assertTrue(edited.output.contains('kestrel: :a:compileKotlin runs: its sources are newer than its outputs'))
         assertEquals(TaskOutcome.SUCCESS, edited.task(':a:compileKotlin').outcome)
         assertTrue(KspChainFixture.generated(temporary.root, 'b').contains('"greet,shout,whisper"'))
         def editedFindings = findingsOf(edited)
         assertTrue(edited.output, editedFindings.count { it.contains('c/Old.kt') } > findings.count { it.contains('c/Old.kt') })
-        assertEquals(editedFindings, findingsOf(runner('ktrsCheck').build()))
+        assertEquals(editedFindings, findingsOf(runner('kestrelCheck').build()))
     }
 
     /**
-     * The positions of the diagnostics and lint findings that ktrs printed (after `ktrsCheck`
+     * The positions of the diagnostics and lint findings that kestrel printed (after `kestrelCheck`
      * started: compile tasks print kotlinc's own warnings before). TestKit merges stdout and
-     * stderr, so a finding may share its line with ktrs' summary on stderr; they are matched
+     * stderr, so a finding may share its line with kestrel' summary on stderr; they are matched
      * anywhere in the output and sorted.
      */
     private static List<String> findingsOf(BuildResult result) {
-        def output = result.output.substring(result.output.indexOf('> Task :ktrsCheck'))
+        def output = result.output.substring(result.output.indexOf('> Task :kestrelCheck'))
         def diagnostics = (output =~ /[ew]: file:\S+?\.kt:\d+:\d+/).collect { it }
         def lint = (output =~ /\/\S+?\.kt:\d+:\d+: [^\n]*?\[[\w:]+\]/).collect { it }
         (diagnostics + lint).sort()

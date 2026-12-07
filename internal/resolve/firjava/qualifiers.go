@@ -3,7 +3,7 @@ package firjava
 // Port of typeQualifiers.kt, typeEnhancementUtils.kt, WithMigrationStatus.kt,
 // TypeComponentPosition.kt, JavaDefaultQualifiers.kt, JavaTypeQualifiersByElementType.kt and
 // AnnotationQualifierApplicabilityType.kt via
-// crates/ktrs_resolve/src/java/enhancement/qualifiers.rs.
+// crates/kestrel_resolve/src/java/enhancement/qualifiers.rs.
 
 // NullabilityQualifier is NullabilityQualifier; 0 is none. The order matters: T! < T? < T.
 type NullabilityQualifier uint8

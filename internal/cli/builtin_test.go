@@ -15,20 +15,20 @@ rules:
     match: { pattern: Thread.sleep($MS) }
 `
 
-// lintIn runs `ktrs lint --base dir args...`.
+// lintIn runs `kestrel lint --base dir args...`.
 func lintIn(dir string, args ...string) (int, string, string) {
 	var out, errOut bytes.Buffer
 	code := Run(Env{Args: append([]string{"lint", "--base", dir}, args...), Stdout: &out, Stderr: &errOut})
 	return code, out.String(), errOut.String()
 }
 
-// The built-in rules are off unless selected: ktrs lint runs the custom rules only, the detekt
-// config still configures them, and --builtin-rules / builtinRules of ktrs.yml opt in.
+// The built-in rules are off unless selected: kestrel lint runs the custom rules only, the detekt
+// config still configures them, and --builtin-rules / builtinRules of kestrel.yml opt in.
 func TestLintRunsOnlyCustomRulesUnlessBuiltinRulesAreSelected(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src/A.kt")
 	writeFiles(t, dir, map[string]string{
-		"ktrs-rules.yml": sleepRuleYAML,
+		"kestrel-rules.yml": sleepRuleYAML,
 		"src/A.kt": `package com.example
 
 fun f() {
@@ -54,19 +54,19 @@ fun answer() = 42
 	if code, _, stderr := lintIn(dir, "--builtin-rules", "style:NoSuchRule", src); code != 2 || !strings.Contains(stderr, "style:NoSuchRule") {
 		t.Errorf("unknown rule: exit %d\n%s", code, stderr)
 	}
-	// ktrs.yml opts in; --custom-only overrides it.
-	writeFiles(t, dir, map[string]string{"ktrs.yml": "builtinRules: [style]\n"})
+	// kestrel.yml opts in; --custom-only overrides it.
+	writeFiles(t, dir, map[string]string{"kestrel.yml": "builtinRules: [style]\n"})
 	if code, out, stderr := lintIn(dir, src); code != 1 || !strings.Contains(out, builtin) {
-		t.Errorf("builtinRules of ktrs.yml: exit %d\n%s\n%s", code, out, stderr)
+		t.Errorf("builtinRules of kestrel.yml: exit %d\n%s\n%s", code, out, stderr)
 	}
 	if code, out, stderr := lintIn(dir, "--custom-only", src); code != 1 || strings.Contains(out, builtin) || !strings.Contains(out, custom) {
 		t.Errorf("--custom-only: exit %d\n%s\n%s", code, out, stderr)
 	}
-	writeFiles(t, dir, map[string]string{"ktrs.yml": "builtinRules: maybe\n"})
+	writeFiles(t, dir, map[string]string{"kestrel.yml": "builtinRules: maybe\n"})
 	if code, _, stderr := lintIn(dir, src); code != 2 || !strings.Contains(stderr, `"maybe"`) {
 		t.Errorf("bad builtinRules: exit %d\n%s", code, stderr)
 	}
-	if err := os.Remove(filepath.Join(dir, "ktrs.yml")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "kestrel.yml")); err != nil {
 		t.Fatal(err)
 	}
 	// The detekt config configures the custom rules with the built-in rules off.
@@ -81,7 +81,7 @@ fun answer() = 42
 	}
 }
 
-// --write-baseline snapshots the findings (ktrs's format, line independent): read back they
+// --write-baseline snapshots the findings (kestrel's format, line independent): read back they
 // suppress everything, and --fail-on-stale-baseline reports each entry no finding used.
 func TestLintWriteBaselineAndStaleEntries(t *testing.T) {
 	dir := t.TempDir()
@@ -97,8 +97,8 @@ fun g() {
     Thread.sleep(20)
 }
 `
-	writeFiles(t, dir, map[string]string{"ktrs-rules.yml": sleepRuleYAML, "src/A.kt": code0})
-	baseline := filepath.Join(dir, "ktrs-baseline.json")
+	writeFiles(t, dir, map[string]string{"kestrel-rules.yml": sleepRuleYAML, "src/A.kt": code0})
+	baseline := filepath.Join(dir, "kestrel-baseline.json")
 	if code, out, stderr := lintIn(dir, "--write-baseline", baseline, src); code != 0 || out != "" || !strings.Contains(stderr, "wrote baseline "+baseline+" with 3 findings") {
 		t.Fatalf("--write-baseline: exit %d\n%s\n%s", code, out, stderr)
 	}
@@ -146,16 +146,16 @@ fun g() {
 func TestLintFailOnStaleBaselineNeedsABaseline(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "A.kt")
-	writeFiles(t, dir, map[string]string{"ktrs-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n"})
+	writeFiles(t, dir, map[string]string{"kestrel-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n"})
 	if code, _, stderr := lintIn(dir, "--fail-on-stale-baseline", src); code != 2 || !strings.Contains(stderr, "needs --baseline") {
 		t.Errorf("without --baseline: exit %d\n%s", code, stderr)
 	}
 	if code, _, stderr := lintIn(dir, "--fail-on-stale-baseline", "--baseline", filepath.Join(dir, "missing.json"), src); code != 2 || !strings.Contains(stderr, "does not exist") {
 		t.Errorf("missing baseline: exit %d\n%s", code, stderr)
 	}
-	writeFiles(t, dir, map[string]string{"ktrs.yml": "failOnStaleBaseline: true\n"})
+	writeFiles(t, dir, map[string]string{"kestrel.yml": "failOnStaleBaseline: true\n"})
 	if code, _, stderr := lintIn(dir, src); code != 2 || !strings.Contains(stderr, "needs --baseline") {
-		t.Errorf("failOnStaleBaseline of ktrs.yml without --baseline: exit %d\n%s", code, stderr)
+		t.Errorf("failOnStaleBaseline of kestrel.yml without --baseline: exit %d\n%s", code, stderr)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestLintFailOnStaleBaselineNeedsABaseline(t *testing.T) {
 func TestLintWriteDetektBaseline(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "A.kt")
-	writeFiles(t, dir, map[string]string{"ktrs-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n"})
+	writeFiles(t, dir, map[string]string{"kestrel-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n"})
 	baseline := filepath.Join(dir, "baseline.xml")
 	if code, out, stderr := lintIn(dir, "--write-baseline", baseline, src); code != 0 || out != "" {
 		t.Fatalf("--write-baseline: exit %d\n%s\n%s", code, out, stderr)
@@ -190,7 +190,7 @@ func TestLintTwoPhaseBaselineRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := filepath.Join(base, "rules/duplicateTableName.js")
-	baseline := filepath.Join(base, "ktrs-baseline.json")
+	baseline := filepath.Join(base, "kestrel-baseline.json")
 	run := func(extra ...string) (int, string, string) {
 		return lintIn(base, append(append([]string{"--rules", rules}, extra...), filepath.Join(base, "module-a"), filepath.Join(base, "module-b"))...)
 	}
@@ -214,8 +214,8 @@ func TestLintTwoPhaseBaselineRoundTrip(t *testing.T) {
 func TestLintAutoCorrectMakesBaselineEntriesStale(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "A.kt")
-	writeFiles(t, dir, map[string]string{"ktrs-rules.yml": fixRulesYAML, "rule.js": fixRuleJS, "A.kt": "package com.example.app\n\nsuspend fun f() {\n    Thread.sleep(10)\n}\n"})
-	baseline := filepath.Join(dir, "ktrs-baseline.json")
+	writeFiles(t, dir, map[string]string{"kestrel-rules.yml": fixRulesYAML, "rule.js": fixRuleJS, "A.kt": "package com.example.app\n\nsuspend fun f() {\n    Thread.sleep(10)\n}\n"})
+	baseline := filepath.Join(dir, "kestrel-baseline.json")
 	if code, _, stderr := lintIn(dir, "--write-baseline", baseline, src); code != 0 {
 		t.Fatalf("--write-baseline: exit %d\n%s", code, stderr)
 	}
@@ -231,7 +231,7 @@ func TestLintAutoCorrectMakesBaselineEntriesStale(t *testing.T) {
 }
 
 // An empty --builtin-rules value is an error in both spellings; --write-baseline with
-// --fail-on-stale-baseline is rejected, while failOnStaleBaseline of ktrs.yml does not stop
+// --fail-on-stale-baseline is rejected, while failOnStaleBaseline of kestrel.yml does not stop
 // writing a baseline.
 func TestBuiltinRulesAndBaselineOptionErrors(t *testing.T) {
 	dir := t.TempDir()
@@ -242,14 +242,14 @@ func TestBuiltinRulesAndBaselineOptionErrors(t *testing.T) {
 		}
 	}
 	src := filepath.Join(dir, "A.kt")
-	writeFiles(t, dir, map[string]string{"ktrs-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n"})
+	writeFiles(t, dir, map[string]string{"kestrel-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n"})
 	baseline := filepath.Join(dir, "b.json")
 	if code, _, stderr := lintIn(dir, "--write-baseline", baseline, "--fail-on-stale-baseline", src); code != 2 || !strings.Contains(stderr, "cannot be combined") {
 		t.Errorf("both flags: exit %d\n%s", code, stderr)
 	}
-	writeFiles(t, dir, map[string]string{"ktrs.yml": "failOnStaleBaseline: true\n"})
+	writeFiles(t, dir, map[string]string{"kestrel.yml": "failOnStaleBaseline: true\n"})
 	if code, _, stderr := lintIn(dir, "--write-baseline", baseline, src); code != 0 {
-		t.Errorf("--write-baseline with failOnStaleBaseline of ktrs.yml: exit %d\n%s", code, stderr)
+		t.Errorf("--write-baseline with failOnStaleBaseline of kestrel.yml: exit %d\n%s", code, stderr)
 	}
 	if code, _, stderr := lintIn(dir, "--baseline", baseline, src); code != 0 || strings.Contains(stderr, "stale") {
 		t.Errorf("reload: exit %d\n%s", code, stderr)

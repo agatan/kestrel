@@ -2,16 +2,16 @@ package body
 
 // ConeDiagnostics created by body resolution: port of the body-resolution part of
 // ConeDiagnostics.kt and ConeSimpleDiagnostic.kt of kotlinc 2.4.21 (Kotlin project, Apache
-// License 2.0), via crates/ktrs_resolve/src/body/cone.rs. Diagnostics of call resolution are
+// License 2.0), via crates/kestrel_resolve/src/body/cone.rs. Diagnostics of call resolution are
 // created by the calls package and wrapped here.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // DiagnosticKind is DiagnosticKind of ConeSimpleDiagnostic.

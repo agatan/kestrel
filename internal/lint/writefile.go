@@ -23,7 +23,7 @@ func WriteCorrected(path string, data []byte) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s: not a regular file, not rewritten", path)
 	}
-	f, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".ktrs-*")
+	f, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".kestrel-*")
 	if err != nil {
 		return err
 	}

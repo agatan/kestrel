@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import groovy.json.JsonOutput
 import org.gradle.api.DefaultTask
@@ -41,7 +41,7 @@ class CompilationInput {
     Object destination
     /**
      * The files that stand for this compilation on the classpaths of other compilations (its
-     * destination among them); ktrs replaces them by the sources (see [ClasspathArtifacts]).
+     * destination among them); kestrel replaces them by the sources (see [ClasspathArtifacts]).
      */
     FileCollection outputs
     Object moduleName
@@ -56,10 +56,10 @@ class CompilationInput {
     /**
      * KSP adds build/generated/ksp/<sourceSet>/{kotlin,java} to the task's sources, but
      * `sources` only lists files that exist, i.e. nothing until ksp<SourceSet>Kotlin ran.
-     * The directories are exported so that ktrs lists them when it loads the model.
+     * The directories are exported so that kestrel lists them when it loads the model.
      */
     List<String> kspOutputDirs
-    /** The source directories ktrs may list again, with their patterns ([SourceRoots#replayableRoots]). */
+    /** The source directories kestrel may list again, with their patterns ([SourceRoots#replayableRoots]). */
     Map<String, Map> replayableRoots
 
     static CompilationInput of(Task task) {
@@ -114,14 +114,14 @@ class CompilationInput {
             project         : project,
             projectDir      : projectDir,
             task            : task,
-            moduleName      : KtrsPlugin.optValue(moduleName),
+            moduleName      : KestrelPlugin.optValue(moduleName),
             libraries       : paths(libraries),
             friendPaths     : paths(friendPaths),
             destination     : destination.get().asFile.absolutePath,
             outputs         : paths(outputs),
-            languageVersion : KtrsPlugin.optValue(languageVersion),
-            apiVersion      : KtrsPlugin.optValue(apiVersion),
-            jvmTarget       : KtrsPlugin.optValue(jvmTarget),
+            languageVersion : KestrelPlugin.optValue(languageVersion),
+            apiVersion      : KestrelPlugin.optValue(apiVersion),
+            jvmTarget       : KestrelPlugin.optValue(jvmTarget),
             optIn           : optIn.get().collect { it.toString() },
             freeCompilerArgs: freeCompilerArgs.get().collect { it.toString() },
             javaParameters  : javaParameters.getOrElse(false),
@@ -152,9 +152,9 @@ class DetektInput {
     String project
     String task
     FileCollection sources
-    /** The detekt task's properties by name (absent ones are null); read dynamically, see [KtrsPlugin]. */
+    /** The detekt task's properties by name (absent ones are null); read dynamically, see [KestrelPlugin]. */
     Map<String, Object> taskProperties
-    /** The source directories ktrs may list again ([SourceRoots#replayableRoots]). */
+    /** The source directories kestrel may list again ([SourceRoots#replayableRoots]). */
     Map<String, Map> replayableRoots
 
     static final List<String> PROPERTIES = ['config', 'baseline', 'buildUponDefaultConfig', 'allRules', 'autoCorrect',
@@ -195,11 +195,11 @@ class DetektInput {
             basePath              : basePath == null ? null : (basePath.respondsTo('getOrNull') ? basePath.getOrNull()?.toString() : basePath.toString()),
             // detekt 2 replaced `classpath` (deprecated, ignored) by `libraries`, which it passes
             // as `--classpath` (`--analysis-mode full` when non-empty).
-            classpath             : KtrsPlugin.resolveOrError { (prop('libraries') != null ? prop('libraries') : prop('classpath'))?.files?.collect { it.absolutePath } ?: [] },
-            pluginClasspath       : KtrsPlugin.resolveOrError { prop('pluginClasspath')?.files?.collect { it.absolutePath } ?: [] },
+            classpath             : KestrelPlugin.resolveOrError { (prop('libraries') != null ? prop('libraries') : prop('classpath'))?.files?.collect { it.absolutePath } ?: [] },
+            pluginClasspath       : KestrelPlugin.resolveOrError { prop('pluginClasspath')?.files?.collect { it.absolutePath } ?: [] },
             // detekt 1.x and 2 read configs differently; the version of the detekt-cli jar the
             // task runs (null without one).
-            detektVersion         : KtrsPlugin.resolveOrError { detektVersion(prop('detektClasspath')?.files) },
+            detektVersion         : KestrelPlugin.resolveOrError { detektVersion(prop('detektClasspath')?.files) },
         ]
     }
 
@@ -215,18 +215,18 @@ class DetektInput {
 }
 
 /**
- * The source directories of a task that ktrs can list again when it loads the model, so that a
+ * The source directories of a task that kestrel can list again when it loads the model, so that a
  * file added, removed or renamed after the export is seen without running Gradle again
- * (`sourceRoots` of the model; ktrs: project.ListSources). A root is exported only if
+ * (`sourceRoots` of the model; kestrel: project.ListSources). A root is exported only if
  *  - it is a source directory of the project's Java or Kotlin source sets whose patterns, and
- *    the task's, ktrs can replay ([replayableRoots]: includes that select extensions, excludes
+ *    the task's, kestrel can replay ([replayableRoots]: includes that select extensions, excludes
  *    of whole directory names `**&#47;NAME/**`, exported as `excludeDirs`), so that a filter
  *    which matches no file today still applies to files added later; and
- *  - listing it now ([list], which ktrs repeats) gives exactly the task's files there.
+ *  - listing it now ([list], which kestrel repeats) gives exactly the task's files there.
  * Anything else keeps the static `sources` list for that directory.
  */
 class SourceRoots {
-    /** Gradle's default excludes that can hide a source file (ktrs: skippedDir, skippedFile). */
+    /** Gradle's default excludes that can hide a source file (kestrel: skippedDir, skippedFile). */
     static final Set<String> SKIPPED_DIRS = ['.git', '.svn', '.hg', '.bzr', 'CVS', 'SCCS'] as Set
 
     /** Include patterns that only select source files by extension (compared in lower case). */
@@ -238,7 +238,7 @@ class SourceRoots {
     }
 
     /**
-     * The patterns as ktrs replays them, when it can: [includes] select extensions only and
+     * The patterns as kestrel replays them, when it can: [includes] select extensions only and
      * every exclude is `**&#47;NAME/**`. `extensions` are the extensions the includes allow
      * (null: no include, every extension), `excludeDirs` the excluded directory names, sorted;
      * null when the patterns cannot be replayed.
@@ -257,11 +257,11 @@ class SourceRoots {
     }
 
     /**
-     * The source directories of the project's Java and Kotlin source sets that ktrs may list
+     * The source directories of the project's Java and Kotlin source sets that kestrel may list
      * again for [task] (and the Java compile [javaTask] of its source set), with the directory
      * names excluded there: the source set's and the tasks' patterns must be replayable, and a
      * directory of two source sets with different patterns is left out. Empty when a task has
-     * patterns ktrs cannot replay. Each directory maps to `excludeDirs` and `extensions` (the
+     * patterns kestrel cannot replay. Each directory maps to `excludeDirs` and `extensions` (the
      * extensions the include patterns allow: those of every task, intersected; of the source
      * sets of the directory, joined, since any of them may feed the task; null: no restriction).
      * Read at configuration time.
@@ -362,19 +362,19 @@ class SourceRoots {
 }
 
 /**
- * `ktrsModelPart`: one project's compilations and detekt tasks. The part file holds three lines:
+ * `kestrelModelPart`: one project's compilations and detekt tasks. The part file holds three lines:
  * the number of compilations, then the JSON arrays of compilations and of detekt tasks, so that
- * [KtrsModelTask] concatenates them without parsing (JSON text has no raw newlines).
+ * [KestrelModelTask] concatenates them without parsing (JSON text has no raw newlines).
  *
  * Up to date unless the sources (by path and content, which Gradle fingerprints from its file
  * system snapshots instead of walking the directories) or the rest of the entries ([resolved]:
  * classpaths, options) changed. The source trees, as inputs, make the part depend on the source
  * generators (KSP, ...: the build dependencies of the compile tasks' sources); the part also
- * depends on the tasks that build classpath entries ktrs reads as binaries
- * ([ClasspathArtifacts#prerequisites]). With `-Pktrs.skipGenerators` the sources are not inputs,
+ * depends on the tasks that build classpath entries kestrel reads as binaries
+ * ([ClasspathArtifacts#prerequisites]). With `-Pkestrel.skipGenerators` the sources are not inputs,
  * neither generators nor classpath artifacts are built, and the part always runs.
  */
-abstract class KtrsModelPartTask extends DefaultTask {
+abstract class KestrelModelPartTask extends DefaultTask {
     @Internal abstract ListProperty<CompilationInput> getCompilations()
     @Internal abstract ListProperty<DetektInput> getDetekt()
     @Internal abstract Property<Boolean> getSkipGenerators()
@@ -384,7 +384,7 @@ abstract class KtrsModelPartTask extends DefaultTask {
     /** [resolved], computed once when Gradle fingerprints the inputs and reused by the action. */
     private transient Map resolvedMemo
 
-    KtrsModelPartTask() {
+    KestrelModelPartTask() {
         outputs.upToDateWhen(new GeneratorsRun())
     }
 
@@ -406,11 +406,11 @@ abstract class KtrsModelPartTask extends DefaultTask {
             resolvedMemo = [
                 compilations: compilations.get().collect { c ->
                     // A compilation whose classpath cannot be resolved (e.g. missing credentials)
-                    // is recorded with its error so that ktrs reports it, instead of aborting.
+                    // is recorded with its error so that kestrel reports it, instead of aborting.
                     try {
                         c.resolve()
                     } catch (Throwable e) {
-                        [project: c.project, projectDir: c.projectDir, task: c.task, error: KtrsPlugin.rootCause(e)]
+                        [project: c.project, projectDir: c.projectDir, task: c.task, error: KestrelPlugin.rootCause(e)]
                     }
                 },
                 detekt      : detekt.get().collect { it.resolve() },
@@ -430,22 +430,22 @@ abstract class KtrsModelPartTask extends DefaultTask {
         out.text = "${compilations.size()}\n${JsonOutput.toJson(compilations)}\n${JsonOutput.toJson(detekt)}\n"
     }
 
-    /** Never up to date with `-Pktrs.skipGenerators` (the sources are not inputs then). */
+    /** Never up to date with `-Pkestrel.skipGenerators` (the sources are not inputs then). */
     static class GeneratorsRun implements Spec<Task> {
         @Override boolean isSatisfiedBy(Task task) {
-            !((KtrsModelPartTask) task).skipGenerators.get()
+            !((KestrelModelPartTask) task).skipGenerators.get()
         }
     }
 }
 
-/** `ktrsModel`: concatenates every project's part into build/ktrs/model.json (or `-Pktrs.out`). */
-abstract class KtrsModelTask extends DefaultTask {
+/** `kestrelModel`: concatenates every project's part into build/kestrel/model.json (or `-Pkestrel.out`). */
+abstract class KestrelModelTask extends DefaultTask {
     /** The part files of all projects; a missing one (a project without the task run) is skipped. */
     @Internal abstract ListProperty<File> getParts()
     @Internal abstract Property<String> getRootDir()
     @Internal abstract Property<String> getGradleVersion()
     @Internal abstract Property<String> getOutputPath()
-    /** `-Pktrs.typesOnly`: the parts hold no detekt tasks. */
+    /** `-Pkestrel.typesOnly`: the parts hold no detekt tasks. */
     @Internal abstract Property<Boolean> getDetektOmitted()
 
     @TaskAction void write() {
@@ -455,7 +455,7 @@ abstract class KtrsModelTask extends DefaultTask {
         parts.get().each { File f ->
             if (!f.exists()) return
             def lines = f.readLines('UTF-8')
-            if (lines.size() != 3 || !(lines[0] ==~ /\d+/)) throw new IllegalStateException("ktrs: malformed model part ${f}")
+            if (lines.size() != 3 || !(lines[0] ==~ /\d+/)) throw new IllegalStateException("kestrel: malformed model part ${f}")
             count += lines[0] as int
             def c = arrayBody(lines[1], f)
             if (c) compilations << c
@@ -472,12 +472,12 @@ abstract class KtrsModelTask extends DefaultTask {
             if (detektOmitted.get()) w << ',"detektOmitted":true'
             w << '}\n'
         }
-        logger.lifecycle("ktrs: wrote ${count} compilations to ${f}")
+        logger.lifecycle("kestrel: wrote ${count} compilations to ${f}")
     }
 
     /** The elements of a JSON array line, without the brackets (empty for `[]`). */
     static String arrayBody(String line, File f) {
-        if (!line.startsWith('[') || !line.endsWith(']')) throw new IllegalStateException("ktrs: malformed model part ${f}")
+        if (!line.startsWith('[') || !line.endsWith(']')) throw new IllegalStateException("kestrel: malformed model part ${f}")
         line.substring(1, line.length() - 1)
     }
 }

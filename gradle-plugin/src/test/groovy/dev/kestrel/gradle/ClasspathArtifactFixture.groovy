@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 /**
  * A build whose compile classpaths hold project artifacts that are not the output of an exported
@@ -34,10 +34,10 @@ class ClasspathArtifactFixture {
         """)
         file('build.gradle', """
             plugins {
-                id 'dev.ktrs'
+                id 'dev.kestrel'
                 id 'org.jetbrains.kotlin.jvm' version '${KOTLIN}' apply false
             }
-            ktrs { binary = '${binary.absolutePath}' }
+            kestrel { binary = '${binary.absolutePath}' }
         """)
         // The main classes go to the Java classes directory: the test classpath keeps KGP's
         // default `build/classes/kotlin/main`, which nothing creates.

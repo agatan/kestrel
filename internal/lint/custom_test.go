@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 func renderIssues(issues []Issue) []string {
@@ -325,7 +325,7 @@ func TestScriptLoadErrors(t *testing.T) {
 // A script that throws, loops forever or passes forged handles fails the run with an error; the
 // process does not panic or hang.
 func TestScriptFailuresAreErrors(t *testing.T) {
-	t.Setenv("KTRS_SCRIPT_TIMEOUT", "300ms")
+	t.Setenv("KESTREL_SCRIPT_TIMEOUT", "300ms")
 	for name, body := range map[string]string{
 		"throws": `throw new Error("boom");`,
 		"loops":  `for (;;) {}`,
@@ -464,13 +464,13 @@ func TestStripTypeScript(t *testing.T) {
 	}
 	for src, want := range map[string]string{
 		"const x: number = 1;": "constx=1;",
-		"function f(a: string, b?: Map<string, number[]>): boolean { return true }":                             "functionf(a,b){returntrue}",
-		"const g = (n: Node, ctx: Ctx): void => { ctx.report(n) }":                                              "constg=(n,ctx)=>{ctx.report(n)}",
-		"const o = { a: 1, b: x ? y : z };":                                                                     "consto={a:1,b:x?y:z};",
-		"visit: { CALL_EXPRESSION(node: Node, ctx: Ctx) { f(node) } }":                                          "visit:{CALL_EXPRESSION(node,ctx){f(node)}}",
-		"import type { Rule } from \"ktrs\";\ninterface A { x: number }\ntype B = A | null;\nconst y = z as B;": "consty=z;",
-		"function id<T>(x: T): T { return x! }":                                                                 "functionid(x){returnx}",
-		"import { a as b } from \"m\";":                                                                         "import{aasb}from\"m\";",
+		"function f(a: string, b?: Map<string, number[]>): boolean { return true }":                                "functionf(a,b){returntrue}",
+		"const g = (n: Node, ctx: Ctx): void => { ctx.report(n) }":                                                 "constg=(n,ctx)=>{ctx.report(n)}",
+		"const o = { a: 1, b: x ? y : z };":                                                                        "consto={a:1,b:x?y:z};",
+		"visit: { CALL_EXPRESSION(node: Node, ctx: Ctx) { f(node) } }":                                             "visit:{CALL_EXPRESSION(node,ctx){f(node)}}",
+		"import type { Rule } from \"kestrel\";\ninterface A { x: number }\ntype B = A | null;\nconst y = z as B;": "consty=z;",
+		"function id<T>(x: T): T { return x! }":                                                                    "functionid(x){returnx}",
+		"import { a as b } from \"m\";":                                                                            "import{aasb}from\"m\";",
 	} {
 		if got := s(src); got != want {
 			t.Errorf("%q: %q, want %q", src, got, want)

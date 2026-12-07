@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestProfileCalls writes a CPU profile of the resolution loop only (KTRS_CALL_PROFILE).
+// TestProfileCalls writes a CPU profile of the resolution loop only (KESTREL_CALL_PROFILE).
 func TestProfileCalls(t *testing.T) {
-	p := os.Getenv("KTRS_CALL_PROFILE")
+	p := os.Getenv("KESTREL_CALL_PROFILE")
 	if p == "" {
 		t.Skip()
 	}
@@ -36,7 +36,7 @@ func TestProfileCalls(t *testing.T) {
 		}
 	}
 	pprof.StopCPUProfile()
-	if h := os.Getenv("KTRS_CALL_HEAP"); h != "" {
+	if h := os.Getenv("KESTREL_CALL_HEAP"); h != "" {
 		runtime.GC()
 		hf, err := os.Create(h)
 		if err != nil {

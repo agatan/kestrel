@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/{delegated_property,
+// Port of crates/kestrel_resolve/src/checkers/declaration/{delegated_property,
 // outer_class_arguments} (FirDelegatedPropertyChecker, FirOuterClassArgumentsRequiredChecker of
 // kotlinc 2.4.21).
 
@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // delegatedPropertyChecker is FirDelegatedPropertyChecker.

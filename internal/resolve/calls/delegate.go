@@ -1,7 +1,7 @@
 package calls
 
 // Port of FirDelegatedPropertyInferenceSession.kt via
-// crates/ktrs_resolve/src/calls/completion/delegate.rs.
+// crates/kestrel_resolve/src/calls/completion/delegate.rs.
 //
 // Body resolution creates the session for `val x by <delegate>` after resolving the delegate
 // expression in ModeDelegate, returns it from Host.InferenceSession while it resolves the
@@ -9,10 +9,10 @@ package calls
 // DelegateSession.CompleteSessionOrPostponeIfNonRoot.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type partiallyResolvedCall struct {

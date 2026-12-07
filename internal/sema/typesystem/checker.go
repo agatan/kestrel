@@ -1,6 +1,6 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/checker.rs (AbstractTypeChecker.kt: TypeCheckerState,
+// Port of crates/kestrel_sema/src/typesystem/checker.rs (AbstractTypeChecker.kt: TypeCheckerState,
 // AbstractTypeChecker, AbstractNullabilityChecker, AbstractFlexibilityChecker, and
 // ConeTypePreparator.kt of the Kotlin project, Apache License 2.0). TypeCheckerState's open
 // methods (overridden by the constraint system) are the Hooks interface; its methods receive
@@ -9,7 +9,7 @@ package typesystem
 import (
 	"sync"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // LowerCapturedTypePolicy is TypeCheckerState.LowerCapturedTypePolicy.

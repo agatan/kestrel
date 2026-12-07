@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/jvm_declarations (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/jvm_declarations (kotlinc 2.4.21
 // FirSynchronizedAnnotationChecker, FirOverloadsChecker, FirJvmNameChecker, FirUpperBoundsChecker,
 // FirJvmExternalDeclarationChecker, FirJvmDefaultChecker, FirStrictfpApplicabilityChecker,
 // FirJvmSyntheticApplicabilityChecker, FirJvmFunctionDelegateMemberNameClashChecker,
@@ -12,11 +12,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type jvmTargetKind uint8

@@ -73,13 +73,13 @@ const hasDefault = (p) => p.children.some((c) => c.kind === "EQ");
 `
 
 // The WS-7 scenarios end to end: a git repository, its HEAD as the base, edits in the working
-// tree, ktrs lint --base-ref (next to the project directory flag --base, which keeps its
+// tree, kestrel lint --base-ref (next to the project directory flag --base, which keeps its
 // meaning).
 func TestLintBaseRef(t *testing.T) {
 	dir := t.TempDir()
 	const api = "src/com/example/api/"
 	writeFiles(t, dir, map[string]string{
-		"ktrs-rules.yml":     baseRefRules,
+		"kestrel-rules.yml":  baseRefRules,
 		"removedDefault.js":  baseRefScript,
 		api + "FooQuery.kt":  "package com.example.api\n\nclass FooQuery {\n    fun search(q: String, limit: Int? = null): List<String> = listOf(q, limit.toString())\n}\n",
 		api + "Api.kt":       "package com.example.api\n\nclass Api {\n    fun listFoos(page: Int = 1): Int = page\n}\n",

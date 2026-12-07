@@ -3,9 +3,9 @@ package harness
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/checkers"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/checkers"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 // The checker output recorded in a body phase is reused only by runs with settings it is valid

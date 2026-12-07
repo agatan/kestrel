@@ -1,6 +1,6 @@
 package calls
 
-// CollectTypeVariableUsagesInfo, via crates/ktrs_resolve/src/calls/stages/type_variable_usages.rs.
+// CollectTypeVariableUsagesInfo, via crates/kestrel_resolve/src/calls/stages/type_variable_usages.rs.
 //
 // Marks the fresh type variables of a candidate that occur in invariant or contravariant
 // positions of its result (recordInfoAboutTypeVariableUsagesAsInvariantOrContravariantParameter).
@@ -8,9 +8,9 @@ package calls
 // `Foo <: T` (with a fork, 2.1+) for a marked one.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func collectTypeVariableUsagesInfo(h Host, c *Candidate) bool {

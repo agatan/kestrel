@@ -1,13 +1,13 @@
 package dfa
 
-// Port of DfaVariables.kt and SmartcastStability.kt via crates/ktrs_resolve/src/dfa/variables.rs.
+// Port of DfaVariables.kt and SmartcastStability.kt via crates/kestrel_resolve/src/dfa/variables.rs.
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // RealVariable is RealVariable: a storage in memory (a symbol with its receivers). Equality is

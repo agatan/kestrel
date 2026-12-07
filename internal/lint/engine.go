@@ -12,8 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/semantic"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/semantic"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Severity of an issue (detekt computeSeverity).
@@ -154,7 +154,7 @@ type Engine struct {
 	Autocorrect bool
 	// Signatures: compute the issues' Signature (detekt baselines; off: empty).
 	Signatures bool
-	// ParserRustOracleCompat parses with syntax.Parser.RustOracleCompat: the Rust ktrs's known
+	// ParserRustOracleCompat parses with syntax.Parser.RustOracleCompat: the Rust kestrel's known
 	// parser deviations from kotlinc (error recovery), for the differential lint tests only.
 	ParserRustOracleCompat bool
 	// Unsupported lists the active rules of the Rust port that the Go port does not implement:
@@ -168,7 +168,7 @@ type Engine struct {
 	BaseRevision BaseRevision
 	// typeResolution is detekt's --analysis-mode full: rules requiring types are instantiated.
 	typeResolution bool
-	// Modules are the modules of linted files by path (`ktrs check`: the Gradle project of the
+	// Modules are the modules of linted files by path (`kestrel check`: the Gradle project of the
 	// detekt task that lints the file); a file without one is in the module of its build
 	// directory under the base (moduleOf).
 	Modules map[string]string
@@ -227,7 +227,7 @@ func newEngine(providers []Provider, config *Config, base string, typeResolution
 	return e, nil
 }
 
-// AddCustomRules adds custom rules (ktrs-rules.yml, scripts), configured like the others: the
+// AddCustomRules adds custom rules (kestrel-rules.yml, scripts), configured like the others: the
 // detekt configuration of the rule over the rule's own settings. Rules that need types are
 // skipped without type resolution.
 func (e *Engine) AddCustomRules(custom []CustomRule, config *Config) error {

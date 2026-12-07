@@ -1,4 +1,4 @@
-// Package perfcount holds the measurement counters of a run (KTRS_PERF_COUNTERS=1): how much
+// Package perfcount holds the measurement counters of a run (KESTREL_PERF_COUNTERS=1): how much
 // work concurrent caches discard when goroutines race to build the same value, how the type
 // table splits into inference-only and lasting types, how many body resolutions a run makes,
 // which Java classes only the import checks touch, and how many calls a direct call path could
@@ -21,9 +21,9 @@ import (
 	"time"
 )
 
-// On reports whether the counters are collected (KTRS_PERF_COUNTERS set and not "0"). It is
+// On reports whether the counters are collected (KESTREL_PERF_COUNTERS set and not "0"). It is
 // fixed at start-up.
-var On = enabled(os.Getenv("KTRS_PERF_COUNTERS"))
+var On = enabled(os.Getenv("KESTREL_PERF_COUNTERS"))
 
 func enabled(v string) bool { return v != "" && v != "0" }
 

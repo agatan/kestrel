@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sort"
 
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // FactorySeverity is the Severity of a factory definition (FIXED_WARNING only exists as an

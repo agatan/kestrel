@@ -1,15 +1,15 @@
 package harness
 
-// Declaration statuses after STATUS: the Go form of `ktrs-oracle statuses`
-// (crates/ktrs_oracle/src/scope_dump.rs).
+// Declaration statuses after STATUS: the Go form of `kestrel-oracle statuses`
+// (crates/kestrel_oracle/src/scope_dump.rs).
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func renderStatus(c *sema.Once[sema.Status]) string {

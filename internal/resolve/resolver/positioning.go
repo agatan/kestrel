@@ -2,10 +2,10 @@ package resolver
 
 // Positioning strategies of diagnostic factories.
 //
-// Port of crates/ktrs_resolve/src/checkers/positioning.rs, itself a port of
+// Port of crates/kestrel_resolve/src/checkers/positioning.rs, itself a port of
 // compiler/frontend.common-psi/src/org/jetbrains/kotlin/diagnostics/{PositioningStrategies,
 // PositioningStrategy,SourceElementPositioningStrategies,PsiPositioningStrategies}.kt of kotlinc
-// 2.4.21 (Kotlin project, Apache License 2.0), over the ktrs CST (which has the PSI shapes, so
+// 2.4.21 (Kotlin project, Apache License 2.0), over the kestrel CST (which has the PSI shapes, so
 // the PSI variants of the strategies are ported).
 //
 // Strategy lists every SourceElementPositioningStrategies entry used by a FIR factory
@@ -16,7 +16,7 @@ package resolver
 import (
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 var (
@@ -311,7 +311,7 @@ func (p pos) binaryRight(n syntax.NodeID) (syntax.NodeID, bool) {
 	return 0, false
 }
 
-// psiIsExpression is ktrs_lint_psi_is_expression (KtExpression node kinds).
+// psiIsExpression is kestrel_lint_psi_is_expression (KtExpression node kinds).
 func psiIsExpression(k syntax.Kind) bool {
 	switch k {
 	case syntax.NULL, syntax.BOOLEAN_CONSTANT, syntax.FLOAT_CONSTANT, syntax.CHARACTER_CONSTANT, syntax.INTEGER_CONSTANT, syntax.STRING_TEMPLATE,

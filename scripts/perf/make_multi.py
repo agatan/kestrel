@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 pilot, out, n = sys.argv[1].rstrip('/'), sys.argv[2], int(sys.argv[3])
-model = json.load(open(os.path.join(pilot, 'build/ktrs/model.json')))
+model = json.load(open(os.path.join(pilot, 'build/kestrel/model.json')))
 os.makedirs(out, exist_ok=True)
 
 
@@ -35,12 +35,12 @@ for i in range(n):
     if not os.path.isdir(copy_dir):
         subprocess.run(['cp', '-cR', pilot, copy_dir], check=True)
         shutil.rmtree(os.path.join(copy_dir, '.git'), ignore_errors=True)
-        shutil.rmtree(os.path.join(copy_dir, 'build/ktrs/go-cache'), ignore_errors=True)
+        shutil.rmtree(os.path.join(copy_dir, 'build/kestrel/go-cache'), ignore_errors=True)
     compilations += [prefixed(c, copy_dir, i) for c in model['compilations']]
     detekt += [prefixed(d, copy_dir, i) for d in model['detekt']]
 
-os.makedirs(os.path.join(out, 'build/ktrs'), exist_ok=True)
-with open(os.path.join(out, 'build/ktrs/model.json'), 'w') as f:
+os.makedirs(os.path.join(out, 'build/kestrel'), exist_ok=True)
+with open(os.path.join(out, 'build/kestrel/model.json'), 'w') as f:
     json.dump({'rootDir': out, 'gradleVersion': model['gradleVersion'],
                'compilations': compilations, 'detekt': detekt}, f)
 print(len(compilations), 'compilations', len(detekt), 'detekt tasks')

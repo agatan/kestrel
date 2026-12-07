@@ -3,7 +3,7 @@ package metadata
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
 )
 
 // The layout of Flags.java at 2.4.21.

@@ -1,4 +1,4 @@
-== --config $CONFIG/defaults.yml --rules $CONFIG/rules/ktrs-rules.yml
+== --config $CONFIG/defaults.yml --rules $CONFIG/rules/kestrel-rules.yml
 exit 1, 231685 lines, sha256 8f884201803e75d60f1135d7a7ef9ff733441f3b4f1008c94ff508e4fb1a00fe
   complexity:ComplexCondition 105
   complexity:CyclomaticComplexMethod 144
@@ -155,7 +155,7 @@ exit 1, 231685 lines, sha256 8f884201803e75d60f1135d7a7ef9ff733441f3b4f1008c94ff
   style:UseArrayLiteralsInAnnotations 117
   style:UtilityClassWithPublicConstructor 482
   style:WildcardImport 2012
-== --config $CONFIG/only.yml --build-upon-default-config=false --rules $CONFIG/rules/ktrs-rules.yml --format checkstyle
+== --config $CONFIG/only.yml --build-upon-default-config=false --rules $CONFIG/rules/kestrel-rules.yml --format checkstyle
 exit 1, 4744 lines, sha256 31d43cfe08e583e37226a76d0e710a132528c30a9d1c0ad3ecc71c2920197719
   detekt.EmptyElseBlock 37
   detekt.EmptyIfBlock 176

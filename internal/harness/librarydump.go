@@ -7,14 +7,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/resolve/library"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/resolve/library"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // LibraryProviders are the library symbol providers of a classpath in kotlinc's order: the
 // class files, the built-ins, the optional annotation classes. They use the Rust oracle's
-// options (R5), as `ktrs-oracle library` does.
+// options (R5), as `kestrel-oracle library` does.
 type LibraryProviders struct {
 	Library  *library.JvmLibraryProvider
 	Builtins *library.BuiltinsProvider
@@ -123,10 +123,10 @@ func libraryLoadOne(p *LibraryProviders, q string) int {
 }
 
 // KotlinLibraryJars are the Kotlin library jars of the differential tests:
-// KTRS_LIBRARY_JARS (colon-separated), else kotlin-stdlib 2.4.21 and the newest jar of some
+// KESTREL_LIBRARY_JARS (colon-separated), else kotlin-stdlib 2.4.21 and the newest jar of some
 // common Kotlin libraries in the Gradle cache (those present).
 func KotlinLibraryJars() []string {
-	if env := os.Getenv("KTRS_LIBRARY_JARS"); env != "" {
+	if env := os.Getenv("KESTREL_LIBRARY_JARS"); env != "" {
 		return strings.Split(env, ":")
 	}
 	home, err := os.UserHomeDir()

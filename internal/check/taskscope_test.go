@@ -2,14 +2,14 @@ package check
 
 import (
 	"bytes"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/project"
+	"github.com/agatan/kestrel/internal/project"
 )
 
 func scopeTasks() []project.DetektTask {
@@ -59,16 +59,16 @@ func TestLintTasksSelection(t *testing.T) {
 	}
 }
 
-func TestDetektTaskSelectionFromKtrsYml(t *testing.T) {
+func TestDetektTaskSelectionFromKestrelYml(t *testing.T) {
 	dir := t.TempDir()
 	if got, err := detektTaskSelection(dir, nil); err != nil || got != nil {
-		t.Errorf("no ktrs.yml: %v %v", got, err)
+		t.Errorf("no kestrel.yml: %v %v", got, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, projectConfigFile), []byte("detektTasks: ['detekt', ':app:detektMain']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := detektTaskSelection(dir, nil); err != nil || !slices.Equal(got, []string{"detekt", ":app:detektMain"}) {
-		t.Errorf("ktrs.yml: %v %v", got, err)
+		t.Errorf("kestrel.yml: %v %v", got, err)
 	}
 	// The command line wins.
 	if got, err := detektTaskSelection(dir, []string{"detektTest"}); err != nil || !slices.Equal(got, []string{"detektTest"}) {

@@ -18,7 +18,7 @@ import (
 //
 // Providers missing from detekt's default config get a synthesized `{active: <default>}`.
 
-// default-detekt-config.yml of detekt 2.0.0-alpha.6 (a copy of crates/ktrs_lint/src's).
+// default-detekt-config.yml of detekt 2.0.0-alpha.6 (a copy of crates/kestrel_lint/src's).
 //
 //go:embed default_config.yml
 var defaultConfigYAML string

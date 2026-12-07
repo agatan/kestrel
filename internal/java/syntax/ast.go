@@ -1,11 +1,11 @@
 package syntax
 
-// Port of crates/ktrs_java/src/syntax/ast.rs: the declaration-level Java syntax tree. Method
+// Port of crates/kestrel_java/src/syntax/ast.rs: the declaration-level Java syntax tree. Method
 // bodies, initializer blocks and the bodies of enum constants are skipped; expressions are
 // kept only as far as constant evaluation and annotation values need them (EOther stands for
 // everything else).
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 // Span is a byte range of the source text.
 type Span struct{ Start, End uint32 }

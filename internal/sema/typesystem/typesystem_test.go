@@ -1,12 +1,12 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/tests.rs: the type system over a small hand-built
+// Port of crates/kestrel_sema/src/typesystem/tests.rs: the type system over a small hand-built
 // class hierarchy.
 
 import (
 	"testing"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 func id(s string) ClassId                       { return ParseClassId(s) }

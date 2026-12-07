@@ -1,5 +1,5 @@
-// Package syntax is the Java source syntax of ktrs: lexer, declaration-level parser and tree.
-// Port of crates/ktrs_java/src/syntax.
+// Package syntax is the Java source syntax of kestrel: lexer, declaration-level parser and tree.
+// Port of crates/kestrel_java/src/syntax.
 package syntax
 
 // Java lexer (JLS 21, chapter 3), written from the specification.

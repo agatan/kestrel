@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/source/constant.rs: Java constant expressions (JLS 15.29):
+// Port of crates/kestrel_java/src/source/constant.rs: Java constant expressions (JLS 15.29):
 // literal values (JLS 3.10), unary/binary/conditional operators, casts to primitive types and
 // String, with Java's numeric promotion, wrapping integer arithmetic and string conversion.
 // Names are resolved by the caller through the resolve callback.
@@ -12,8 +12,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/agatan/ktrs/internal/java/syntax"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java/syntax"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // nameResolver resolves a (possibly qualified) constant name: nil for not a constant; the error

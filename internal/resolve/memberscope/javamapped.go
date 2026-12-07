@@ -1,7 +1,7 @@
 package memberscope
 
 // Port of JvmMappedScope, FirJvmPlatformDeclarationFilter and JvmMappedScopes.kt via
-// crates/ktrs_resolve/src/java/mapped.rs. wrapScopeWithJvmMapped decorates the declared member
+// crates/kestrel_resolve/src/java/mapped.rs. wrapScopeWithJvmMapped decorates the declared member
 // scope of a built-in class mapped to a JDK class (kotlin.String <-> java.lang.String,
 // kotlin.collections.List <-> java.util.List, ...) with the JDK members Kotlin code may call
 // (chars(), stream(), ...), hiding the ones listed in JvmBuiltInsSignatures. Hidden members keep
@@ -10,9 +10,9 @@ package memberscope
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // JdkMemberStatus is JvmMappedScope.JDKMemberStatus / HiddenEverywhereBesideSuperCallsStatus.

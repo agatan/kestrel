@@ -2,15 +2,15 @@ package firjava
 
 // Port of JavaTypeEnhancementState.kt, Jsr305Settings.kt, ReportLevel.kt,
 // JavaNullabilityAnnotationsStatus.kt and JavaNullabilityAnnotationSettings.kt via
-// crates/ktrs_resolve/src/java/enhancement/state.rs. -Xjsr305, -Xnullability-annotations and
+// crates/kestrel_resolve/src/java/enhancement/state.rs. -Xjsr305, -Xnullability-annotations and
 // -Xjspecify-annotations are the configuration points; the defaults depend on the language
 // version.
 
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ReportLevel is ReportLevel.

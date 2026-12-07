@@ -6,11 +6,11 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
-// Counters of the Java facade (KTRS_PERF_COUNTERS): which classes are built, in which phase,
+// Counters of the Java facade (KESTREL_PERF_COUNTERS): which classes are built, in which phase,
 // and whether their members are ever built.
 var (
 	classRace   = perfcount.NewRace("firjava.getOrBuild")

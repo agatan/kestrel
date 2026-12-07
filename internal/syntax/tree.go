@@ -1,7 +1,7 @@
 package syntax
 
 // Lossless concrete syntax tree stored as a flat preorder array (port of
-// crates/ktrs_syntax/src/tree.rs). Every token, including whitespace and comments, is a leaf,
+// crates/kestrel_syntax/src/tree.rs). Every token, including whitespace and comments, is a leaf,
 // so the tree covers the whole text. Children of node i are i+1, SubtreeEnd(i+1), ... up to
 // SubtreeEnd(i).
 //

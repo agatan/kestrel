@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/constructor_delegation and
+// Port of crates/kestrel_resolve/src/checkers/declaration/constructor_delegation and
 // expression/conditions (kotlinc 2.4.21 FirConstructorDelegationIssuesChecker,
 // FirLoopConditionChecker, FirLogicExpressionTypeChecker, FirWhenConditionChecker,
 // FirCommaInWhenConditionChecker), with the isEffectivelyExpect/External helpers.
@@ -10,11 +10,11 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 func statusFlagsOf(ctx *Context, d *DeclNode) (uint32, bool) {

@@ -1,14 +1,14 @@
 package dfa
 
-// Port of FirLocalVariableAssignmentAnalyzer.kt via crates/ktrs_resolve/src/dfa/assignments.rs:
+// Port of FirLocalVariableAssignmentAnalyzer.kt via crates/kestrel_resolve/src/dfa/assignments.rs:
 // which local variables are assigned in which lambdas, local declarations and loops (a mini CFG
 // over the HIR of the root declaration, built on the first query).
 
 import (
 	"cmp"
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 	"slices"
 )
 

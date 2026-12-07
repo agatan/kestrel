@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/binary/mod.rs: upstream's impl/classFiles (BinaryJavaClass.kt,
+// Port of crates/kestrel_java/src/binary/mod.rs: upstream's impl/classFiles (BinaryJavaClass.kt,
 // Methods.kt, Annotations.kt, Other.kt, commonMixins.kt, BinaryJavaClassReader.kt), Kotlin
 // project, Apache License 2.0. Reads a classfile.ClassFile instead of driving an ASM
 // ClassVisitor, so ASM's visiting order and pseudo access flags are reproduced explicitly.
@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	cf "github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/sema"
+	cf "github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ASM pseudo access flags (Opcodes.ACC_RECORD, ACC_DEPRECATED), set from attributes.

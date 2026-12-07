@@ -3,7 +3,7 @@ package checkers
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 // -Xwarning-level changes warnings only: an error factory keeps its severity at every level

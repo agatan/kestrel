@@ -8,7 +8,7 @@ package resolver
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/goroutine"
+	"github.com/agatan/kestrel/internal/goroutine"
 )
 
 type progressSet[T comparable] struct {

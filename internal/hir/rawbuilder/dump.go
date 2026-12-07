@@ -1,6 +1,6 @@
 package rawbuilder
 
-// Port of crates/ktrs_hir_builder/src/dump.rs: a compact textual dump of a hir.File (in the
+// Port of crates/kestrel_hir_builder/src/dump.rs: a compact textual dump of a hir.File (in the
 // spirit of FIR's FirRenderer), for tests, debugging and the differential oracle.
 //
 // Expressions are printed Kotlin-like with the desugarings made explicit: R|x| is a reference
@@ -15,10 +15,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/rsdebug"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Dump dumps the file without sources.

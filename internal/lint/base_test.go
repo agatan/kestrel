@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 const basePath = "/project/src/Test.kt"

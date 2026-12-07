@@ -2,7 +2,7 @@
 
 package hir
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 // Clone is a deep copy of the arena (body resolution resolves private copies).
 func (b *Body) Clone() Body {

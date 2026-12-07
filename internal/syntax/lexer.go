@@ -1,6 +1,6 @@
 package syntax
 
-// Kotlin lexer: port of crates/ktrs_syntax/src/lexer.rs, itself a hand-written port of
+// Kotlin lexer: port of crates/kestrel_syntax/src/lexer.rs, itself a hand-written port of
 // `compiler/psi/parser/src/org/jetbrains/kotlin/lexer/Kotlin.flex` from the Kotlin project
 // (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
 // License 2.0). Modified: translated from JFlex to Rust, then to Go.

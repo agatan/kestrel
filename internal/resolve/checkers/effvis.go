@@ -1,14 +1,14 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/effective_visibility (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/effective_visibility (kotlinc 2.4.21
 // EffectiveVisibility.kt and the effective visibility computation of FirStatusResolver).
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type evKind uint8

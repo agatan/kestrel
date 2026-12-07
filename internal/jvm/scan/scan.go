@@ -1,6 +1,6 @@
 // Package scan decodes everything of a classpath root: every class file (structure, all
 // signatures and descriptors, Kotlin metadata with names and types resolved), every
-// .kotlin_module and .kotlin_builtins (port of crates/ktrs_jvm/src/scan.rs). It is the
+// .kotlin_module and .kotlin_builtins (port of crates/kestrel_jvm/src/scan.rs). It is the
 // conformance and throughput check of the JVM layer.
 package scan
 
@@ -11,11 +11,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/zip"
 )
 
 type Stats struct {

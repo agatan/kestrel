@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/parity.rs: normalized comparison of a class-file model with a
+// Port of crates/kestrel_java/src/parity.rs: normalized comparison of a class-file model with a
 // source model of the same class. The normalizations are exactly the differences the two
 // upstream producers (BinaryJavaClass vs java-direct) have by design and that FIR compensates
 // for; anything else is reported as a difference.
@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ---------------------------------------------------------------------------- deep copies

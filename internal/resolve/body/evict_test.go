@@ -3,16 +3,16 @@ package body
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // A leased file is not released, nor a failed one; a released file gives no lease, and its producers and
 // readers panic instead of reading released bodies.
 func TestBodyLeases(t *testing.T) {
 	if !EvictionEnabled() {
-		t.Skip("KTRS_DISABLE_BODY_EVICT")
+		t.Skip("KESTREL_DISABLE_BODY_EVICT")
 	}
 	m := resolver.MemoryModule{Name: "m", Files: []resolver.MemoryFile{{Name: "a.kt", Text: "fun f(): Int { return 1 }\n"}}, Language: resolver.DefaultLanguageVersionSettings()}
 	pr, err := resolver.BuildMemoryProject([]resolver.MemoryModule{m}, nil, resolver.HarnessOptions{Compiler: metadata.Kotlinc2421})

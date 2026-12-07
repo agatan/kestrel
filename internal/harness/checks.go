@@ -1,7 +1,7 @@
 package harness
 
-// The whole `ktrs check` pipeline of one file: the Go form of `ktrs-oracle checks`
-// (crates/ktrs_oracle/src/body_dump.rs). Lines carry their origin (`c`: a checker, `p`: the
+// The whole `kestrel check` pipeline of one file: the Go form of `kestrel-oracle checks`
+// (crates/kestrel_oracle/src/body_dump.rs). Lines carry their origin (`c`: a checker, `p`: the
 // other phases); the comparison keeps the checker lines of the ported checkers' factories.
 
 import (
@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/checkers"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/checkers"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type diagnosticKey struct {
@@ -96,7 +96,7 @@ func ChecksOf(classpath []string, file string) (string, error) {
 	return b.String(), nil
 }
 
-// analyzeModule runs the analysis of `ktrs check` on a built project of one module: the header
+// analyzeModule runs the analysis of `kestrel check` on a built project of one module: the header
 // phases, STATUS / IMPLICIT_TYPES / BODY_RESOLVE and the checker stage, in parallel or
 // sequentially (the caller sets GOMAXPROCS to 1 for a single thread).
 func analyzeModule(p *resolver.MemoryProject, parallel bool) ([]resolver.Diagnostic, error) {
@@ -113,7 +113,7 @@ func analyzeModule(p *resolver.MemoryProject, parallel bool) ([]resolver.Diagnos
 		ids = append(ids, f.Id)
 	}
 	if parallel {
-		// As `ktrs check`: the checkers of a file run as soon as its bodies are resolved.
+		// As `kestrel check`: the checkers of a file run as soon as its bodies are resolved.
 		var pipeline *checkers.FilePipeline
 		r := body.RunPipelined(phase, func(sema.SessionId) bool { return true }, func() {
 			pipeline = checkers.NewFilePipeline(phase, tree, ids, settings, p.Resolver.Sink.TakeSorted())

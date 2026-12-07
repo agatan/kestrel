@@ -2,21 +2,21 @@ package calls
 
 // Port of FirCallResolver.kt, the qualifier parts of QualifierReceiver.kt, ResolveUtils.kt
 // (buildResolvedQualifierForClass, typeForQualifier) and QualifiedNameResolution.kt
-// (resolveRootPartOfQualifier, continueQualifier), via crates/ktrs_resolve/src/calls/call_resolver.rs.
+// (resolveRootPartOfQualifier, continueQualifier), via crates/kestrel_resolve/src/calls/call_resolver.rs.
 // Results are values: the FirNamedReference upstream stores into the callee becomes a
 // NamedReference that body resolution writes into its resolved tree.
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // NamedReferenceKind tags a NamedReference.
@@ -59,7 +59,7 @@ type CallResolutionResult struct {
 	// ForwardedDiagnostics (ImplicitPropertyTypeMakesBehaviorOrderDependant).
 	ForwardedDiagnostics []*ResolutionDiagnostic
 	// NumCandidates is the number of candidates the tower collected (set only when the
-	// counters are on: KTRS_PERF_COUNTERS).
+	// counters are on: KESTREL_PERF_COUNTERS).
 	NumCandidates int
 }
 

@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/harness"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
-// lintProject writes a project whose detekt tasks use every lint feature of `ktrs check`: a
+// lintProject writes a project whose detekt tasks use every lint feature of `kestrel check`: a
 // detekt 2 task with type resolution, a baseline, custom rules (patterns and a typed script)
 // next to its config, a detekt 1.x task with detekt-formatting, maxIssues and weights, a plain
-// task covered by the classpath tasks, a script outside the compilations, and ktrs.yml
+// task covered by the classpath tasks, a script outside the compilations, and kestrel.yml
 // (excludes and rule overrides).
 func lintProject(t *testing.T, dir string) {
 	t.Helper()
@@ -79,7 +79,7 @@ ktlint:
   </CurrentIssues>
 </SmellBaseline>
 `,
-		"config/ktrs-rules.yml": `ruleSet: project
+		"config/kestrel-rules.yml": `ruleSet: project
 scripts: ['*.js']
 rules:
   - id: NoThreadSleep
@@ -114,7 +114,7 @@ complexity:
   ComplexCondition:
     threshold: 2
 `,
-		"ktrs.yml": "excludes: ['lib/src/Excluded.kt']\npotential-bugs:\n  UnsafeCallOnNullableType:\n    active: false\n",
+		"kestrel.yml": "excludes: ['lib/src/Excluded.kt']\npotential-bugs:\n  UnsafeCallOnNullableType:\n    active: false\n",
 	}
 	for name, text := range files {
 		p := filepath.Join(dir, name)
@@ -152,21 +152,21 @@ complexity:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(abs("build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(abs("build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(abs("build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(abs("build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 var versionLine = regexp.MustCompile(`"version": "[^"]*"`)
 
-// checkLintGolden compares got with testdata/check_lint/<name> (KTRS_LINT_BLESS=1 rewrites it).
+// checkLintGolden compares got with testdata/check_lint/<name> (KESTREL_LINT_BLESS=1 rewrites it).
 func checkLintGolden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", "check_lint", name)
-	if os.Getenv("KTRS_LINT_BLESS") == "1" {
+	if os.Getenv("KESTREL_LINT_BLESS") == "1" {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -180,13 +180,13 @@ func checkLintGolden(t *testing.T, name, got string) {
 		t.Fatal(err)
 	}
 	if string(want) != got {
-		t.Errorf("%s differs (KTRS_LINT_BLESS=1 rewrites it after a deliberate change)\n--- want\n%s\n--- got\n%s", path, want, got)
+		t.Errorf("%s differs (KESTREL_LINT_BLESS=1 rewrites it after a deliberate change)\n--- want\n%s\n--- got\n%s", path, want, got)
 	}
 }
 
-// `ktrs check` with the lint on a project using every lint feature: the reports (text, JSON,
+// `kestrel check` with the lint on a project using every lint feature: the reports (text, JSON,
 // checkstyle) and exit codes, cold and cached, and the files --fix rewrites. Until the cutover
-// (2026-12-02) they were compared with the Rust ktrs; the golden files in testdata/check_lint
+// (2026-12-02) they were compared with the Rust kestrel; the golden files in testdata/check_lint
 // are those reports.
 func TestCheckLint(t *testing.T) {
 	requireJdk(t)
@@ -196,13 +196,13 @@ func TestCheckLint(t *testing.T) {
 		var out, errOut bytes.Buffer
 		code := Run(dir, Options{Format: f, Fix: fix, Version: "test", BuiltinRules: &lint.AllBuiltinRules}, &out, &errOut)
 		if code == 2 {
-			t.Fatalf("ktrs check: exit 2\n%s", errOut.String())
+			t.Fatalf("kestrel check: exit 2\n%s", errOut.String())
 		}
 		return strings.ReplaceAll(fmt.Sprintf("exit %d\n%s", code, versionLine.ReplaceAllString(out.String(), "")), dir, "$DIR")
 	}
 	text := run(dir, FormatText, false)
 	if !strings.Contains(text, "[project:NoDate]") || strings.Contains(text, "UnsafeCallOnNullableType") || strings.Contains(text, "Excluded.kt") || strings.Contains(text, "Lib.kt:5:14") {
-		t.Errorf("custom script rule, ktrs.yml or baseline not applied:\n%s", text)
+		t.Errorf("custom script rule, kestrel.yml or baseline not applied:\n%s", text)
 	}
 	checkLintGolden(t, "report.txt", text)
 	checkLintGolden(t, "report.json", run(dir, FormatJSON, false))
@@ -271,10 +271,10 @@ func TestFixOfTwoGroupsKeepsBothCorrections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -290,7 +290,7 @@ func TestFixOfTwoGroupsKeepsBothCorrections(t *testing.T) {
 	}
 }
 
-// A custom rule using insideLoop is the only type-aware rule of its task: `ktrs check` still
+// A custom rule using insideLoop is the only type-aware rule of its task: `kestrel check` still
 // resolves types for it, so a project's own `forEach` member is not a loop function.
 func TestCheckLintResolvesTypesForInsideLoop(t *testing.T) {
 	requireJdk(t)
@@ -310,7 +310,7 @@ fun saveAll(rows: List<Int>) = rows.forEach { Items.insert(it) }
 fun batch(b: Batch) = b.forEach { Items.insert(it) }
 `,
 		cfg: "style:\n  active: false\n",
-		filepath.Join(dir, "config/ktrs-rules.yml"): `rules:
+		filepath.Join(dir, "config/kestrel-rules.yml"): `rules:
   - id: InsertInLoop
     message: batch the inserts
     match: { pattern: Items.insert($$$), insideLoop: true }
@@ -333,10 +333,10 @@ fun batch(b: Batch) = b.forEach { Items.insert(it) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer

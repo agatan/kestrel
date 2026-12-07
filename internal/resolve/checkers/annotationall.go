@@ -3,9 +3,9 @@ package checkers
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // The annotations FirTypeResolveTransformer.moveOrDeleteIrrelevantAnnotations leaves on a

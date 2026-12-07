@@ -169,7 +169,7 @@ func TestTwoPhaseDuplicateTableName(t *testing.T) {
 	eq(t, lintProjectFiles(t, e, sources(tableFiles())),
 		`module-b/src/test/kotlin/com/example/b/FakeUsers.kt:3:1 DuplicateTableName "users" is already defined by Users in module-a`)
 
-	// Modules known (ktrs check: the Gradle projects) take precedence over directories.
+	// Modules known (kestrel check: the Gradle projects) take precedence over directories.
 	e.Modules = map[string]string{
 		"/project/module-a/src/main/kotlin/com/example/a/Users.kt":     ":app",
 		"/project/module-b/src/test/kotlin/com/example/b/FakeUsers.kt": ":app",
@@ -256,7 +256,7 @@ func TestTwoPhaseIsDeterministic(t *testing.T) {
 			t.Errorf("-j%d shuffled=%v differs from -j1:\n%q\n%q", c.procs, c.shuffle, got, j1)
 		}
 	}
-	// Finish sorts the facts it is given (ktrs check passes cached and fresh ones).
+	// Finish sorts the facts it is given (kestrel check passes cached and fresh ones).
 	e := projectEngine(t, "", js)
 	var facts []Fact
 	w := e.NewWorker()
@@ -329,7 +329,7 @@ func TestTwoPhaseErrors(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	t.Setenv("KTRS_SCRIPT_TIMEOUT", "300ms")
+	t.Setenv("KESTREL_SCRIPT_TIMEOUT", "300ms")
 	_, paths := writeScripts(t, [2]string{"x.js", `export default { id: "X", collect: { FUN(n, ctx) { ctx.emit("k", 1); } }, finish() { for (;;) {} } };`})
 	rules, err := loadScriptRules(paths, "custom")
 	if err != nil {
@@ -440,7 +440,7 @@ func TestTwoPhaseFinishRunsOnEmptyIndex(t *testing.T) {
 	}
 }
 
-// Under ktrs lint (no Gradle model) an entry's module is the nearest directory with a build
+// Under kestrel lint (no Gradle model) an entry's module is the nearest directory with a build
 // file, else the directory holding `src`, else the top-level directory: nested modules of one
 // top-level directory stay apart.
 func TestTwoPhaseModuleOfNestedModules(t *testing.T) {

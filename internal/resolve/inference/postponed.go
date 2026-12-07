@@ -1,13 +1,13 @@
 package inference
 
 // Port of PostponedResolvedAtomMarker.kt and the postponed-atom part of
-// ConstraintSystemUtilContext.kt via crates/ktrs_resolve/src/inference/postponed.rs. Body
+// ConstraintSystemUtilContext.kt via crates/kestrel_resolve/src/inference/postponed.rs. Body
 // resolution implements these interfaces for its FIR-like atoms (ConeResolvedLambdaAtom,
 // ConeLambdaWithTypeVariableAsExpectedTypeAtom, ConeResolvedCallableReferenceAtom, collection
 // literals, context-sensitive names); atoms are shared pointers mutated through any reference,
 // and identity is interface equality.
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 // AtomKind is the sealed ConePostponedResolvedAtom hierarchy.
 type AtomKind uint8

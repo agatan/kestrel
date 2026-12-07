@@ -5,18 +5,18 @@ package calls
 // ResolutionStages.kt, ArgumentUtils.kt (prepareCapturedType,
 // captureFromTypeParameterUpperBoundIfNeeded, getExpectedType) and InferenceUtils.kt
 // (extractLambdaInfoFromFunctionType), via
-// crates/ktrs_resolve/src/calls/stages/argument_checking.rs.
+// crates/kestrel_resolve/src/calls/stages/argument_checking.rs.
 
 import (
 	"fmt"
 	"slices"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ArgumentContext is ArgumentCheckingProcessor.ArgumentContext.
@@ -1172,7 +1172,7 @@ func (r *fastRejects) supertypeClasses(x ts.Context, t sema.TypeId) ([]sema.Clas
 }
 
 // walkedSuperclasses are the classes of the supertypes of argument by a supertype walk (what
-// ts.Superclasses must equal; KTRS_VERIFY_HIERARCHY).
+// ts.Superclasses must equal; KESTREL_VERIFY_HIERARCHY).
 func walkedSuperclasses(x ts.Context, argument sema.TypeId) ([]sema.ClassId, bool) {
 	var classes []sema.ClassId
 	ok := true

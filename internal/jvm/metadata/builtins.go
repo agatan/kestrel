@@ -7,7 +7,7 @@ package metadata
 import (
 	"encoding/binary"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
 )
 
 const BuiltinsFileExt = "kotlin_builtins"

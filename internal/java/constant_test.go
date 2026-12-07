@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/java/syntax"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java/syntax"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func evalSrc(t *testing.T, src string) *Constant {
@@ -22,7 +22,7 @@ func evalSrc(t *testing.T, src string) *Constant {
 	return v
 }
 
-// Port of the Rust constant folding test (crates/ktrs_java/src/source/constant.rs).
+// Port of the Rust constant folding test (crates/kestrel_java/src/source/constant.rs).
 func TestConstantFolding(t *testing.T) {
 	i := func(v int64) *Constant { return &Constant{Kind: ConstInt, I: v} }
 	l := func(v int64) *Constant { return &Constant{Kind: ConstLong, I: v} }

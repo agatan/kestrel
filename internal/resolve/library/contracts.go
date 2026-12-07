@@ -1,15 +1,15 @@
 package library
 
 // Port of FirContractDeserializer.kt and ProtoBufContractDeserializer.kt via
-// crates/ktrs_resolve/src/library/contracts.rs. Effects are produced in the resolved form data
+// crates/kestrel_resolve/src/library/contracts.rs. Effects are produced in the resolved form data
 // flow analysis uses. Effects that cannot be loaded (unknown expression shapes, references to
 // missing parameters) are dropped, as upstream (loadPossiblyConditionalEffect returns null).
 
 import (
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // contractOwner are the parameters an effect may reference (extractVariable): the receiver

@@ -11,7 +11,7 @@ import (
 
 // headerTestFiles are the diagnostics test data of the Kotlin checkout (KOTLIN_REPO, default
 // third_party/kotlin): base tests (or their .fir.kt variants), every step-th unless
-// KTRS_HEADER_FULL=1 (KTRS_HEADER_STEP, default 25); KTRS_HEADER_FILTER keeps the paths
+// KESTREL_HEADER_FULL=1 (KESTREL_HEADER_STEP, default 25); KESTREL_HEADER_FILTER keeps the paths
 // containing it.
 func headerTestFiles(t *testing.T) []string {
 	repo := os.Getenv("KOTLIN_REPO")
@@ -43,12 +43,12 @@ func headerTestFiles(t *testing.T) []string {
 		t.Skipf("no diagnostics test data: %v", err)
 	}
 	slices.Sort(files)
-	if f := os.Getenv("KTRS_HEADER_FILTER"); f != "" {
+	if f := os.Getenv("KESTREL_HEADER_FILTER"); f != "" {
 		files = slices.DeleteFunc(files, func(p string) bool { return !strings.Contains(p, f) })
 	}
-	if os.Getenv("KTRS_HEADER_FULL") != "1" {
+	if os.Getenv("KESTREL_HEADER_FULL") != "1" {
 		step := 25
-		if s, err := strconv.Atoi(os.Getenv("KTRS_HEADER_STEP")); err == nil && s > 0 {
+		if s, err := strconv.Atoi(os.Getenv("KESTREL_HEADER_STEP")); err == nil && s > 0 {
 			step = s
 		}
 		var sampled []string
@@ -60,7 +60,7 @@ func headerTestFiles(t *testing.T) []string {
 	return files
 }
 
-// BenchmarkHeaderDiagnostics dumps the header diagnostics of every KTRS_HEADER_STEP-th test
+// BenchmarkHeaderDiagnostics dumps the header diagnostics of every KESTREL_HEADER_STEP-th test
 // data file, for profiling.
 func BenchmarkHeaderDiagnostics(b *testing.B) {
 	t := &testing.T{}
@@ -90,7 +90,7 @@ func BenchmarkHeaderDiagnostics(b *testing.B) {
 	}
 }
 
-// BenchmarkStatuses dumps the statuses (header phases and STATUS) of every KTRS_HEADER_STEP-th
+// BenchmarkStatuses dumps the statuses (header phases and STATUS) of every KESTREL_HEADER_STEP-th
 // test data file, for profiling.
 func BenchmarkStatuses(b *testing.B) {
 	t := &testing.T{}

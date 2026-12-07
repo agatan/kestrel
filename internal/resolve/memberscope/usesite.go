@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type results = []*ResultOfIntersection

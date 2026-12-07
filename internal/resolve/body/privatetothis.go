@@ -1,14 +1,14 @@
 package body
 
-// isPrivateToThisBySignature of crates/ktrs_resolve/src/checkers/expression/private_to_this.rs
+// isPrivateToThisBySignature of crates/kestrel_resolve/src/checkers/expression/private_to_this.rs
 // (FirPrivateToThisAccessChecker's signature check): a member of a class with variant type
 // parameters whose signature uses one of them against its variance.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // IsPrivateToThisBySignature is isPrivateToThisBySignature.

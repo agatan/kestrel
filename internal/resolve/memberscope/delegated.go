@@ -8,7 +8,7 @@ package memberscope
 // calls once per name).
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // DelegateField is a delegate field $$delegate_<Index> of type DelegatedType.

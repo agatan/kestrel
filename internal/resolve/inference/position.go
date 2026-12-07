@@ -3,8 +3,8 @@ package inference
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ElementRef is an opaque reference to a FIR-like element of the body being resolved

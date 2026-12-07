@@ -2,11 +2,11 @@ package metadata
 
 // Port of core/metadata/src/org/jetbrains/kotlin/metadata/deserialization/Flags.java and
 // core/metadata.jvm/.../JvmFlags.kt of kotlinc 2.4.21 (Kotlin project, Apache License 2.0) via
-// crates/ktrs_jvm/src/metadata/flags.rs. The fields have the Java names, offsets and widths;
+// crates/kestrel_jvm/src/metadata/flags.rs. The fields have the Java names, offsets and widths;
 // 2.4.21 has no IS_RICH_ERROR class flag (the Rust port reads one, R4). Enum fields report ok
 // false for bit patterns that name no entry, as EnumLiteFlagField.get returns null.
 
-import "github.com/agatan/ktrs/internal/jvm/metadata/proto"
+import "github.com/agatan/kestrel/internal/jvm/metadata/proto"
 
 // FlagField is Flags.FlagField: bits [Offset, Offset+Width) of a flags int.
 type FlagField struct{ Offset, Width uint8 }

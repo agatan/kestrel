@@ -1,7 +1,7 @@
 package calls
 
 // Port of FirOverloadByLambdaReturnTypeResolver.kt via
-// crates/ktrs_resolve/src/calls/overloads/by_lambda_return_type.rs.
+// crates/kestrel_resolve/src/calls/overloads/by_lambda_return_type.rs.
 //
 // @OverloadResolutionByLambdaReturnType: when several candidates take the same lambda, the lambda
 // is analyzed once (with the first candidate) and its return arguments are checked against every
@@ -11,9 +11,9 @@ package calls
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 var overloadResolutionByLambdaReturnType = sema.TopLevelClassId(sema.ParseFqName("kotlin"), sema.Identifier("OverloadResolutionByLambdaReturnType"))

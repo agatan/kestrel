@@ -1,17 +1,17 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/header_types.rs: the resolved types of nested type
+// Port of crates/kestrel_resolve/src/checkers/header_types.rs: the resolved types of nested type
 // refs. FIR replaces every type ref of a declaration header by a FirResolvedTypeRef (nested
-// type arguments included); ktrs keeps header type refs unresolved and stores the resolved
+// type arguments included); kestrel keeps header type refs unresolved and stores the resolved
 // type of the outermost ref in the symbol, so the types of nested refs are recovered by
 // matching the type ref structure with the resolved type (ConeClassLikeType arguments of
 // Outer<A>.Inner<B> are [B, A]; function types are FunctionN<context..., receiver,
 // parameters..., return>; type alias types keep the written arguments in the abbreviation).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type nestedType struct {

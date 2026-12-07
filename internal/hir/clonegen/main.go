@@ -115,7 +115,7 @@ func main() {
 	}
 	body := g.out.Bytes()
 	if bytes.Contains(body, []byte("sema.")) {
-		body = bytes.Replace(body, []byte("package hir\n"), []byte("package hir\n\nimport \"github.com/agatan/ktrs/internal/sema\"\n"), 1)
+		body = bytes.Replace(body, []byte("package hir\n"), []byte("package hir\n\nimport \"github.com/agatan/kestrel/internal/sema\"\n"), 1)
 	}
 	src, err := format.Source(body)
 	if err != nil {

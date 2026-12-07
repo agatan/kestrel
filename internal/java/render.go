@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/render.rs: a stable textual dump of the Java model (tests,
+// Port of crates/kestrel_java/src/render.rs: a stable textual dump of the Java model (tests,
 // differential oracle). Origins and source spans are left out; type parameter references are
 // rendered by name.
 
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 // RenderClass renders a class, one line per element.

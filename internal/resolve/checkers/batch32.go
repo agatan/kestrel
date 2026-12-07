@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/class_kinds (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/class_kinds (kotlinc 2.4.21
 // FirLocalEntityNotAllowedChecker, FirConstructorAllowedChecker, FirTypeParametersInObjectChecker,
 // FirManyCompanionObjectsChecker, FirNestedClassChecker, FirThrowableSubclassChecker,
 // FirEnumClassSimpleChecker, FirDataClassPrimaryConstructorChecker,
@@ -10,11 +10,11 @@ package checkers
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // localEntityNotAllowedChecker is FirLocalEntityNotAllowedChecker.

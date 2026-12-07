@@ -1,16 +1,16 @@
 package checkers
 
 // Small declaration checkers: FirTailrecFunctionChecker, FirOpenMemberChecker,
-// FirInapplicableLateinitChecker (via crates/ktrs_resolve/src/checkers/declaration/{tailrec,
+// FirInapplicableLateinitChecker (via crates/kestrel_resolve/src/checkers/declaration/{tailrec,
 // open_member,lateinit}.rs).
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // tailrecFunctionChecker is FirTailrecFunctionChecker (the declaration part).

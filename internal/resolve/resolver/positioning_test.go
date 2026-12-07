@@ -3,7 +3,7 @@ package resolver
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Every positioning strategy marks every node of a file with all kinds of declarations and

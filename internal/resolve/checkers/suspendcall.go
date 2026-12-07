@@ -1,14 +1,14 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/expression/{restricted_suspension,suspend_call}
+// Port of crates/kestrel_resolve/src/checkers/expression/{restricted_suspension,suspend_call}
 // (kotlinc 2.4.21 FirSuspendCallChecker with its RestrictsSuspension part,
 // FirSuspendModifierCallChecker parts).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // restrictedness is an answer that may be unknown (types not resolved, cycles).

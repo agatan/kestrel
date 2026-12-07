@@ -5,7 +5,7 @@ package lint
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // prevCodeSiblingFast is prevCodeSibling20 (PrevSibling of syntax is linear in the siblings).

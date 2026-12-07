@@ -1,11 +1,11 @@
 package ast
 
-// Hand-written accessors of crates/ktrs_syntax/src/ast/misc.rs (the rest is generated).
+// Hand-written accessors of crates/kestrel_syntax/src/ast/misc.rs (the rest is generated).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // RootFile is KtFile.root: the file node of a tree.

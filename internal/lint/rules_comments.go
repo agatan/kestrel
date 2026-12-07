@@ -1,6 +1,6 @@
 package lint
 
-// The detekt comments rules: ports of crates/ktrs_lint/src/rules/detekt/comments, themselves
+// The detekt comments rules: ports of crates/kestrel_lint/src/rules/detekt/comments, themselves
 // ports of detekt-rules-comments (Copyright detekt contributors, Apache License 2.0). Modified:
 // translated to Rust, then to Go.
 
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // psiIsPublic is psiUtil KtModifierListOwner.isPublic: not local, and no visibility modifier

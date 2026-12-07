@@ -1,7 +1,7 @@
 package zip
 
 // Package-grouped index of the file names inside one classpath root (a jar or a directory):
-// the port of crates/ktrs_jvm/src/name_index.rs. Names live in one buffer; files are sorted by
+// the port of crates/kestrel_jvm/src/name_index.rs. Names live in one buffer; files are sorted by
 // (package, file name), so a package is a contiguous range and a lookup is a map probe plus a
 // binary search.
 

@@ -1,7 +1,7 @@
 package library
 
 // The JVM naming helpers of binary library loading (via
-// crates/ktrs_resolve/src/library/jvm_names.rs): FileBasedKotlinClass.resolveNameByInternalName
+// crates/kestrel_resolve/src/library/jvm_names.rs): FileBasedKotlinClass.resolveNameByInternalName
 // and resolveKotlinNameByType (FileBasedKotlinClass.java), JavaToKotlinClassMap (the class
 // literal mapping and the Kotlin -> Java direction JvmBuiltInsSignatures.isSerializableInJava
 // uses), ClassMapperLite and SpecialJvmAnnotations.
@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type innerClassEntry struct {

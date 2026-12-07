@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/binary/signature.rs: upstream's BinaryClassSignatureParser.kt
+// Port of crates/kestrel_java/src/binary/signature.rs: upstream's BinaryClassSignatureParser.kt
 // (Kotlin project, Apache License 2.0). Parsing produces rawTypes (names unresolved) that a
 // resolutionContext resolves once the whole class file is known, the state upstream's lazy
 // resolution observes. Grammar leniency (spaces, `.Inner` groups appended outer-last, `.`/`=`

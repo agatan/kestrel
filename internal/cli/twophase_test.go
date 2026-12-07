@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 const duplicateTableNameJS = `
@@ -30,7 +30,7 @@ export default {
 };
 `
 
-// ktrs lint with a two-phase script rule: the finding spans files (modules are the top-level
+// kestrel lint with a two-phase script rule: the finding spans files (modules are the top-level
 // directories under --base), and a baseline entry of the anchored declaration drops it.
 func TestLintTwoPhaseRule(t *testing.T) {
 	dir := t.TempDir()

@@ -2,7 +2,7 @@ package firjava
 
 // Port of SignatureEnhancement.kt (FirSignatureEnhancement, FirEnhancedSymbolsStorage),
 // FakePureImplementationsProvider.kt and extractDefaultQualifiers of
-// FirAnnotationTypeQualifierResolver.kt via crates/ktrs_resolve/src/java/enhancement/signature.rs.
+// FirAnnotationTypeQualifierResolver.kt via crates/kestrel_resolve/src/java/enhancement/signature.rs.
 //
 //   - Class headers (type parameter bounds, supertypes) are enhanced in the class's own session
 //     (enhanceClassHeaderOnly) when the header is completed (see facade.go).
@@ -18,10 +18,10 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/resolve/operators"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/resolve/operators"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 var packageInfoName = sema.NewName("package-info")

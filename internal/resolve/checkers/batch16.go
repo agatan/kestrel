@@ -1,18 +1,18 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/expression/{equality, cast_operators,
+// Ports of crates/kestrel_resolve/src/checkers/expression/{equality, cast_operators,
 // java_generic_variance} (kotlinc 2.4.21 FirEqualityCompatibilityChecker,
 // FirCastOperatorsChecker, FirJavaGenericVarianceViolationTypeChecker).
 
 import (
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type equalityApplicability uint8

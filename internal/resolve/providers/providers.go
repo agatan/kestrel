@@ -1,12 +1,12 @@
 // Package providers is FirSymbolProvider: class id and top-level callable lookup (port of
-// crates/ktrs_resolve/src/providers.rs).
+// crates/kestrel_resolve/src/providers.rs).
 //
 // A session's lookup order is FIR's FirCompositeSymbolProvider for a JVM module: its own
 // sources, the sources of dependency sessions (in classpath order), the binary libraries
 // (classpath order, first wins), then the built-ins.
 package providers
 
-import "github.com/agatan/ktrs/internal/sema"
+import "github.com/agatan/kestrel/internal/sema"
 
 // SymbolProvider is FirSymbolProvider. Implementations are safe for concurrent use.
 type SymbolProvider interface {

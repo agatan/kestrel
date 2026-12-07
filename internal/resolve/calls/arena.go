@@ -1,8 +1,8 @@
 package calls
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/slab"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/slab"
 )
 
 // Arena allocates the objects of the calls one worker resolves (call infos, candidates, their

@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/evaluator: FirExpressionEvaluator.evaluateExpression
+// Port of crates/kestrel_resolve/src/checkers/evaluator: FirExpressionEvaluator.evaluateExpression
 // at the checker stage (EvaluationVisitor of kotlinc 2.4.21 FirExpressionEvaluator.kt). It
 // computes the result kind and source, and values only as far as they decide a kind; where it
 // cannot decide, the expression counts as evaluated.
@@ -9,11 +9,11 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // evalFailure is a FirEvaluatorResult.NotEvaluated subclass.

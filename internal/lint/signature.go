@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // fullSignature is PsiElement.buildFullSignature() of element in the file named fileName.

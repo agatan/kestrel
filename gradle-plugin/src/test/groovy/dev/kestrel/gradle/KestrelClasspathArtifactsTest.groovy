@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import groovy.json.JsonSlurper
 import org.gradle.testkit.runner.BuildResult
@@ -12,12 +12,12 @@ import org.junit.rules.TemporaryFolder
 import static org.junit.Assert.*
 
 /**
- * `ktrsCheck` on [ClasspathArtifactFixture]: from a clean checkout it builds the classpath
+ * `kestrelCheck` on [ClasspathArtifactFixture]: from a clean checkout it builds the classpath
  * entries that are not outputs of an exported compilation, and only those, so that every
- * compilation is checked. Requires a locally built ktrs (system property `ktrs.testBinary`) and
- * network access like [KtrsConfigurationCacheTest].
+ * compilation is checked. Requires a locally built kestrel (system property `kestrel.testBinary`) and
+ * network access like [KestrelConfigurationCacheTest].
  */
-class KtrsClasspathArtifactsTest {
+class KestrelClasspathArtifactsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder()
 
     /** The compilations of the fixture: main and test of `lib`, `empty`, `mixed` and `app`. */
@@ -26,7 +26,7 @@ class KtrsClasspathArtifactsTest {
     @Test void everyCompilationIsCheckedFromCleanAndArtifactsFollowTheirInputs() {
         def fixture = fixture()
 
-        def clean = runner('ktrsCheck').build()
+        def clean = runner('kestrelCheck').build()
         assertChecked(clean, COMPILATIONS)
         // The artifacts are built with what they need ...
         assertEquals(TaskOutcome.SUCCESS, clean.task(':bundle:bundleJar').outcome)
@@ -34,7 +34,7 @@ class KtrsClasspathArtifactsTest {
         assertEquals(TaskOutcome.SUCCESS, clean.task(':mixed:repackJar').outcome)
         assertEquals(TaskOutcome.SUCCESS, clean.task(':mixed:compileKotlin').outcome)
         assertEquals(TaskOutcome.SUCCESS, clean.task(':mixed:compileExtra').outcome)
-        // ... and nothing else is compiled or packaged: ktrs reads these from source.
+        // ... and nothing else is compiled or packaged: kestrel reads these from source.
         [':lib:compileKotlin', ':lib:jar', ':empty:compileKotlin', ':empty:jar', ':app:compileKotlin', ':bundle:jar', ':mixed:jar'].each {
             assertNull("${it} is in the task graph".toString(), clean.task(it))
         }
@@ -42,7 +42,7 @@ class KtrsClasspathArtifactsTest {
 
         // The model says which classpath entries stand for a compilation: the archives of the
         // source set jars do, the repackaged jars with the names of project jars do not.
-        def model = new JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json'))
+        def model = new JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json'))
         assertEquals(COMPILATIONS, model.compilations.size())
         def outputs = model.compilations.collectMany { it.outputs }.collect { relative(it) } as Set
         assertTrue(outputs.toString(), outputs.containsAll([
@@ -50,7 +50,7 @@ class KtrsClasspathArtifactsTest {
             'empty/build/classes/kotlin/main', 'empty/build/libs/empty.jar', 'mixed/build/libs/mixed-plain.jar',
             'app/build/classes/kotlin/test',
         ]))
-        // The source directories ktrs lists again at load time (files added after the export).
+        // The source directories kestrel lists again at load time (files added after the export).
         def lib = model.compilations.find { it.project == ':lib' && it.task == 'compileKotlin' }
         assertTrue(lib.sourceRoots.toString(), lib.sourceRoots.any { relative(it.dir) == 'lib/src/main/kotlin' && it.extensions == ['.kt'] })
         def app = model.compilations.find { it.project == ':app' && it.task == 'compileKotlin' }
@@ -58,26 +58,26 @@ class KtrsClasspathArtifactsTest {
         assertEquals(['bundle/build/libs/bundle.jar', 'mixed/build/libs/mixed.jar'], binaries)
 
         // Nothing changed: the artifacts are up to date (Gradle's check), what feeds them is
-        // skipped, and ktrs reuses its results.
-        def again = runner('ktrsCheck').build()
+        // skipped, and kestrel reuses its results.
+        def again = runner('kestrelCheck').build()
         assertChecked(again, 0)
         assertEquals(TaskOutcome.UP_TO_DATE, again.task(':bundle:bundleJar').outcome)
         assertEquals(TaskOutcome.SKIPPED, again.task(':bundle:compileJava').outcome)
         assertEquals(TaskOutcome.UP_TO_DATE, again.task(':mixed:repackJar').outcome)
         assertEquals(TaskOutcome.SKIPPED, again.task(':mixed:compileKotlin').outcome)
         assertEquals(TaskOutcome.SKIPPED, again.task(':mixed:compileExtra').outcome)
-        assertEquals(TaskOutcome.UP_TO_DATE, again.task(':app:ktrsModelPart').outcome)
+        assertEquals(TaskOutcome.UP_TO_DATE, again.task(':app:kestrelModelPart').outcome)
 
         // An edit that breaks a consumer of an artifact is reported, in both of its compilations.
         fixture.app('bundle.Bundled.title()')
-        def broken = runner('ktrsCheck').buildAndFail()
+        def broken = runner('kestrelCheck').buildAndFail()
         assertTrue(broken.output, (broken.output =~ /e: file:\S+app\/App\.kt:\d+:\d+ \S*.*title/).find())
         assertFalse(broken.output, broken.output.contains('not checked'))
         assertEquals(TaskOutcome.UP_TO_DATE, broken.task(':bundle:bundleJar').outcome)
 
         // The artifact's sources gain the member: it is rebuilt and the consumer compiles.
         fixture.bundled('public static String title() { return "Bundled"; }')
-        def fixed = runner('ktrsCheck').build()
+        def fixed = runner('kestrelCheck').build()
         assertChecked(fixed, 2)
         assertEquals(TaskOutcome.SUCCESS, fixed.task(':bundle:compileJava').outcome)
         assertEquals(TaskOutcome.SUCCESS, fixed.task(':bundle:bundleJar').outcome)
@@ -87,13 +87,13 @@ class KtrsClasspathArtifactsTest {
         // the jar is another file, so its two consumers are analyzed again.
         def build = new File(temporary.root, 'bundle/build.gradle')
         build.text = build.text.replace("'Bundle': 'one'", "'Bundle': 'two'")
-        def repackaged = runner('ktrsCheck').build()
+        def repackaged = runner('kestrelCheck').build()
         assertChecked(repackaged, 2)
         assertEquals(TaskOutcome.SUCCESS, repackaged.task(':bundle:bundleJar').outcome)
         assertEquals(TaskOutcome.SKIPPED, repackaged.task(':bundle:compileJava').outcome)
 
-        // -Pktrs.skipGenerators builds nothing; the artifacts on disk are read.
-        def skipped = runner('ktrsCheck', '-Pktrs.skipGenerators').build()
+        // -Pkestrel.skipGenerators builds nothing; the artifacts on disk are read.
+        def skipped = runner('kestrelCheck', '-Pkestrel.skipGenerators').build()
         assertChecked(skipped, 0)
         assertNull(skipped.task(':bundle:bundleJar'))
     }
@@ -101,11 +101,11 @@ class KtrsClasspathArtifactsTest {
     @Test void configurationCacheIsReusedWithArtifacts() {
         def fixture = fixture()
 
-        def stored = runner('ktrsCheck', '--configuration-cache').build()
+        def stored = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(stored.output, stored.output.contains('Configuration cache entry stored'))
         assertChecked(stored, COMPILATIONS)
 
-        def reused = runner('ktrsCheck', '--configuration-cache').build()
+        def reused = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(reused.output, reused.output.contains('Configuration cache entry reused'))
         assertChecked(reused, 0)
         assertEquals(TaskOutcome.UP_TO_DATE, reused.task(':bundle:bundleJar').outcome)
@@ -115,20 +115,20 @@ class KtrsClasspathArtifactsTest {
         // With the reused entry, an artifact still follows its sources and its consumers are checked.
         fixture.bundled('public static String title() { return "Bundled"; }')
         fixture.app('bundle.Bundled.title()')
-        def edited = runner('ktrsCheck', '--configuration-cache').build()
+        def edited = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(edited.output, edited.output.contains('Configuration cache entry reused'))
         assertChecked(edited, 2)
         assertEquals(TaskOutcome.SUCCESS, edited.task(':bundle:compileJava').outcome)
         assertEquals(TaskOutcome.SUCCESS, edited.task(':bundle:bundleJar').outcome)
 
         fixture.app('bundle.Bundled.subtitle()')
-        def broken = runner('ktrsCheck', '--configuration-cache').buildAndFail()
+        def broken = runner('kestrelCheck', '--configuration-cache').buildAndFail()
         assertTrue(broken.output, broken.output.contains('Configuration cache entry reused'))
         assertTrue(broken.output, (broken.output =~ /e: file:\S+app\/App\.kt:\d+:\d+ \S*.*subtitle/).find())
     }
 
     /**
-     * A compilation whose classpath cannot be resolved is exported with its error (ktrs reports
+     * A compilation whose classpath cannot be resolved is exported with its error (kestrel reports
      * it as not checked) and does not abort the export of the build.
      */
     @Test void unresolvableClasspathIsRecordedInTheModel() {
@@ -139,16 +139,16 @@ class KtrsClasspathArtifactsTest {
         """
         new File(temporary.root, 'build.gradle').text = """
             plugins {
-                id 'dev.ktrs'
+                id 'dev.kestrel'
                 id 'org.jetbrains.kotlin.jvm' version '${ClasspathArtifactFixture.KOTLIN}'
             }
-            dependencies { implementation 'dev.ktrs.absent:absent:1.0' }
+            dependencies { implementation 'dev.kestrel.absent:absent:1.0' }
         """
-        def result = runner('ktrsModel').build()
+        def result = runner('kestrelModel').build()
         assertTrue(result.output, result.output.contains('wrote 2 compilations'))
-        def model = new JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json'))
+        def model = new JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json'))
         assertEquals(['compileKotlin', 'compileTestKotlin'], model.compilations*.task.sort())
-        model.compilations.each { assertTrue(it.toString(), it.error.contains('dev.ktrs.absent:absent:1.0')) }
+        model.compilations.each { assertTrue(it.toString(), it.error.contains('dev.kestrel.absent:absent:1.0')) }
     }
 
     /**
@@ -163,27 +163,27 @@ class KtrsClasspathArtifactsTest {
         """
         new File(temporary.root, 'build.gradle').text = """
             plugins {
-                id 'dev.ktrs'
+                id 'dev.kestrel'
                 id 'org.jetbrains.kotlin.jvm' version '${ClasspathArtifactFixture.KOTLIN}'
                 id 'org.jetbrains.kotlin.kapt' version '${ClasspathArtifactFixture.KOTLIN}'
             }
         """
-        def result = runner('ktrsModel').build()
-        def model = new JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json'))
+        def result = runner('kestrelModel').build()
+        def model = new JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json'))
         assertEquals(result.output, ['compileKotlin', 'compileTestKotlin'], model.compilations*.task.sort())
     }
 
     private ClasspathArtifactFixture fixture() {
-        def binary = new File(System.getProperty('ktrs.testBinary'))
-        Assume.assumeTrue("ktrs binary not built: ${binary}".toString(), binary.canExecute())
+        def binary = new File(System.getProperty('kestrel.testBinary'))
+        Assume.assumeTrue("kestrel binary not built: ${binary}".toString(), binary.canExecute())
         def fixture = new ClasspathArtifactFixture(temporary.root)
         fixture.write(binary)
         fixture
     }
 
-    /** ktrs passed, covering every compilation, and analyzed [analyzed] of them in this run. */
+    /** kestrel passed, covering every compilation, and analyzed [analyzed] of them in this run. */
     private static void assertChecked(BuildResult result, int analyzed) {
-        assertEquals(TaskOutcome.SUCCESS, result.task(':ktrsCheck').outcome)
+        assertEquals(TaskOutcome.SUCCESS, result.task(':kestrelCheck').outcome)
         assertFalse(result.output, result.output.contains('not checked'))
         assertFalse(result.output, result.output.contains('missing build output'))
         assertTrue(result.output, result.output.contains("cache: ${analyzed}/${COMPILATIONS} sessions analyzed"))

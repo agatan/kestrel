@@ -2,7 +2,7 @@ package firjava
 
 // Port of FirJavaFacade.kt, JavaSymbolProvider.kt, JavaUtils.kt (modality, class kind),
 // FirJavaClass.kt, FirJavaTypeParameter.kt (bounds states) and the enum member generation of
-// EnumClassUtils.kt via crates/ktrs_resolve/src/java/facade.rs.
+// EnumClassUtils.kt via crates/kestrel_resolve/src/java/facade.rs.
 //
 // # Laziness and publication
 //
@@ -35,10 +35,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/flight"
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/flight"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // FacadeKind tells which session the classes of a facade belong to: class files of a library

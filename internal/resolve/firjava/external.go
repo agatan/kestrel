@@ -1,7 +1,7 @@
 package firjava
 
 // Kotlin classes seen from Java sources (java.ExternalClassProvider), port of
-// crates/ktrs_resolve/src/java/external.rs.
+// crates/kestrel_resolve/src/java/external.rs.
 
 import (
 	"path/filepath"
@@ -10,9 +10,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // KotlinClassSource is what the source session provides about its Kotlin classes.

@@ -1,7 +1,7 @@
 package calls
 
 // Port of the core of FirCallCompletionResultsWriterTransformer.kt via
-// crates/ktrs_resolve/src/calls/completion/results.rs. Instead of transforming the call tree,
+// crates/kestrel_resolve/src/calls/completion/results.rs. Instead of transforming the call tree,
 // the writer produces CompletionWrites for body resolution to apply, in visiting order (a call
 // before its arguments, a lambda before the calls of its return expressions). Not ported yet:
 // updateSubstitutedMemberIfReceiverContainsTypeVariable, wrapping arguments in SAM/function-kind
@@ -9,12 +9,12 @@ package calls
 // literals.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ReceiverWrite is a receiver or context argument of a resolved call: an expression, an

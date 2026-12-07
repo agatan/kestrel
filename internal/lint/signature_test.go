@@ -3,7 +3,7 @@ package lint
 import (
 	"testing"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 func signatureOf(t *testing.T, src string, kind Kind, nth int) string {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // Releasing the bodies of a file once it is done (the pipelined check: its checkers and typed
@@ -26,9 +26,9 @@ import (
 // atomics (Resolved), and a published ResolvedBody is never mutated: a reader holding one keeps
 // a valid body. Checkers read only kept bodies of other files.
 //
-// KTRS_DISABLE_BODY_EVICT=1 keeps every body (the oracle for the release).
+// KESTREL_DISABLE_BODY_EVICT=1 keeps every body (the oracle for the release).
 
-var bodyEvictDisabled = os.Getenv("KTRS_DISABLE_BODY_EVICT") != ""
+var bodyEvictDisabled = os.Getenv("KESTREL_DISABLE_BODY_EVICT") != ""
 
 // Residency of a file's bodies (FileBodies.res).
 const (
@@ -65,7 +65,7 @@ func (p *Phase) AcquireBody(file sema.FileId) (BodyLease, bool) {
 	return BodyLease{fb}, true
 }
 
-// EvictionEnabled reports whether TryEvict releases bodies (not with KTRS_DISABLE_BODY_EVICT).
+// EvictionEnabled reports whether TryEvict releases bodies (not with KESTREL_DISABLE_BODY_EVICT).
 func EvictionEnabled() bool { return !bodyEvictDisabled }
 
 // TryEvict releases the bodies of a done file that nothing reads afterwards (see above),

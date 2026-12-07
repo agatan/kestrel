@@ -1,6 +1,6 @@
 package checkers
 
-// @Suppress handling: port of crates/ktrs_resolve/src/checkers/suppression.rs
+// @Suppress handling: port of crates/kestrel_resolve/src/checkers/suppression.rs
 // (AbstractDiagnosticCollector.getDiagnosticsSuppressedForContainer,
 // AbstractDiagnosticCollectorVisitor.addSuppressedDiagnosticsToContext,
 // CheckerContext.isDiagnosticSuppressed, the pending reporter's commit semantics and
@@ -16,10 +16,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 const (

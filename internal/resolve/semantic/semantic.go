@@ -1,5 +1,5 @@
 // Package semantic is the resolver's implementation of the lint rules' semantic model
-// (semantic.Backend) for one resolved file: port of crates/ktrs_resolve/src/semantic.rs.
+// (semantic.Backend) for one resolved file: port of crates/kestrel_resolve/src/semantic.rs.
 //
 // Resolved bodies are indexed once per file by CST node: the outermost expression with a real
 // source per node, the expression owning each resolved callee reference, declared symbols and
@@ -14,15 +14,15 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/checkers"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/sema/typesystem"
-	api "github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/checkers"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/sema/typesystem"
+	api "github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // exprRef is an expression of a body of the file (e 0: none).

@@ -1,16 +1,16 @@
 package metadata
 
 // @kotlin.Metadata headers, following ReadKotlinClassHeaderAnnotationVisitor (Kotlin project,
-// core/deserialization.common.jvm, Apache License 2.0) via crates/ktrs_jvm/src/metadata/mod.rs:
+// core/deserialization.common.jvm, Apache License 2.0) via crates/kestrel_jvm/src/metadata/mod.rs:
 // k and mv must be present, empty xs / pn mean absent, and for an incompatible metadata version
 // d1 moves to IncompatibleData. Pre-1.0 kotlin.jvm.internal.Kotlin* headers are not supported.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 const MetadataDesc = "Lkotlin/Metadata;"

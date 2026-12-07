@@ -1,15 +1,15 @@
 package firjava
 
 // Port of javaAnnotationsMapping.kt and the constant conversion of JavaUtils.kt
-// (createConstantIfAny, createConstantOrError) via crates/ktrs_resolve/src/java/annotations.rs.
+// (createConstantIfAny, createConstantOrError) via crates/kestrel_resolve/src/java/annotations.rs.
 // Annotations are converted to resolved AnnotationValues directly (FIR builds lazily resolved
 // annotation calls). java.lang.annotation.Target/Retention/Documented and java.lang.Deprecated
 // become their Kotlin counterparts with mapped arguments; @Target of Java and Kotlin on the same
 // Java annotation class are merged.
 
 import (
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 var (

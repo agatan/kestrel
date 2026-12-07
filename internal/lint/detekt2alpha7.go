@@ -36,7 +36,7 @@ var detekt2Alpha7KtlintConfigYAML string
 
 // IsDetekt2Alpha7OrLater is whether a detekt version (detekt-cli on the task's detekt classpath,
 // or --detekt-version) has the 2.0.0-alpha.7 defaults: a 2.x version other than
-// 2.0.0-alpha.1..6 (later versions get the newest defaults ktrs knows).
+// 2.0.0-alpha.1..6 (later versions get the newest defaults kestrel knows).
 func IsDetekt2Alpha7OrLater(version string) bool {
 	if !strings.HasPrefix(version, "2.") {
 		return false

@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // ktKeywords are the debug names of KtTokens.KEYWORDS and SOFT_KEYWORDS without uppercase ones.

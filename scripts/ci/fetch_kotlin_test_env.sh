@@ -8,7 +8,7 @@
 # files, so they are not vendored: this script copies them from the Kotlin checkout `KOTLIN_SRC` (default
 # ~/repos/src/github.com/JetBrains/kotlin) or downloads them from raw.githubusercontent.com at the
 # commit of third_party/kotlin/COMMIT, into
-# ${KTRS_KOTLIN_TEST_ENV:-~/.cache/ktrs/kotlin-test-env}/<commit>/<upstream path>, and fails unless
+# ${KESTREL_KOTLIN_TEST_ENV:-~/.cache/kestrel/kotlin-test-env}/<commit>/<upstream path>, and fails unless
 # every file has the SHA-256 recorded below. Idempotent. It also verifies the committed minimal
 # stdlib of third_party/kotlin_test_env against its recorded hash.
 #   scripts/ci/fetch_kotlin_test_env.sh            # fetch
@@ -17,7 +17,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 commit=$(tr -d '[:space:]' < "$root/third_party/kotlin/COMMIT")
-dest=${KTRS_KOTLIN_TEST_ENV:-$HOME/.cache/ktrs/kotlin-test-env}/$commit
+dest=${KESTREL_KOTLIN_TEST_ENV:-$HOME/.cache/kestrel/kotlin-test-env}/$commit
 src=${KOTLIN_SRC:-$HOME/repos/src/github.com/JetBrains/kotlin}
 check_only=${1:-}
 sha() { shasum -a 256 "$1" | cut -c1-64; }

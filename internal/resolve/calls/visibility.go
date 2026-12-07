@@ -1,16 +1,16 @@
 package calls
 
-// Port of crates/ktrs_resolve/src/calls/visibility.rs: FirVisibilityChecker.isVisible for call
+// Port of crates/kestrel_resolve/src/calls/visibility.rs: FirVisibilityChecker.isVisible for call
 // candidates (FirVisibilityChecker.kt, FirJvmVisibilityChecker.kt, VisibilityUtils.kt,
 // findClassRepresentation of LookupTagUtils.kt). Not modeled: the replacement of a smart-cast
 // dispatch receiver by a rebuilt not-null smart cast.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type visDeclKind uint8

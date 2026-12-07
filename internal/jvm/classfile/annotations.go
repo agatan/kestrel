@@ -5,7 +5,7 @@ package classfile
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/rsdebug"
+	"github.com/agatan/kestrel/internal/rsdebug"
 )
 
 const maxAnnotationDepth = 128

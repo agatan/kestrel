@@ -1,6 +1,6 @@
 package checkers
 
-// Port of the small checkers of crates/ktrs_resolve/src/checkers:
+// Port of the small checkers of crates/kestrel_resolve/src/checkers:
 // declaration/{anonymous_function_type_parameters,property_from_parameter,mixed_functional_types},
 // expression/{trim_margin,projections_on_non_class_type_argument,division_by_zero,
 // recursive_problem} and types/definitely_not_nullable (kotlinc 2.4.21 checkers of the same
@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // anonymousFunctionTypeParametersChecker is FirAnonymousFunctionTypeParametersChecker.

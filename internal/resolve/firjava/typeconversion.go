@@ -2,7 +2,7 @@ package firjava
 
 // Port of JavaTypeConversion.kt, MutableJavaTypeParameterStack.kt and the raw-type erasure of
 // TypeUtils.kt (getProjectionsForRawType, eraseToUpperBound) via
-// crates/ktrs_resolve/src/java/type_conversion.rs. Java types become flexible cone types: T!
+// crates/kestrel_resolve/src/java/type_conversion.rs. Java types become flexible cone types: T!
 // (T..T?), (Mutable)List<T!>! (MutableList<T!>..List<T!>?), raw types (C<Erased>..C<*>? with
 // the RAW attribute), Array<(out) T!>! and primitives. Type-use annotations are kept in
 // Attrs.Annotations (CustomAnnotationTypeAttribute), by class id.
@@ -10,9 +10,9 @@ package firjava
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // conversionMode is FirJavaTypeConversionMode.

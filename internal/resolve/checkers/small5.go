@@ -1,15 +1,15 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/{property_field_type,object_constructor}
+// Port of crates/kestrel_resolve/src/checkers/declaration/{property_field_type,object_constructor}
 // and expression/{expression_expected,initialization_before_declaration,conversion,named_vararg}
 // (kotlinc 2.4.21 checkers of the same names).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // propertyFieldTypeChecker is FirPropertyFieldTypeChecker.

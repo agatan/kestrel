@@ -1,16 +1,16 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/expression/{confusing_when_branch,lateinit_intrinsic,
+// Port of crates/kestrel_resolve/src/checkers/expression/{confusing_when_branch,lateinit_intrinsic,
 // prefix_and_suffix,optional_expectation} and types/redundant_nullable (kotlinc 2.4.21
 // checkers of the same names).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 // confusingWhenBranchChecker is FirConfusingWhenBranchSyntaxChecker.

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
 )
 
 // localJDKModules is the image of JAVA_HOME or the Homebrew JDK 21; tests skip without one.

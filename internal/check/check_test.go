@@ -10,17 +10,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
+	"github.com/agatan/kestrel/internal/harness"
 )
 
 // requireJdk sets JAVA_HOME to the default JDK of the oracle tests when it is unset, and skips
 // without a JDK.
-// skipEnv skips a test whose environment (JDK, jars) is missing; with KTRS_REQUIRE_ENV=1, as
+// skipEnv skips a test whose environment (JDK, jars) is missing; with KESTREL_REQUIRE_ENV=1, as
 // CI runs the tests, it fails instead.
 func skipEnv(t *testing.T, missing string) {
 	t.Helper()
-	if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
-		t.Fatalf("KTRS_REQUIRE_ENV=1: %s", missing)
+	if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
+		t.Fatalf("KESTREL_REQUIRE_ENV=1: %s", missing)
 	}
 	t.Skip(missing)
 }
@@ -116,10 +116,10 @@ func writeProject(t *testing.T, libSource string) (dir, libFile string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir, libFile
@@ -180,10 +180,10 @@ func TestCheckProjectEndToEnd(t *testing.T) {
 	}
 }
 
-// editModel rewrites build/ktrs/model.json of dir with f.
+// editModel rewrites build/kestrel/model.json of dir with f.
 func editModel(t *testing.T, dir string, f func(m map[string]any)) {
 	t.Helper()
-	path := filepath.Join(dir, "build/ktrs/model.json")
+	path := filepath.Join(dir, "build/kestrel/model.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestDamagedCacheIsAMiss(t *testing.T) {
 	requireJdk(t)
 	dir, _ := writeProject(t, "package lib\n\nfun answer(): Int { return 42 }\n")
 	code, out, _ := runCheck(t, dir, FormatText)
-	path := filepath.Join(dir, "build/ktrs/go-cache/types.json")
+	path := filepath.Join(dir, "build/kestrel/go-cache/types.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestCacheWritesDoNotFollowSymlinks(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cache := filepath.Join(dir, "build/ktrs/go-cache")
+	cache := filepath.Join(dir, "build/kestrel/go-cache")
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		t.Fatal(err)
 	}

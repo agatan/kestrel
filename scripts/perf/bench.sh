@@ -1,5 +1,5 @@
 #!/bin/sh
-# Interleaved benchmark of `ktrs check` binaries on one workload: each round runs every binary
+# Interleaved benchmark of `kestrel check` binaries on one workload: each round runs every binary
 # once (A, B, A, B, ...), so load drift and warm file caches favor none. Run it under
 # scripts/heavy.sh. Prints one line per measured run:
 #   <label> <scenario> <wall s> <cpu s (user+sys)> <max RSS MB> rc=<exit> load=<1-min load>
@@ -10,10 +10,10 @@
 #   sig        signature edit of Rule.kt.report (2 measured runs per round: edit, revert)
 # The cache key includes the executable, so warm scenarios start each round with an unmeasured
 # cold run of that binary. Fails on exit codes other than 0/1 (findings).
-# KTRS_BENCH_STDERR=<file> keeps the stderr of the last measured run.
-# KTRS_BENCH_WRAP=<command> runs each binary under that command (a profiler launcher such as a
+# KESTREL_BENCH_STDERR=<file> keeps the stderr of the last measured run.
+# KESTREL_BENCH_WRAP=<command> runs each binary under that command (a profiler launcher such as a
 # script around `xctrace record --launch --`); the times then include the wrapper.
-# KTRS_CHECK_ARGS adds arguments to every `ktrs check` (e.g. --types-only for the type check
+# KESTREL_CHECK_ARGS adds arguments to every `kestrel check` (e.g. --types-only for the type check
 # alone).
 # Usage: bench.sh <workload> <scenario> <rounds> <label>=<binary>... (summarize with stats.py)
 set -u
@@ -24,10 +24,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 measure() { # label binary
   load=$(sysctl -n vm.loadavg | awk '{print $2}')
-  /usr/bin/time -l ${KTRS_BENCH_WRAP:-} "$2" check "$w" ${KTRS_CHECK_ARGS:-} > "$tmp/out" 2> "$tmp/err"
+  /usr/bin/time -l ${KESTREL_BENCH_WRAP:-} "$2" check "$w" ${KESTREL_CHECK_ARGS:-} > "$tmp/out" 2> "$tmp/err"
   rc=$?
-  # KTRS_BENCH_STDERR=<file> keeps the stderr of the last measured run (profiles, debug output).
-  if [ -n "${KTRS_BENCH_STDERR:-}" ]; then cp "$tmp/err" "$KTRS_BENCH_STDERR"; fi
+  # KESTREL_BENCH_STDERR=<file> keeps the stderr of the last measured run (profiles, debug output).
+  if [ -n "${KESTREL_BENCH_STDERR:-}" ]; then cp "$tmp/err" "$KESTREL_BENCH_STDERR"; fi
   if [ $rc -gt 1 ]; then
     echo "$1: exit $rc" >&2; tail -20 "$tmp/err" >&2; exit 1
   fi
@@ -46,14 +46,14 @@ r=0
 while [ $r -lt "$rounds" ]; do
   for lb in "$@"; do
     label=${lb%%=*}; bin=${lb#*=}
-    rm -rf "$w/build/ktrs/go-cache"
+    rm -rf "$w/build/kestrel/go-cache"
     case $sc in
       cold) measure "$label" "$bin" ;;
       unchanged)
-        "$bin" check "$w" ${KTRS_CHECK_ARGS:-} > /dev/null 2>&1
+        "$bin" check "$w" ${KESTREL_CHECK_ARGS:-} > /dev/null 2>&1
         measure "$label" "$bin" ;;
       body|sig)
-        "$bin" check "$w" ${KTRS_CHECK_ARGS:-} > /dev/null 2>&1
+        "$bin" check "$w" ${KESTREL_CHECK_ARGS:-} > /dev/null 2>&1
         python3 -I "$here/edit.py" "$w" "$sc" || exit 1
         measure "$label" "$bin"
         python3 -I "$here/edit.py" "$w" "$sc" || exit 1

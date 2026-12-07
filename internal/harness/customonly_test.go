@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 // The typed lint without a built-in selection runs the custom rules only: an untyped pattern

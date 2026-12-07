@@ -3,7 +3,7 @@
 # the report ends with the expected RESULT line. Used by .github/workflows/ci.yml:
 #   scripts/public_corpus/ci.sh <name> <work-dir>
 # JDK_<version> (e.g. JDK_17) names the home of each extra toolchain the project needs.
-# KTRS_BIN and KTRS_GRADLE are passed through to run.sh.
+# KESTREL_BIN and KESTREL_GRADLE are passed through to run.sh.
 set -eu
 [ $# -eq 2 ] || { sed -n '2,4p' "$0" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -33,12 +33,12 @@ fi
 set +e
 GRADLE_ARGS=${paths:+-Porg.gradle.java.installations.paths=$paths} "$root/scripts/public_corpus/run.sh" "$dir"
 set -e
-result=$(tail -1 "$dir/build/ktrs-public-corpus/report.txt")
+result=$(tail -1 "$dir/build/kestrel-public-corpus/report.txt")
 [ "$result" = "RESULT: $expected" ] || { echo "$1: $result, expected RESULT: $expected" >&2; exit 1; }
 echo "$1: $result"
-# Lint: ktrs's findings against the project's own detekt, compared with the budget of projects.tsv
+# Lint: kestrel's findings against the project's own detekt, compared with the budget of projects.tsv
 # (extra and missed findings; `-` for a project without detekt tasks).
-lint=$dir/build/ktrs-public-corpus/lint_report.txt
+lint=$dir/build/kestrel-public-corpus/lint_report.txt
 if [ "$max_extra" = - ]; then
     [ ! -f "$lint" ] || { echo "$1: has detekt tasks but no lint budget in projects.tsv: $(tail -1 "$lint")" >&2; exit 1; }
     exit 0
@@ -46,7 +46,7 @@ fi
 [ -f "$lint" ] || { echo "$1: no lint report (no detekt task ran)" >&2; exit 1; }
 # Maven Central sometimes answers a dependency request of the detekt classpath with "not found"
 # on hosted runners (seen once for detekt-cli's dependencies): one retry of that step only.
-if [ "$(tail -1 "$lint")" = "LINT: untrustworthy run" ] && grep -q "Could not resolve all files" "$dir/build/ktrs-public-corpus/detekt.log"; then
+if [ "$(tail -1 "$lint")" = "LINT: untrustworthy run" ] && grep -q "Could not resolve all files" "$dir/build/kestrel-public-corpus/detekt.log"; then
     echo "$1: the detekt classpath did not resolve; retrying the detekt step once" >&2
     GRADLE_ARGS=${paths:+-Porg.gradle.java.installations.paths=$paths} STEPS="detekt diff" "$root/scripts/public_corpus/run.sh" "$dir" > /dev/null || true
 fi
@@ -56,14 +56,14 @@ extra=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-
 missed=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-9]+)$/\2/p')
 if [ -z "$extra" ]; then
     echo "$1: lint comparison not trustworthy: $summary" >&2
-    [ -z "${KTRS_LINT_GATE:-}" ] || exit 1
+    [ -z "${KESTREL_LINT_GATE:-}" ] || exit 1
     exit 0
 fi
 # Lint parity is informational (kotlinc compatibility is what gates; docs/STATUS.md): a change of
-# the differences is reported, never fails the job. KTRS_LINT_GATE=1 makes the budget blocking.
+# the differences is reported, never fails the job. KESTREL_LINT_GATE=1 makes the budget blocking.
 if [ "$extra" -gt "$max_extra" ] || [ "$missed" -gt "$max_missed" ]; then
     echo "$1: lint differences above the budget (extra <= $max_extra, missed <= $max_missed)" >&2
-    [ -z "${KTRS_LINT_GATE:-}" ] || exit 1
+    [ -z "${KESTREL_LINT_GATE:-}" ] || exit 1
 elif [ "$extra" -lt "$max_extra" ] || [ "$missed" -lt "$max_missed" ]; then
     echo "$1: lint differences below the budget: lower it in projects.tsv to $extra / $missed"
 fi

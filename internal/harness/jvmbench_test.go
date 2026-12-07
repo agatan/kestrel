@@ -2,7 +2,7 @@ package harness
 
 import "testing"
 
-// BenchmarkJVMScan decodes every class file of the roots in KTRS_JVM_ROOTS (or the default
+// BenchmarkJVMScan decodes every class file of the roots in KESTREL_JVM_ROOTS (or the default
 // stdlib jar and JDK image, see jvmRoots) per iteration, on one goroutine.
 func BenchmarkJVMScan(b *testing.B) {
 	roots := jvmRoots(b)

@@ -1,10 +1,10 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/capturing.rs (the capturing functions of
+// Port of crates/kestrel_sema/src/typesystem/capturing.rs (the capturing functions of
 // compiler/fir/semantics.api .../TypeUtils.kt and ConeFlexibleTypeBoundsChecker.kt of the
 // Kotlin project, Apache License 2.0).
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 // AreTypesMayBeLowerAndUpperBoundsOfSameFlexibleTypeByMutability is
 // ConeFlexibleTypeBoundsChecker.areTypesMayBeLowerAndUpperBoundsOfSameFlexibleTypeByMutability.

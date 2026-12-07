@@ -2,7 +2,7 @@ package body
 
 // The checks of the checker stage that read a completed control flow graph (see cfa.go).
 //
-// Port of crates/ktrs_resolve/src/body/cfa/{function_return,tailrec,enum_companion,
+// Port of crates/kestrel_resolve/src/body/cfa/{function_return,tailrec,enum_companion,
 // enum_entries}.rs, themselves ports of compiler/fir/checkers/... /checkers/declaration/
 // {FirFunctionReturnChecker,FirTailrecFunctionChecker (the graph-reading part),
 // FirEnumCompanionInEnumConstructorCallChecker,FirEnumEntryInitializationChecker}.kt and of the
@@ -13,11 +13,11 @@ package body
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ------------------------------------------------------------------ function return

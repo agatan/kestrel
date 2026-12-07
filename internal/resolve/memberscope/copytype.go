@@ -9,9 +9,9 @@ package memberscope
 // properties); concurrent calculations compute the same type and the first publication wins.
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // DeferredReturnType is DeferredCallableCopyReturnType: DeferredReturnTypeOfSubstitution

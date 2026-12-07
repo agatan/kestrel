@@ -9,7 +9,7 @@ package lint
 //   - the default config and the default `active` of rules are 1.23.8's; the ktlint wrapper is
 //     the `formatting` rule set of the detekt-formatting plugin (2.0: `ktlint`), whose default
 //     config detekt 1.x appends to the core default when the plugin is on the plugin classpath;
-//   - renamed and split rules (detekt1Renamed): ktrs runs the 2.0 port under the 1.x id and rule
+//   - renamed and split rules (detekt1Renamed): kestrel runs the 2.0 port under the 1.x id and rule
 //     set, so findings, @Suppress, baselines and config lookups use the 1.x names;
 //   - rules that exist only in 1.x are not run: UnportedActiveRules lists the active ones;
 //   - threshold parameters (detekt1Params): 1.x reports at `>= threshold`, 2.0 at
@@ -28,7 +28,7 @@ import (
 	"sync"
 )
 
-// default-detekt-config.yml of detekt 1.23.8 (a copy of crates/ktrs_lint/src/detekt1's).
+// default-detekt-config.yml of detekt 1.23.8 (a copy of crates/kestrel_lint/src/detekt1's).
 //
 //go:embed detekt1_default_config.yml
 var detekt1DefaultConfigYAML string
@@ -122,8 +122,8 @@ var detekt1ListParams = [][3]string{{"ForbiddenImport", "imports", "forbiddenImp
 // detekt1CodeDefaults are code defaults of the 1.23.8 rules that are not in its default config:
 // defaultRuleIdAliases of the rule classes, and options 2.0 added whose 2.0 default differs from
 // 1.x's behaviour (CastNullableToNonNullableType of 1.23 considers platform types nullable). The
-// root key ktrs-detekt1 is the marker emulatesDetekt1 reads.
-const detekt1CodeDefaults = `ktrs-detekt1: true
+// root key kestrel-detekt1 is the marker emulatesDetekt1 reads.
+const detekt1CodeDefaults = `kestrel-detekt1: true
 potential-bugs:
   CastNullableToNonNullableType:
     ignorePlatformTypes: false
@@ -227,7 +227,7 @@ func detekt1RulesOf(c *Config) []detekt1Rule {
 	return out
 }
 
-// Detekt1Rules are the rules ktrs runs for a detekt 1.x task, and the 1.x rules it cannot run.
+// Detekt1Rules are the rules kestrel runs for a detekt 1.x task, and the 1.x rules it cannot run.
 type Detekt1Rules struct {
 	// Providers are the ported 2.0 rules under their 1.x ids, rule sets and default activation.
 	Providers []Provider

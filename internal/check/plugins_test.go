@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
+	"github.com/agatan/kestrel/internal/harness"
 )
 
 // serializationJar is a kotlinx-serialization-core jar of the local Gradle cache ("": none).
@@ -21,7 +21,7 @@ func serializationJar() string {
 	return ""
 }
 
-// checkModule runs `ktrs check --types-only` on one compilation with the given source, extra
+// checkModule runs `kestrel check --types-only` on one compilation with the given source, extra
 // libraries, compiler plugin jars (only their names matter) and plugin options; the printed
 // diagnostic lines.
 func checkModule(t *testing.T, source string, libraries, pluginJars, pluginOptions []string) string {
@@ -48,10 +48,10 @@ func checkModule(t *testing.T, source string, libraries, pluginJars, pluginOptio
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "build/ktrs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "build/kestrel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "build/ktrs/model.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "build/kestrel/model.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, stdout, stderr := runCheck(t, dir, FormatText)

@@ -3,7 +3,7 @@ package memberscope
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func TestNameBits(t *testing.T) {

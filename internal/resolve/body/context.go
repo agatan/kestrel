@@ -2,7 +2,7 @@ package body
 
 // BodyResolveContext: port of BodyResolveContext.kt, FirRegularTowerDataContexts.kt and
 // collectTowerDataElementsForClass of ImplicitReceiverUtils.kt of kotlinc 2.4.21 (Kotlin
-// project, Apache License 2.0), via crates/ktrs_resolve/src/body/context.rs. The with*
+// project, Apache License 2.0), via crates/kestrel_resolve/src/body/context.rs. The with*
 // functions are methods of Transformer taking the continuation as a function; the tower data
 // context is a persistent value, so "cleanup" restores the saved value.
 //
@@ -12,13 +12,13 @@ package body
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // TowerDataMode is FirTowerDataMode.

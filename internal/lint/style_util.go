@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // kotlinLine is a line of Kotlin's String.lineSequence() with its start byte offset.

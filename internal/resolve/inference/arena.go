@@ -1,6 +1,6 @@
 package inference
 
-import "github.com/agatan/ktrs/internal/slab"
+import "github.com/agatan/kestrel/internal/slab"
 
 // Arena allocates the objects of the constraint systems one worker creates (systems, their
 // constraints and variables) from slabs: candidate systems are made by the hundred per file and

@@ -1,6 +1,6 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/{expression/underscore, declaration/type_alias}
+// Ports of crates/kestrel_resolve/src/checkers/{expression/underscore, declaration/type_alias}
 // (kotlinc 2.4.21 FirUnderscoreHelpers, FirUnderscoreChecker,
 // FirReservedUnderscoreDeclarationChecker, FirAnyTypeAliasChecker).
 
@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // isUnderscoreName is CharSequence.isUnderscore.

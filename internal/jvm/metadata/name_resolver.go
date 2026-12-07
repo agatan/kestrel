@@ -1,7 +1,7 @@
 package metadata
 
 // Port of JvmNameResolverBase.kt, JvmNameResolver.kt and NameResolverImpl.kt (Kotlin project,
-// Apache License 2.0) via crates/ktrs_jvm/src/metadata/name_resolver.rs. Record ranges are
+// Apache License 2.0) via crates/kestrel_jvm/src/metadata/name_resolver.rs. Record ranges are
 // resolved by binary search instead of being expanded into a list; out-of-range indices are
 // errors (kotlinc would throw).
 
@@ -13,7 +13,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
 )
 
 // NameResolver resolves the string and class-name indices of a metadata message.

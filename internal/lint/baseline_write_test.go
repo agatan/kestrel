@@ -12,7 +12,7 @@ func issueAt(base, file, rule, signature string, line uint32) Issue {
 	return Issue{Rule: rule, RuleSet: "custom", Path: filepath.Join(base, file), Line: line, Signature: signature}
 }
 
-// ktrs's format: written sorted with counts, read back it suppresses every finding it was
+// kestrel's format: written sorted with counts, read back it suppresses every finding it was
 // written from, whatever their lines, and an entry is stale once fewer findings use it.
 func TestNativeBaselineRoundTripAndStaleCounts(t *testing.T) {
 	base := t.TempDir()
@@ -22,7 +22,7 @@ func TestNativeBaselineRoundTripAndStaleCounts(t *testing.T) {
 		issueAt(base, "src/a/A.kt", "NoPrintln", "A.kt$fun f()", 4),
 		issueAt(base, "src/a/A.kt", "NoSleep", "A.kt$fun f()", 5),
 	}
-	path := filepath.Join(base, "ktrs-baseline.json")
+	path := filepath.Join(base, "kestrel-baseline.json")
 	n, err := WriteBaseline(path, base, issues, false)
 	if err != nil || n != 4 {
 		t.Fatalf("wrote %d: %v", n, err)
@@ -32,7 +32,7 @@ func TestNativeBaselineRoundTripAndStaleCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{
-  "ktrsBaseline": 1,
+  "kestrelBaseline": 1,
   "issues": [
     {"rule":"custom:NoPrintln","file":"src/a/A.kt","signature":"A.kt$fun f()","count":2},
     {"rule":"custom:NoSleep","file":"src/a/A.kt","signature":"A.kt$fun f()"},
@@ -152,7 +152,7 @@ func TestDetektBaselineWrite(t *testing.T) {
 	if stale := b.Stale(); !slices.Equal(stale, []string{"Kept:K.kt:x"}) {
 		t.Errorf("stale %v", stale)
 	}
-	native := filepath.Join(base, "ktrs-baseline.json")
+	native := filepath.Join(base, "kestrel-baseline.json")
 	if _, err := WriteBaseline(native, base, issues, false); err != nil {
 		t.Fatal(err)
 	}
@@ -162,8 +162,8 @@ func TestDetektBaselineWrite(t *testing.T) {
 	if err := os.Rename(native, filepath.Join(base, "native.xml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WriteBaseline(filepath.Join(base, "native.xml"), base, issues, false); err == nil || !strings.Contains(err.Error(), "ktrs baseline") {
-		t.Errorf("overwrote a ktrs baseline with detekt's format: %v", err)
+	if _, err := WriteBaseline(filepath.Join(base, "native.xml"), base, issues, false); err == nil || !strings.Contains(err.Error(), "kestrel baseline") {
+		t.Errorf("overwrote a kestrel baseline with detekt's format: %v", err)
 	}
 	if _, err := WriteBaseline(filepath.Join(base, "plain"), base, nil, false); err != nil {
 		t.Fatal(err)
@@ -172,25 +172,25 @@ func TestDetektBaselineWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := WriteBaseline(filepath.Join(base, "detekt.json"), base, issues, false); err == nil || !strings.Contains(err.Error(), "detekt baseline") {
-		t.Errorf("overwrote a detekt baseline with ktrs's format: %v", err)
+		t.Errorf("overwrote a detekt baseline with kestrel's format: %v", err)
 	}
 }
 
 func TestNativeBaselineRejectsMalformedDocuments(t *testing.T) {
 	for _, bad := range []string{
 		`{}`,
-		`{"ktrsBaseline": 2, "issues": []}`,
-		`{"ktrsBaseline": 1, "issues": [{"rule": "", "file": "A.kt", "signature": "x"}]}`,
-		`{"ktrsBaseline": 1, "issues": [{"rule": "c:R", "file": "A.kt", "signature": "x", "count": -1}]}`,
-		`{"ktrsBaseline": 1, "issues": [], "extra": 1}`,
-		`{"ktrsBaseline": 1, "issues": []} {}`,
+		`{"kestrelBaseline": 2, "issues": []}`,
+		`{"kestrelBaseline": 1, "issues": [{"rule": "", "file": "A.kt", "signature": "x"}]}`,
+		`{"kestrelBaseline": 1, "issues": [{"rule": "c:R", "file": "A.kt", "signature": "x", "count": -1}]}`,
+		`{"kestrelBaseline": 1, "issues": [], "extra": 1}`,
+		`{"kestrelBaseline": 1, "issues": []} {}`,
 		`not json`,
 	} {
 		if _, err := parseNativeBaseline([]byte(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}
-	b, err := parseNativeBaseline([]byte(`{"ktrsBaseline": 1, "issues": []}`))
+	b, err := parseNativeBaseline([]byte(`{"kestrelBaseline": 1, "issues": []}`))
 	if err != nil || len(b.entries) != 0 {
 		t.Errorf("empty baseline: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestNativeBaselineRejectsMalformedDocuments(t *testing.T) {
 // one entry: an entry of count 2 with one finding left stays half stale.
 func TestBaselineCountsAFindingOnce(t *testing.T) {
 	base := t.TempDir()
-	path := filepath.Join(base, "ktrs-baseline.json")
+	path := filepath.Join(base, "kestrel-baseline.json")
 	i := issueAt(base, "A.kt", "NoSleep", "Thread.sleep(10)", 3)
 	if _, err := WriteBaseline(path, base, []Issue{i, issueAt(base, "A.kt", "NoSleep", "Thread.sleep(10)", 4)}, false); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestBaselineCountsAFindingOnce(t *testing.T) {
 // mode is 0644, and a write that cannot happen leaves the old baseline as it was.
 func TestWriteBaselineIsAtomic(t *testing.T) {
 	base := t.TempDir()
-	path := filepath.Join(base, "ktrs-baseline.json")
+	path := filepath.Join(base, "kestrel-baseline.json")
 	issues := []Issue{issueAt(base, "A.kt", "NoSleep", "Thread.sleep(10)", 3)}
 	for range 2 {
 		if _, err := WriteBaseline(path, base, issues, false); err != nil {
@@ -234,7 +234,7 @@ func TestWriteBaselineIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "ktrs-baseline.json" {
+	if len(entries) != 1 || entries[0].Name() != "kestrel-baseline.json" {
 		t.Errorf("directory: %v", entries)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o644 {

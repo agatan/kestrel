@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/annotation_target (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/annotation_target (kotlinc 2.4.21
 // FirAnnotationChecker, getAllowedAnnotationTargets of FirAnnotationHelpers.kt,
 // FirTypeAnnotationChecker and the target check of FirExpressionAnnotationChecker).
 
@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // annTargets holds the use-site targets of one checkAnnotationContainer call.

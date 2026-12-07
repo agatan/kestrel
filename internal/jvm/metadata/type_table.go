@@ -1,7 +1,7 @@
 package metadata
 
 // Port of TypeTable.kt and protoTypeTableUtil.kt (Kotlin project, core/metadata, Apache License
-// 2.0) via crates/ktrs_jvm/src/metadata/type_table.rs. Every type position in the protos is
+// 2.0) via crates/kestrel_jvm/src/metadata/type_table.rs. Every type position in the protos is
 // either inline (return_type) or an index into the enclosing TypeTable (return_type_id); these
 // helpers return the inline type when present, else the table entry. Missing types and bad ids
 // are errors instead of exceptions.
@@ -9,7 +9,7 @@ package metadata
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
 )
 
 // TypeTable is the types of a ProtoBuf.TypeTable with first_nullable applied.

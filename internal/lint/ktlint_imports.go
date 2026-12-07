@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // importPath is ImportPath as far as needed.

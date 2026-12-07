@@ -1,14 +1,14 @@
 package harness
 
-// Header-phase diagnostics: the Go form of `ktrs-oracle header-diagnostics`
-// (crates/ktrs_oracle/src/scope_dump.rs).
+// Header-phase diagnostics: the Go form of `kestrel-oracle header-diagnostics`
+// (crates/kestrel_oracle/src/scope_dump.rs).
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 var severityNames = [...]string{resolver.SeverityWarning: "Warning", resolver.SeverityFixedWarning: "FixedWarning", resolver.SeverityError: "Error"}

@@ -7,9 +7,9 @@ package memberscope
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/resolve/library"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/library"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ClassSubstitutionScope is FirClassSubstitutionScope.

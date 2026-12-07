@@ -3,7 +3,7 @@ package typesystem
 import (
 	"sync"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // MapEnv is an Env over a fixed set of classes and type aliases (tests and the differential

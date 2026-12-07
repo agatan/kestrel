@@ -1,4 +1,4 @@
-// Package check is `ktrs check` (crates/ktrs/src/check.rs): the type check of an exported Gradle
+// Package check is `kestrel check` (crates/kestrel/src/check.rs): the type check of an exported Gradle
 // model with kotlinc's diagnostics, per-compilation reports, the text and JSON output and the
 // check cache, and its lint stage (lint.go).
 package check
@@ -15,18 +15,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/hir/rawbuilder"
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/project"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/library"
-	"github.com/agatan/ktrs/internal/resolve/providers"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/hir/rawbuilder"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/project"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/library"
+	"github.com/agatan/kestrel/internal/resolve/providers"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // JdkImage is the JDK runtime image ($JAVA_HOME/lib/modules, or the default JDK of
@@ -91,7 +91,7 @@ func findJdk(home string) (string, error) {
 	if env := os.Getenv("JAVA_HOME"); env != "" {
 		return "", fmt.Errorf("JAVA_HOME=%s is not a JDK (no runtime image lib/modules): set JAVA_HOME to a JDK or pass --jdk-home DIR", env)
 	}
-	return "", errors.New("no JDK found: ktrs check needs the JDK's classes to resolve types; set JAVA_HOME or pass --jdk-home DIR")
+	return "", errors.New("no JDK found: kestrel check needs the JDK's classes to resolve types; set JAVA_HOME or pass --jdk-home DIR")
 }
 
 // SourceFile is a Kotlin source of an analysis.

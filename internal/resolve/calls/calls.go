@@ -1,4 +1,4 @@
-// Package calls ports call resolution, crates/ktrs_resolve/src/calls: tower resolution,
+// Package calls ports call resolution, crates/kestrel_resolve/src/calls: tower resolution,
 // candidates, resolution stages, argument mapping, overload conflict resolution
 // (compiler/fir/resolve .../resolve/calls/** upstream), the call-completion part of
 // .../fir/resolve/inference/** (FirCallCompleter, PostponedArgumentsAnalyzer,
@@ -15,14 +15,14 @@ package calls
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ExprRef is the identity of an expression of the body being resolved.

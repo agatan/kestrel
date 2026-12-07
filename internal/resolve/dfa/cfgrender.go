@@ -2,7 +2,7 @@ package dfa
 
 // Port of CFGNodeRenderer.kt and ControlFlowGraphRenderer.kt (compiler/fir/semantics.api
 // .../resolve/dfa/cfg) of kotlinc 2.4.21 (Kotlin project, Apache License 2.0), via
-// crates/ktrs_resolve/src/dfa/cfg/render.rs.
+// crates/kestrel_resolve/src/dfa/cfg/render.rs.
 //
 // Produces the .dot dumps of // DUMP_CFG tests. Rendering of FIR elements inside labels
 // (FirRenderer output such as R|<local>/s|) belongs to body resolution: it is asked through
@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // CfgRenderHost renders the FIR elements of nodes.

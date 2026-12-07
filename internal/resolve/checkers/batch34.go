@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/small_checkers (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/small_checkers (kotlinc 2.4.21
 // FirAnonymousFunctionParametersChecker, FirSuspendAnonymousFunctionChecker,
 // FirTypeParameterVarianceChecker, FirPropertyTypeParametersChecker,
 // FirLocalExtensionPropertyChecker, FirMethodOfAnyImplementedInInterfaceChecker,
@@ -13,12 +13,12 @@ package checkers
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // anonymousFunctionChecker is FirAnonymousFunctionParametersChecker and FirSuspendAnonymousFunctionChecker.

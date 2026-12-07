@@ -1,11 +1,11 @@
 package typesystem
 
 // The boundary between the type system and the symbol layer (port of
-// crates/ktrs_sema/src/typesystem/env.rs). Upstream, ConeTypeContext reaches classifier facts
+// crates/kestrel_sema/src/typesystem/env.rs). Upstream, ConeTypeContext reaches classifier facts
 // through FirSession; Env is exactly that surface, so the symbol layer can implement it with
 // lazy phase resolution.
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 // ClassInfo are the classifier facts the type system needs about a class-like symbol.
 type ClassInfo struct {

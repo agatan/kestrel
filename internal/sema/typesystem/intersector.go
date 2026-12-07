@@ -1,9 +1,9 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/intersector.rs (ConeTypeIntersector.kt and
+// Port of crates/kestrel_sema/src/typesystem/intersector.rs (ConeTypeIntersector.kt and
 // ConeIntegerLiteralIntersector.kt of the Kotlin project, Apache License 2.0).
 
-import . "github.com/agatan/ktrs/internal/sema"
+import . "github.com/agatan/kestrel/internal/sema"
 
 // IntersectTypes is ConeTypeIntersector.intersectTypes(context, types,
 // upperBoundForApproximation) (0: none).

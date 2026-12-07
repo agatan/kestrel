@@ -3,7 +3,7 @@ package harness
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 // Calls tell how their dispatch and extension receivers are passed, and whose implicit `this`

@@ -3,7 +3,7 @@ package harness
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
 )
 
 // JavaSymbolQueries are `class <id>` for every class file of the roots ($ read as nesting).

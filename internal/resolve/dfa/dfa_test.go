@@ -1,6 +1,6 @@
 package dfa
 
-// Data flow tests driven by hand (port of crates/ktrs_resolve/src/dfa/tests.rs): each test
+// Data flow tests driven by hand (port of crates/kestrel_resolve/src/dfa/tests.rs): each test
 // parses a snippet (for the declarations the graph builder and the assignment analyzer read
 // from HIR) and then makes the DataFlowAnalyzer calls body resolution makes for it, in
 // FirExpressionsResolveTransformer order, with expression identities, types and callees
@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/hir/rawbuilder"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/hir/rawbuilder"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // ------------------------------------------------------------------------------ environment
@@ -322,7 +322,7 @@ func flowDump(cfg *Cfg, h *testHost) string {
 }
 
 // checkFlows compares the flows of every node with the Rust port's (testdata/flows, written by
-// the Rust tests with KTRS_DFA_FLOW_DUMP_DIR set).
+// the Rust tests with KESTREL_DFA_FLOW_DUMP_DIR set).
 func (x *fixture) checkFlows() {
 	if x.t.Failed() || len(x.a.Cfg().Nodes) > 20_000 {
 		return

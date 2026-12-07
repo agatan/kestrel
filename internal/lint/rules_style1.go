@@ -1,14 +1,14 @@
 package lint
 
 // The detekt style rules without type resolution, part 1: ports of
-// crates/ktrs_lint/src/rules/detekt/style, themselves ports of detekt-rules-style (Copyright
+// crates/kestrel_lint/src/rules/detekt/style, themselves ports of detekt-rules-style (Copyright
 // detekt contributors, Apache License 2.0). Modified: translated to Rust, then to Go.
 
 import (
 	"fmt"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 func init() {

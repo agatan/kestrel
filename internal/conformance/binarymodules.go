@@ -22,7 +22,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 const kotlincVersion = "2.4.21"

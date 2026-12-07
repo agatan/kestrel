@@ -1,4 +1,4 @@
-// Package inference ports the type inference of crates/ktrs_resolve/src/inference: the
+// Package inference ports the type inference of crates/kestrel_resolve/src/inference: the
 // constraint system and its completion (compiler/resolution.common .../calls/inference/** plus
 // FIR's concrete pieces of compiler/fir/resolve .../resolve/inference, Kotlin project,
 // Apache-2.0).

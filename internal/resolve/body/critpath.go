@@ -7,12 +7,12 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
-// The critical path of the pipelined body phase (KTRS_PERF_COUNTERS; the Wave 2 W0 gate): the
+// The critical path of the pipelined body phase (KESTREL_PERF_COUNTERS; the Wave 2 W0 gate): the
 // work items of each worker (a file's IMPLICIT_TYPES+BODY_RESOLVE, a file's after), when the
 // workers ran out of work, and how long a file took from its resolution to the end of its after.
 type critWork struct {

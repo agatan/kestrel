@@ -3,13 +3,13 @@ package body
 // Accessors of the resolved tree used by the transformers (calleeReference, explicitReceiver,
 // argumentList, ... of resolvable expressions) and temporary variables
 // (generateTemporaryVariable, generateExplicitReceiverTemporaryVariable of TransformUtils.kt of
-// kotlinc 2.4.21, Kotlin project, Apache License 2.0), via crates/ktrs_resolve/src/body/tree.rs.
+// kotlinc 2.4.21, Kotlin project, Apache License 2.0), via crates/kestrel_resolve/src/body/tree.rs.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // CalleeOf is calleeReference of a resolvable expression (nil: none).

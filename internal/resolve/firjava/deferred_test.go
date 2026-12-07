@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // R106 review: the deferred return type of an enhanced Java member is not computed (nor fixed)

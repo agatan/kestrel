@@ -3,21 +3,21 @@ package body
 // The boundary between the body transformers and call resolution (FirCallResolver,
 // FirCallCompleter, FirCallCompletionResultsWriterTransformer), and the calls.Host
 // implementation call resolution reads expressions through, via
-// crates/ktrs_resolve/src/body/calls_bridge.rs. Every Transformer function here corresponds to
+// crates/kestrel_resolve/src/body/calls_bridge.rs. Every Transformer function here corresponds to
 // one upstream entry point called by the transformers; results of call resolution
 // (NamedReferences, completion writes) are written into the resolved tree.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // CallState is the call resolution state of a transformer.

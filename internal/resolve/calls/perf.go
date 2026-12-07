@@ -5,10 +5,10 @@ import (
 	"io"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
-// Counters of the Wave 2 gates (KTRS_PERF_COUNTERS; docs/GO_REWRITE.md, "Wave 2, W0"): calls
+// Counters of the Wave 2 gates (KESTREL_PERF_COUNTERS; docs/GO_REWRITE.md, "Wave 2, W0"): calls
 // and time sampled on 1/64 of the calls (perfcount.Sampled). Times are inclusive of nested
 // resolutions (an implicit type resolved on demand), so they bound the gain from above.
 var (

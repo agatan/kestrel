@@ -3,7 +3,7 @@ package resolver
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // The bits keep one state per id (also across chunks and at the ends of a word), and clear

@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/scan"
-	"github.com/agatan/ktrs/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/scan"
+	"github.com/agatan/kestrel/internal/jvm/zip"
 )
 
 // JVMBenchResult is one timing of `bench jvm`: every pass opens each root, reads every .class
@@ -30,7 +30,7 @@ func (r JVMBenchResult) MBPerSec() float64 {
 	return float64(r.ClassBytes) / (float64(r.NsPerIter) / 1e9) / 1e6
 }
 
-// GoJVMBench mirrors `ktrs-oracle bench jvm` on one goroutine, or with parallel on every core
+// GoJVMBench mirrors `kestrel-oracle bench jvm` on one goroutine, or with parallel on every core
 // (the files of each root are shared out among GOMAXPROCS workers, each with its own inflate
 // buffer). Like the Rust bench it uses the Rust oracle's compiler version, so the counts match.
 func GoJVMBench(roots []string, iters int, parallel bool) (JVMBenchResult, error) {

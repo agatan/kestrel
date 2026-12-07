@@ -1,7 +1,7 @@
 package resolver
 
 // kotlinx.serialization: the K2 frontend declaration generation. Port of
-// crates/ktrs_resolve/src/plugins/serialization.rs (kotlinc 2.4.21's
+// crates/kestrel_resolve/src/plugins/serialization.rs (kotlinc 2.4.21's
 // SerializationFirResolveExtension, FirSerializationPredicates, SerializationFirUtils,
 // NamingConventions, DependencySerializationInfoProvider; Kotlin project, Apache License 2.0);
 // JVM platform only.
@@ -20,9 +20,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 var (

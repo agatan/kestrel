@@ -5,7 +5,7 @@ package lint
 import (
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // firstLeafAfter / firstLeafBefore are leaves(forward).firstOrNull().

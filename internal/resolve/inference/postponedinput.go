@@ -1,15 +1,15 @@
 package inference
 
 // Port of PostponedArgumentInputTypesResolver.kt via
-// crates/ktrs_resolve/src/inference/postponed_input_types.rs (the K1-only
+// crates/kestrel_resolve/src/inference/postponed_input_types.rs (the K1-only
 // fixNextReadyVariableForParameterTypeIfNeeded is omitted). Parameter type lists use 0 for a
 // null type.
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // TypeWithKind is PostponedArgumentInputTypesResolver.TypeWithKind (Type 0: null).

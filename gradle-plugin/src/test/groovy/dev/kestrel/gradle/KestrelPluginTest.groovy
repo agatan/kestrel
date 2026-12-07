@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.Rule
@@ -7,91 +7,91 @@ import org.junit.rules.TemporaryFolder
 
 import static org.junit.Assert.*
 
-class KtrsPluginTest {
+class KestrelPluginTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder()
 
     @Test void explicitOverridesRunWithoutDownloading() {
-        def binary = temporary.newFile('fake-ktrs')
-        binary.text = '#!/bin/sh\necho "fake ktrs: $*"\n'
+        def binary = temporary.newFile('fake-kestrel')
+        binary.text = '#!/bin/sh\necho "fake kestrel: $*"\n'
         assertTrue(binary.setExecutable(true))
         new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
         new File(temporary.root, 'build.gradle').text = """
-            plugins { id 'dev.ktrs' }
-            ktrs { binary = '${binary.path}'; version = 'does-not-exist' }
+            plugins { id 'dev.kestrel' }
+            kestrel { binary = '${binary.path}'; version = 'does-not-exist' }
         """
-        def extensionResult = runner('ktrsCheck').build()
-        assertTrue(extensionResult.output.contains('fake ktrs: check '))
-        def propertyResult = runner('ktrsCheck', "-Pktrs.bin=${binary.path}").build()
-        assertTrue(propertyResult.output.contains('fake ktrs: check '))
+        def extensionResult = runner('kestrelCheck').build()
+        assertTrue(extensionResult.output.contains('fake kestrel: check '))
+        def propertyResult = runner('kestrelCheck', "-Pkestrel.bin=${binary.path}").build()
+        assertTrue(propertyResult.output.contains('fake kestrel: check '))
         // The property takes precedence even over an invalid extension override.
-        new File(temporary.root, 'build.gradle').append("\nktrs { binary = '/missing/binary' }\n")
-        assertTrue(runner('ktrsCheck', "-Pktrs.bin=${binary.path}").build().output.contains('fake ktrs: check '))
+        new File(temporary.root, 'build.gradle').append("\nkestrel { binary = '/missing/binary' }\n")
+        assertTrue(runner('kestrelCheck', "-Pkestrel.bin=${binary.path}").build().output.contains('fake kestrel: check '))
     }
 
     @Test void configurationAndModelExportDoNotDownload() {
         new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
         new File(temporary.root, 'build.gradle').text = """
-            plugins { id 'dev.ktrs' }
-            ktrs { version = 'invalid/path'; repository = 'invalid' }
+            plugins { id 'dev.kestrel' }
+            kestrel { version = 'invalid/path'; repository = 'invalid' }
         """
         assertTrue(runner('help').build().output.contains('BUILD SUCCESSFUL'))
-        assertTrue(runner('ktrsModel').build().output.contains('wrote 0 compilations'))
-        def failure = runner('ktrsCheck').buildAndFail()
+        assertTrue(runner('kestrelModel').build().output.contains('wrote 0 compilations'))
+        def failure = runner('kestrelCheck').buildAndFail()
         assertTrue(failure.output.contains('invalid release version'))
     }
 
     /**
-     * ktrsCheck and the model export are stored in the configuration cache and reused; the
-     * properties read when ktrsCheck runs (`-Pktrs.fix`) still apply to a reused entry.
+     * kestrelCheck and the model export are stored in the configuration cache and reused; the
+     * properties read when kestrelCheck runs (`-Pkestrel.fix`) still apply to a reused entry.
      */
     @Test void configurationCacheIsStoredAndReused() {
-        def binary = temporary.newFile('fake-ktrs')
-        binary.text = '#!/bin/sh\necho "fake ktrs: $*"\n'
+        def binary = temporary.newFile('fake-kestrel')
+        binary.text = '#!/bin/sh\necho "fake kestrel: $*"\n'
         assertTrue(binary.setExecutable(true))
         new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\ninclude 'sub'\n"
         new File(temporary.root, 'build.gradle').text = """
-            plugins { id 'dev.ktrs' }
-            ktrs { binary = '${binary.path}' }
+            plugins { id 'dev.kestrel' }
+            kestrel { binary = '${binary.path}' }
         """
         new File(temporary.root, 'sub').mkdirs()
-        def stored = runner('ktrsCheck', '--configuration-cache').build()
+        def stored = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(stored.output, stored.output.contains('Configuration cache entry stored'))
-        assertTrue(stored.output.contains("fake ktrs: check ${temporary.root.canonicalPath}") || stored.output.contains("fake ktrs: check ${temporary.root.path}"))
+        assertTrue(stored.output.contains("fake kestrel: check ${temporary.root.canonicalPath}") || stored.output.contains("fake kestrel: check ${temporary.root.path}"))
         assertTrue(stored.output.contains('wrote 0 compilations'))
-        def reused = runner('ktrsCheck', '--configuration-cache').build()
+        def reused = runner('kestrelCheck', '--configuration-cache').build()
         assertTrue(reused.output, reused.output.contains('Configuration cache entry reused'))
-        assertTrue(reused.output.contains('fake ktrs: check '))
+        assertTrue(reused.output.contains('fake kestrel: check '))
         assertTrue(reused.output.contains('wrote 0 compilations'))
-        assertTrue(new File(temporary.root, 'sub/build/ktrs/model-part.json').isFile())
-        def fix = runner('ktrsCheck', '--configuration-cache', '-Pktrs.fix').build()
-        assertTrue(fix.output, fix.output.contains('fake ktrs: check ') && fix.output.contains(' --fix'))
+        assertTrue(new File(temporary.root, 'sub/build/kestrel/model-part.json').isFile())
+        def fix = runner('kestrelCheck', '--configuration-cache', '-Pkestrel.fix').build()
+        assertTrue(fix.output, fix.output.contains('fake kestrel: check ') && fix.output.contains(' --fix'))
     }
 
-    /** `-Pktrs.typesOnly` reaches `ktrs check` as `--types-only`, also for a reused configuration cache entry. */
+    /** `-Pkestrel.typesOnly` reaches `kestrel check` as `--types-only`, also for a reused configuration cache entry. */
     @Test void typesOnlyPropertyPassesTheFlag() {
-        def binary = temporary.newFile('fake-ktrs')
-        binary.text = '#!/bin/sh\necho "fake ktrs: $*"\n'
+        def binary = temporary.newFile('fake-kestrel')
+        binary.text = '#!/bin/sh\necho "fake kestrel: $*"\n'
         assertTrue(binary.setExecutable(true))
         new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
         new File(temporary.root, 'build.gradle').text = """
-            plugins { id 'dev.ktrs' }
-            ktrs { binary = '${binary.path}' }
+            plugins { id 'dev.kestrel' }
+            kestrel { binary = '${binary.path}' }
         """
-        def plain = runner('ktrsCheck', '--configuration-cache').build()
-        assertTrue(plain.output, plain.output.contains('fake ktrs: check ') && !plain.output.contains('--types-only'))
-        def typesOnly = runner('ktrsCheck', '--configuration-cache', '-Pktrs.typesOnly').build()
-        assertTrue(typesOnly.output, typesOnly.output.contains('fake ktrs: check ') && typesOnly.output.contains(' --types-only'))
-        def both = runner('ktrsCheck', '-Pktrs.typesOnly', '-Pktrs.fix').build()
+        def plain = runner('kestrelCheck', '--configuration-cache').build()
+        assertTrue(plain.output, plain.output.contains('fake kestrel: check ') && !plain.output.contains('--types-only'))
+        def typesOnly = runner('kestrelCheck', '--configuration-cache', '-Pkestrel.typesOnly').build()
+        assertTrue(typesOnly.output, typesOnly.output.contains('fake kestrel: check ') && typesOnly.output.contains(' --types-only'))
+        def both = runner('kestrelCheck', '-Pkestrel.typesOnly', '-Pkestrel.fix').build()
         assertTrue(both.output, both.output.contains(' --fix') && both.output.contains(' --types-only'))
     }
 
     /**
      * A detekt setup whose inputs cannot be resolved fails the export, but not with
-     * `-Pktrs.typesOnly`: the detekt tasks are left out and the model says so.
+     * `-Pkestrel.typesOnly`: the detekt tasks are left out and the model says so.
      */
     @Test void typesOnlyDoesNotResolveTheDetektInputs() {
-        def binary = temporary.newFile('fake-ktrs')
-        binary.text = '#!/bin/sh\necho "fake ktrs: $*"\n'
+        def binary = temporary.newFile('fake-kestrel')
+        binary.text = '#!/bin/sh\necho "fake kestrel: $*"\n'
         assertTrue(binary.setExecutable(true))
         new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
         def detektTask = new File(temporary.root, 'buildSrc/src/main/groovy/dev/detekt/gradle/Detekt.groovy')
@@ -107,26 +107,26 @@ class KtrsPluginTest {
         """
         def build = { String broken ->
             new File(temporary.root, 'build.gradle').text = """
-                plugins { id 'dev.ktrs' }
-                ktrs { binary = '${binary.path}' }
+                plugins { id 'dev.kestrel' }
+                kestrel { binary = '${binary.path}' }
                 tasks.register('detekt', dev.detekt.gradle.Detekt) {
                     ${broken}(project.files(project.provider { throw new GradleException('broken detekt setup') }))
                 }
             """
         }
-        def model = { new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')) }
+        def model = { new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json')) }
         for (String broken : ['config.from', 'source']) {
             build(broken)
-            def failure = runner('ktrsCheck').buildAndFail()
+            def failure = runner('kestrelCheck').buildAndFail()
             assertTrue(failure.output, failure.output.contains('broken detekt setup'))
-            def typesOnly = runner('ktrsCheck', '-Pktrs.typesOnly', '--configuration-cache').build()
-            assertTrue(typesOnly.output, typesOnly.output.contains('fake ktrs: check ') && typesOnly.output.contains(' --types-only'))
+            def typesOnly = runner('kestrelCheck', '-Pkestrel.typesOnly', '--configuration-cache').build()
+            assertTrue(typesOnly.output, typesOnly.output.contains('fake kestrel: check ') && typesOnly.output.contains(' --types-only'))
             assertEquals([], model().detekt)
             assertEquals(true, model().detektOmitted)
         }
         // Without the property the export looks at detekt again and records nothing as omitted.
-        new File(temporary.root, 'build.gradle').text = "plugins { id 'dev.ktrs' }\ntasks.register('detekt', dev.detekt.gradle.Detekt) {}\n"
-        runner('ktrsModel').build()
+        new File(temporary.root, 'build.gradle').text = "plugins { id 'dev.kestrel' }\ntasks.register('detekt', dev.detekt.gradle.Detekt) {}\n"
+        runner('kestrelModel').build()
         assertEquals(['detekt'], model().detekt*.task)
         assertNull(model().detektOmitted)
     }
@@ -154,13 +154,13 @@ class KtrsPluginTest {
         source('dev.detekt.gradle', '@InputFiles abstract ConfigurableFileCollection getClasspath()\n@InputFiles abstract ConfigurableFileCollection getLibraries()\n@InputFiles abstract ConfigurableFileCollection getDetektClasspath()')
         source('io.gitlab.arturbosch.detekt', '@InputFiles abstract ConfigurableFileCollection getClasspath()\n@InputFiles abstract ConfigurableFileCollection getDetektClasspath()')
         new File(temporary.root, 'build.gradle').text = """
-            plugins { id 'dev.ktrs' }
+            plugins { id 'dev.kestrel' }
             tasks.register('detektMain', dev.detekt.gradle.Detekt) { libraries.from('libs/a.jar'); classpath.from('libs/ignored.jar') }
             tasks.register('detektPlain', dev.detekt.gradle.Detekt) { classpath.from('libs/ignored.jar') }
             tasks.register('detektV1', io.gitlab.arturbosch.detekt.Detekt) { classpath.from('libs/b.jar'); detektClasspath.from('libs/detekt-core-1.23.8.jar', 'libs/detekt-cli-1.23.8.jar') }
         """
-        assertTrue(runner('ktrsModel').build().output.contains('wrote 0 compilations'))
-        def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')).detekt
+        assertTrue(runner('kestrelModel').build().output.contains('wrote 0 compilations'))
+        def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json')).detekt
         def classpath = detekt.collectEntries { [it.task, it.classpath.collect { new File(it).name }] }
         assertEquals([detektMain: ['a.jar'], detektPlain: [], detektV1: ['b.jar']], classpath)
         // The detekt-cli version of the detekt classpath, null without one.
@@ -168,9 +168,9 @@ class KtrsPluginTest {
     }
 
     /**
-     * The model records the source directories ktrs can list again at load time: a source set
-     * directory whose patterns ktrs can replay and whose listing gives exactly the task's files.
-     * An exclude pattern of the source set or the task that ktrs cannot replay keeps the static
+     * The model records the source directories kestrel can list again at load time: a source set
+     * directory whose patterns kestrel can replay and whose listing gives exactly the task's files.
+     * An exclude pattern of the source set or the task that kestrel cannot replay keeps the static
      * list, even when it matches no file today; `**&#47;NAME/**` excludes are exported.
      */
     @Test void sourceRootsAreExportedWhenThePatternsCanBeReplayed() {
@@ -191,7 +191,7 @@ class KtrsPluginTest {
             f.text = 'package p\n'
         }
         new File(temporary.root, 'build.gradle').text = """
-            plugins { id 'java'; id 'dev.ktrs' }
+            plugins { id 'java'; id 'dev.kestrel' }
             sourceSets {
                 // The Java source sets select .java files only: let them hold Kotlin files too.
                 main { java { srcDir 'src/main/kotlin'; filter.include '**/*.kt', '**/*.kts' } }
@@ -208,8 +208,8 @@ class KtrsPluginTest {
             tasks.register('detektKtOnly', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); include('**/*.kt') }
             tasks.register('detektSkip', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); kt(it); exclude('**/Skip.kt') }
         """
-        runner('ktrsModel').build()
-        def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')).detekt
+        runner('kestrelModel').build()
+        def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json')).detekt
         def byTask = detekt.collectEntries { [it.task, it] }
         def root = temporary.root.canonicalPath
         assertEquals([[dir: "${root}/src/main/kotlin".toString(), extensions: ['.kt', '.kts'], excludeDirs: []]], byTask.detektMain.sourceRoots)

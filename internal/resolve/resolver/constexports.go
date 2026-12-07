@@ -1,8 +1,8 @@
 package resolver
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // Constant evaluation primitives of CONSTANT_EVALUATION, shared with the checker-stage

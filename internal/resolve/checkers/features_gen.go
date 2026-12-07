@@ -1,9 +1,9 @@
 package checkers
 
-// Generated from crates/ktrs_resolve/src/checkers/features.rs: the LanguageFeature entries the
+// Generated from crates/kestrel_resolve/src/checkers/features.rs: the LanguageFeature entries the
 // checkers branch on (upstream names, LanguageFeature.sinceVersion of kotlinc 2.4.21).
 
-import ts "github.com/agatan/ktrs/internal/sema/typesystem"
+import ts "github.com/agatan/kestrel/internal/sema/typesystem"
 
 // Feature is a LanguageFeature with its sinceVersion (HasSince false: not enabled by default).
 type Feature struct {

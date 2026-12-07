@@ -1,5 +1,5 @@
 // Package hir is the HIR: the counterpart of the raw FIR tree (compiler/fir/tree in the Kotlin
-// project). Port of crates/ktrs_sema/src/hir.rs.
+// project). Port of crates/kestrel_sema/src/hir.rs.
 //
 // A File is built from the CST by the raw builder (package hir/rawbuilder, port of
 // PsiRawFirBuilder), with the same desugarings as raw FIR. Raw HIR is immutable and shared
@@ -13,7 +13,7 @@
 package hir
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type (

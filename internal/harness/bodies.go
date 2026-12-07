@@ -1,12 +1,12 @@
 package harness
 
-// The bodies dump of the body resolution differential tests (ktrs-oracle bodies): see
-// crates/ktrs_oracle/src/body_dump.rs for the format.
+// The bodies dump of the body resolution differential tests (kestrel-oracle bodies): see
+// crates/kestrel_oracle/src/body_dump.rs for the format.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 var positioningNames = [...]string{"Default", "ReferencedNameByQualified", "ReferenceByQualified", "ImportLastName", "ImportAlias",

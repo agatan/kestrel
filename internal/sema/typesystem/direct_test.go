@@ -3,7 +3,7 @@ package typesystem
 import (
 	"testing"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // The type utilities take directly encoded type variable and stub types (they have no slot in

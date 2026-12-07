@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // statusPhase is FirStatusResolveProcessor over the sessions of a resolver.

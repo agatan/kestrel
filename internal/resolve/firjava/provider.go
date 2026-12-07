@@ -1,14 +1,14 @@
 package firjava
 
 // Port of JavaSymbolProvider.kt and the FirJvmSessionFactory wiring via
-// crates/ktrs_resolve/src/java/provider.rs.
+// crates/kestrel_resolve/src/java/provider.rs.
 
 import (
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/resolve/library"
-	"github.com/agatan/ktrs/internal/resolve/providers"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/resolve/library"
+	"github.com/agatan/kestrel/internal/resolve/providers"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // BinaryJavaClassFinder is the binary Java half of JvmClassFileBasedSymbolProvider

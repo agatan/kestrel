@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/tests/source_model.rs: source model behaviors that have no class-file
+// Port of crates/kestrel_java/tests/source_model.rs: source model behaviors that have no class-file
 // counterpart (invalid code, java-direct specifics), checked on the rendered model.
 
 import (
@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func jdkModules() []string {

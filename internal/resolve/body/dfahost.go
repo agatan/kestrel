@@ -1,6 +1,6 @@
 package body
 
-// dfa.Host over the resolved tree (crates/ktrs_resolve/src/body/dfa_host.rs): the FIR facts
+// dfa.Host over the resolved tree (crates/kestrel_resolve/src/body/dfa_host.rs): the FIR facts
 // FirDataFlowAnalyzer reads from elements (resolvedType, calleeReference.symbol,
 // dispatchReceiver, symbol.fir.isVar, ...), answered from the arenas being resolved, and
 // expression identities (ExprRef, stable for the lifetime of the file's analyzer).
@@ -10,16 +10,16 @@ package body
 
 import (
 	"fmt"
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 	"slices"
 )
 

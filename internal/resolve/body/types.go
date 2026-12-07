@@ -1,17 +1,17 @@
 package body
 
 // Type refs of body arenas (FirAbstractBodyResolveTransformerDispatcher.transformTypeRef),
-// via crates/ktrs_resolve/src/body/types.rs: resolved with the classifier scopes of the current
+// via crates/kestrel_resolve/src/body/types.rs: resolved with the classifier scopes of the current
 // tower position and stored in TypeRef.Ty; diagnostics of error type refs go to the resolved
 // body.
 
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ResolveTypeRefInBody resolves a type ref of the current arena; false for implicit type refs.

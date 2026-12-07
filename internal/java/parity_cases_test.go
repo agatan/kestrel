@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/tests/parity.rs: javac-compiled snippets, binary model vs source model.
+// Port of crates/kestrel_java/tests/parity.rs: javac-compiled snippets, binary model vs source model.
 
 import "testing"
 

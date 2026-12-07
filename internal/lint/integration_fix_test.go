@@ -68,7 +68,7 @@ export default {
   },
 };
 `,
-		"ktrs-rules.yml": "scripts: ['rule.js']\nrules:\n  - id: NoTodoAgain\n    extends: NoTodo\n",
+		"kestrel-rules.yml": "scripts: ['rule.js']\nrules:\n  - id: NoTodoAgain\n    extends: NoTodo\n",
 	} {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -78,7 +78,7 @@ export default {
 			t.Fatal(err)
 		}
 	}
-	scripts, err := LoadCustomRules(filepath.Join(dir, "ktrs-rules.yml"))
+	scripts, err := LoadCustomRules(filepath.Join(dir, "kestrel-rules.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func mustConfig(t *testing.T, text string) *Config {
 func TestTwoPhaseWithModulesFileAndExtends(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"lib/names.js": `import { camelToSnake } from "ktrs:std";
+		"lib/names.js": `import { camelToSnake } from "kestrel:std";
 export const tableOf = (name) => camelToSnake(name);
 export const describe = (e) => e.data.file + ":" + e.data.name;`,
 		"rule.js": `import { tableOf, describe } from "./lib/names.js";
@@ -150,7 +150,7 @@ export default {
     }
   },
 };`,
-		"ktrs-rules.yml": "scripts: ['rule.js']\nrules:\n  - id: SameTableB\n    extends: SameTable\n    options: { prefix: B, label: again }\n",
+		"kestrel-rules.yml": "scripts: ['rule.js']\nrules:\n  - id: SameTableB\n    extends: SameTable\n    options: { prefix: B, label: again }\n",
 	} {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -160,7 +160,7 @@ export default {
 			t.Fatal(err)
 		}
 	}
-	rules, err := LoadCustomRules(filepath.Join(dir, "ktrs-rules.yml"))
+	rules, err := LoadCustomRules(filepath.Join(dir, "kestrel-rules.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

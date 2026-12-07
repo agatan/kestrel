@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/property_initialization.rs:
+// Port of crates/kestrel_resolve/src/checkers/declaration/property_initialization.rs:
 // FirMemberPropertiesChecker and FirTopLevelPropertiesChecker (checkPropertyInitializer,
 // checkProperty, reportMustBeInitialized of FirPropertyInitializationChecks.kt) of kotlinc
 // 2.4.21, reading the initialization facts the control-flow analyses recorded (body/cfa).
@@ -8,11 +8,11 @@ package checkers
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // memberPropertiesChecker is FirMemberPropertiesChecker.

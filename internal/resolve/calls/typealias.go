@@ -1,13 +1,13 @@
 package calls
 
-// Port of crates/ktrs_resolve/src/calls/typealias_constructors.rs: the constructor copies of
+// Port of crates/kestrel_resolve/src/calls/typealias_constructors.rs: the constructor copies of
 // TypeAliasConstructorsSubstitutingScope.
 
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type aliasConstructorKey struct {

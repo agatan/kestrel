@@ -1,6 +1,6 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/type_compat and canHaveSubtypesAccordingToK1 of its
+// Port of crates/kestrel_resolve/src/checkers/type_compat and canHaveSubtypesAccordingToK1 of its
 // helpers (kotlinc 2.4.21 FirTypeCompatibilityHelpers.kt, FirCastDiagnosticsHelpers.kt,
 // collectUpperBounds of TypeUtils.kt).
 
@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // typeInfo is TypeInfo.

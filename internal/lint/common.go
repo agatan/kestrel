@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 	"github.com/dlclark/regexp2/v2"
 )
 

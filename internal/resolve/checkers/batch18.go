@@ -1,19 +1,19 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/expression/{java_inherits_kt_private_class,
+// Ports of crates/kestrel_resolve/src/checkers/expression/{java_inherits_kt_private_class,
 // data_class_copy} (kotlinc 2.4.21 FirJavaClassInheritsKtPrivateClass*Checker,
 // FirDataClassCopyUsageWillBecomeInaccessibleChecker, FirDataClassNonPublicConstructorChecker,
 // FirDataClassConsistentDataCopyAnnotationChecker).
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/library"
+	"github.com/agatan/kestrel/internal/resolve/library"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // isPrivateAPI is fir.effectiveVisibility.privateApi: private or local, itself or through a container.

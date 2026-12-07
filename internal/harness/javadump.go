@@ -1,13 +1,13 @@
 package harness
 
-// Java model dumps: the Go side of `ktrs-oracle java` (crates/ktrs_oracle/src/java_dump.rs).
+// Java model dumps: the Go side of `kestrel-oracle java` (crates/kestrel_oracle/src/java_dump.rs).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/java"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // JavaSession is a session like the oracle's: a classpath of roots and Java source paths.

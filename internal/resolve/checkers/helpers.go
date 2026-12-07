@@ -1,10 +1,10 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/helpers.rs.
+// Port of crates/kestrel_resolve/src/checkers/helpers.rs.
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func fullyExpanded(ctx *Context, t sema.TypeId) sema.TypeId { return ctx.Types().FullyExpandedType(t) }

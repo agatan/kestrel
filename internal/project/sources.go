@@ -13,7 +13,7 @@ import (
 // SourceRoot is a source directory the Gradle plugin verified at export time: its source set's
 // and task's patterns select files by extension and exclude whole directories by name only
 // (ExcludeDirs), and the task's sources under Dir with one of Extensions are exactly the files a
-// listing of Dir finds. ktrs lists it again when it loads the model, so files added, removed or
+// listing of Dir finds. kestrel lists it again when it loads the model, so files added, removed or
 // renamed since the export are picked up without Gradle. Models of older plugins have no roots:
 // their `sources` are used as they are.
 type SourceRoot struct {

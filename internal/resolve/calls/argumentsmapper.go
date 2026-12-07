@@ -1,17 +1,17 @@
 package calls
 
 // Port of FirArgumentsToParametersMapper.kt and the MapArguments stage, via
-// crates/ktrs_resolve/src/calls/stages/arguments_mapper.rs. declaresDefaultValue uses ValueParam.HasDefault (filled with the inherited defaults
+// crates/kestrel_resolve/src/calls/stages/arguments_mapper.rs. declaresDefaultValue uses ValueParam.HasDefault (filled with the inherited defaults
 // of overrides by the symbol layer).
 
 import (
 	"fmt"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ResolvedCallArgument is ResolvedCallArgument.

@@ -2,7 +2,7 @@
 // core/compiler.common, the cone contract description values (KtEffectDeclaration specialized
 // to cone types, compiler/fir/tree .../contracts/description/ConeValues.kt) of kotlinc 2.4.21
 // (Kotlin project, Apache License 2.0), via the data half of
-// crates/ktrs_resolve/src/dfa/contracts.rs.
+// crates/kestrel_resolve/src/dfa/contracts.rs.
 //
 // Only the resolved form (FirResolvedContractDescription.effects) is modeled; the metadata
 // deserializer and source contract resolution produce it, data flow analysis reads it.
@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // EventOccurrencesRange is the number of times a lambda runs.

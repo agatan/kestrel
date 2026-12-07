@@ -1,14 +1,14 @@
 package library
 
 // Port of FirMemberDeserializer (FirMemberDeserializer.kt) via
-// crates/ktrs_resolve/src/library/members.rs. Declarations become CallableSymbols with all
+// crates/kestrel_resolve/src/library/members.rs. Declarations become CallableSymbols with all
 // phase data filled at creation; KDoc is not loaded; contracts are kept in a side table.
 
 import (
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // visibilityOf is ProtoEnumFlags.visibility.

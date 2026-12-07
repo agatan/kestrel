@@ -1,15 +1,15 @@
 package harness
 
-// The `infer` query of type system scripts (crates/ktrs_oracle/src/sema_script.rs documents
+// The `infer` query of type system scripts (crates/kestrel_oracle/src/sema_script.rs documents
 // it): a call-like constraint system completed in FULL mode.
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // scriptLambda is `lambda E I O B`: a resolved lambda (expected type E, input I, output O)

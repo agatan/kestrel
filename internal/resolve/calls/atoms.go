@@ -1,6 +1,6 @@
 package calls
 
-// Port of ConeResolutionAtoms.kt via crates/ktrs_resolve/src/calls/atoms.rs. Atoms are shared
+// Port of ConeResolutionAtoms.kt via crates/kestrel_resolve/src/calls/atoms.rs. Atoms are shared
 // pointers; some of their state is assigned after creation (subAtom, analyzed, revised expected
 // types). Postponed atoms are handed to the completer as inference.PostponedAtom values of a
 // kind-specific wrapper type (Marker): wrappers of the same atom compare equal, preserving atom
@@ -9,10 +9,10 @@ package calls
 import (
 	"math"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // AtomExprKind is the kind of the expression of an atom.

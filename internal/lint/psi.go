@@ -11,7 +11,7 @@ import (
 	"iter"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 const none NodeID = 0

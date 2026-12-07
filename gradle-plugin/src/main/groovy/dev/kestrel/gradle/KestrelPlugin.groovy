@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -7,25 +7,25 @@ import org.gradle.api.Task
 import org.gradle.api.provider.Property
 
 /**
- * `dev.ktrs`: exports the Kotlin compilation model of the build for ktrs and runs `ktrs check`.
+ * `dev.kestrel`: exports the Kotlin compilation model of the build for kestrel and runs `kestrel check`.
  *
  * Apply it to the root project:
  * <pre>
- * plugins { id("dev.ktrs") version "0.1.1" }
+ * plugins { id("dev.kestrel") version "0.1.1" }
  * // By default, downloads the matching GitHub Release binary (plugin version).
- * ktrs { version = "0.1.1"; repository = "agatan/ktrs" } // optional overrides
- * // ktrs { binary = "/path/to/ktrs" } or -Pktrs.bin=... bypasses downloading.
+ * kestrel { version = "0.1.1"; repository = "agatan/kestrel" } // optional overrides
+ * // kestrel { binary = "/path/to/kestrel" } or -Pkestrel.bin=... bypasses downloading.
  * </pre>
- * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections, `-Pktrs.typesOnly`
+ * Tasks: `kestrelCheck` (type check + lint, `-Pkestrel.fix` applies auto-corrections, `-Pkestrel.typesOnly`
  * skips the lint and leaves the detekt tasks out of the model: the exit code is then kotlinc's
- * verdict alone, `-Pktrs.baseRef=origin/main` lets custom rules compare with a git revision) and
- * `ktrsModel`
- * (writes build/ktrs/model.json, `-Pktrs.out=` for another path).
- * Download credentials: Gradle property `ktrs.githubToken`, then `gpr.key`, then environment
+ * verdict alone, `-Pkestrel.baseRef=origin/main` lets custom rules compare with a git revision) and
+ * `kestrelModel`
+ * (writes build/kestrel/model.json, `-Pkestrel.out=` for another path).
+ * Download credentials: Gradle property `kestrel.githubToken`, then `gpr.key`, then environment
  * `GITHUB_TOKEN`. Private releases require a PAT with repo read access. Verified binaries are
- * cached in Gradle user home under caches/ktrs/&lt;version&gt;/&lt;target&gt;/ktrs. Downloading only
- * happens during `ktrsCheck`, never during configuration or model export. Resolve the plugin
- * itself from https://maven.pkg.github.com/agatan/ktrs in pluginManagement repositories, with
+ * cached in Gradle user home under caches/kestrel/&lt;version&gt;/&lt;target&gt;/kestrel. Downloading only
+ * happens during `kestrelCheck`, never during configuration or model export. Resolve the plugin
+ * itself from https://maven.pkg.github.com/agatan/kestrel in pluginManagement repositories, with
  * GitHub username and a PAT with read:packages (and repo access for this private repository).
  *
  * For every Kotlin JVM compile task the model records the exact inputs kotlinc receives: source
@@ -38,27 +38,27 @@ import org.gradle.api.provider.Property
  * [SkipCompiledOutputs]). Classpath entries that are built by this build and are not the output
  * of an exported compilation (shadow jars, jars of generated classes, plain Java projects) are
  * built too, so that every compilation can be checked from a clean checkout (see
- * [ClasspathArtifacts]). `-Pktrs.skipGenerators` runs neither. Experimental: with
- * `ktrs { experimentalHeaders = true }` (or `-Pktrs.experimentalHeaders=true`) generators read
- * classes emitted by `ktrs headers` instead of compiled classes (see [KtrsHeaders]).
+ * [ClasspathArtifacts]). `-Pkestrel.skipGenerators` runs neither. Experimental: with
+ * `kestrel { experimentalHeaders = true }` (or `-Pkestrel.experimentalHeaders=true`) generators read
+ * classes emitted by `kestrel headers` instead of compiled classes (see [KestrelHeaders]).
  */
-class KtrsPlugin implements Plugin<Project> {
-    static final String EXTENSION = 'ktrs'
+class KestrelPlugin implements Plugin<Project> {
+    static final String EXTENSION = 'kestrel'
 
     @Override
     void apply(Project root) {
         if (root != root.rootProject) {
-            throw new GradleException("The dev.ktrs plugin must be applied to the root project, not ${root.path}")
+            throw new GradleException("The dev.kestrel plugin must be applied to the root project, not ${root.path}")
         }
-        def extension = root.extensions.create(EXTENSION, KtrsExtension)
-        extension.version.convention(KtrsInstaller.pluginVersion())
-        extension.repository.convention('agatan/ktrs')
+        def extension = root.extensions.create(EXTENSION, KestrelExtension)
+        extension.version.convention(KestrelInstaller.pluginVersion())
+        extension.repository.convention('agatan/kestrel')
         extension.experimentalHeaders.convention(false)
         root.allprojects { Project p -> registerModelPart(p) }
         registerModel(root)
         registerCheck(root, extension)
         SkipCompiledOutputs.configure(root)
-        KtrsHeaders.configure(root, extension)
+        KestrelHeaders.configure(root, extension)
     }
 
     /**
@@ -116,7 +116,7 @@ class KtrsPlugin implements Plugin<Project> {
     }
 
     static File partFile(Project p) {
-        new File(p.layout.buildDirectory.get().asFile, 'ktrs/model-part.json')
+        new File(p.layout.buildDirectory.get().asFile, 'kestrel/model-part.json')
     }
 
     /**
@@ -125,69 +125,69 @@ class KtrsPlugin implements Plugin<Project> {
      * graph is built), once its project is configured.
      */
     static void registerModelPart(Project p) {
-        def skipGenerators = p.providers.gradleProperty('ktrs.skipGenerators')
-        def typesOnly = p.providers.gradleProperty('ktrs.typesOnly')
-        p.tasks.register('ktrsModelPart', KtrsModelPartTask) { KtrsModelPartTask task ->
+        def skipGenerators = p.providers.gradleProperty('kestrel.skipGenerators')
+        def typesOnly = p.providers.gradleProperty('kestrel.typesOnly')
+        p.tasks.register('kestrelModelPart', KestrelModelPartTask) { KestrelModelPartTask task ->
             task.compilations.set(p.provider { p.tasks.matching { isKotlinJvmCompile(it) }.collect { CompilationInput.of(it) } })
             task.compilations.finalizeValueOnRead()
-            // With -Pktrs.typesOnly the detekt tasks are not looked at: a detekt setup whose
+            // With -Pkestrel.typesOnly the detekt tasks are not looked at: a detekt setup whose
             // inputs cannot be resolved does not fail the type check. The model says so
             // (`detektOmitted`).
             task.detekt.set(p.provider { typesOnly.isPresent() ? [] : p.tasks.matching { isDetektTask(it) }.collect { DetektInput.of(it) } })
             task.detekt.finalizeValueOnRead()
             task.skipGenerators.set(skipGenerators.map { true }.orElse(false))
             task.dependsOn { skipGenerators.isPresent() ? [] : ClasspathArtifacts.prerequisites(p) }
-            task.outputFile.set(p.layout.buildDirectory.file('ktrs/model-part.json'))
+            task.outputFile.set(p.layout.buildDirectory.file('kestrel/model-part.json'))
         }
     }
 
     static void registerModel(Project root) {
-        root.tasks.register('ktrsModel', KtrsModelTask) { KtrsModelTask task ->
+        root.tasks.register('kestrelModel', KestrelModelTask) { KestrelModelTask task ->
             task.group = 'verification'
-            task.description = 'Writes the Kotlin compilation model of the build for ktrs (build/ktrs/model.json).'
-            root.allprojects.each { p -> task.dependsOn("${p.path == ':' ? '' : p.path}:ktrsModelPart") }
+            task.description = 'Writes the Kotlin compilation model of the build for kestrel (build/kestrel/model.json).'
+            root.allprojects.each { p -> task.dependsOn("${p.path == ':' ? '' : p.path}:kestrelModelPart") }
             task.parts.set(root.provider { root.allprojects.collect { partFile(it) } })
             task.rootDir.set(root.projectDir.absolutePath)
             task.gradleVersion.set(root.gradle.gradleVersion)
-            task.detektOmitted.set(root.providers.gradleProperty('ktrs.typesOnly').map { true }.orElse(false))
-            task.outputPath.set(root.providers.gradleProperty('ktrs.out')
-                .orElse(root.layout.buildDirectory.file('ktrs/model.json').map { it.asFile.path }))
+            task.detektOmitted.set(root.providers.gradleProperty('kestrel.typesOnly').map { true }.orElse(false))
+            task.outputPath.set(root.providers.gradleProperty('kestrel.out')
+                .orElse(root.layout.buildDirectory.file('kestrel/model.json').map { it.asFile.path }))
         }
     }
 
-    static void registerCheck(Project root, KtrsExtension extension) {
+    static void registerCheck(Project root, KestrelExtension extension) {
         def providers = root.providers
-        root.tasks.register('ktrsCheck', KtrsCheckTask) { KtrsCheckTask task ->
+        root.tasks.register('kestrelCheck', KestrelCheckTask) { KestrelCheckTask task ->
             task.group = 'verification'
-            task.description = 'Type-checks and lints the project with ktrs.'
-            task.dependsOn('ktrsModel')
-            task.binary.set(providers.gradleProperty('ktrs.bin').orElse(extension.binary))
+            task.description = 'Type-checks and lints the project with kestrel.'
+            task.dependsOn('kestrelModel')
+            task.binary.set(providers.gradleProperty('kestrel.bin').orElse(extension.binary))
             task.version.set(extension.version)
             task.repository.set(extension.repository)
             task.rootDir.set(root.projectDir.absolutePath)
             task.gradleUserHome.set(root.gradle.gradleUserHomeDir.absolutePath)
-            task.fix.set(providers.gradleProperty('ktrs.fix').map { true }.orElse(false))
-            task.typesOnly.set(providers.gradleProperty('ktrs.typesOnly').map { true }.orElse(false))
-            task.baseRef.set(providers.gradleProperty('ktrs.baseRef'))
-            task.githubToken.set(providers.gradleProperty('ktrs.githubToken'))
+            task.fix.set(providers.gradleProperty('kestrel.fix').map { true }.orElse(false))
+            task.typesOnly.set(providers.gradleProperty('kestrel.typesOnly').map { true }.orElse(false))
+            task.baseRef.set(providers.gradleProperty('kestrel.baseRef'))
+            task.githubToken.set(providers.gradleProperty('kestrel.githubToken'))
             task.gprKey.set(providers.gradleProperty('gpr.key'))
             task.environmentToken.set(providers.environmentVariable('GITHUB_TOKEN'))
         }
     }
 
-    /** `-Pktrs.bin`, then `ktrs { binary }`, then the downloaded release binary. */
-    static String binary(Project root, KtrsExtension extension) {
-        def bin = root.findProperty('ktrs.bin') ?: extension.binary.orNull
-        if (!bin) bin = new KtrsInstaller().install(root, extension).absolutePath
+    /** `-Pkestrel.bin`, then `kestrel { binary }`, then the downloaded release binary. */
+    static String binary(Project root, KestrelExtension extension) {
+        def bin = root.findProperty('kestrel.bin') ?: extension.binary.orNull
+        if (!bin) bin = new KestrelInstaller().install(root, extension).absolutePath
         bin.toString()
     }
 }
 
 /**
  * Optional binary override, release version (defaults to plugin version), owner/repository, and
- * the experimental header opt-in (see [KtrsHeaders], default false).
+ * the experimental header opt-in (see [KestrelHeaders], default false).
  */
-abstract class KtrsExtension {
+abstract class KestrelExtension {
     abstract Property<String> getBinary()
     abstract Property<String> getVersion()
     abstract Property<String> getRepository()

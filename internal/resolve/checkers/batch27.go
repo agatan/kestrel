@@ -1,16 +1,16 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/multiple_defaults (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/multiple_defaults (kotlinc 2.4.21
 // FirMultipleDefaultsInheritedFromSupertypesChecker).
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // multipleDefaultsInheritedFromSupertypesChecker is FirMultipleDefaultsInheritedFromSupertypesChecker.
@@ -127,7 +127,7 @@ func checkMultipleDefaults(ctx *Context, d *DeclNode, class sema.ClassSymbol, fu
 	}
 }
 
-// ---- crates/ktrs_resolve/src/checkers/declaration/extension_shadowed (kotlinc 2.4.21
+// ---- crates/kestrel_resolve/src/checkers/declaration/extension_shadowed (kotlinc 2.4.21
 // FirExtensionShadowedByMemberChecker).
 
 // extensionShadowedByMemberChecker is FirExtensionShadowedByMemberChecker.

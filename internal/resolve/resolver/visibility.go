@@ -4,8 +4,8 @@ package resolver
 // classifiers referenced in types, FirImportsChecker.isVisible).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // CallableVisibility is the declared or resolved visibility of a callable.

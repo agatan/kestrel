@@ -1,7 +1,7 @@
 package lint
 
 // The detekt complexity rules without type resolution and the detekt-metrics parts they use:
-// ports of crates/ktrs_lint/src/rules/detekt/complexity, themselves ports of
+// ports of crates/kestrel_lint/src/rules/detekt/complexity, themselves ports of
 // detekt-rules-complexity and detekt-metrics (Copyright detekt contributors, Apache License
 // 2.0). Modified: translated to Rust, then to Go.
 
@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // nameAsSafeName is KtNamedDeclaration.nameAsSafeName as text.

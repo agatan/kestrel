@@ -2,17 +2,17 @@ package library
 
 // Port of FirJvmBuiltinsSymbolProvider (FirJvmClasspathBuiltinSymbolProvider, then
 // FirFallbackBuiltinSymbolProvider) and AbstractFirBuiltinSymbolProvider's package fragments
-// (BuiltInsPackageFragmentWrapper) via crates/ktrs_resolve/src/library/builtins.rs.
+// (BuiltInsPackageFragmentWrapper) via crates/kestrel_resolve/src/library/builtins.rs.
 
 import (
 	"fmt"
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // builtinsPackages is StandardClassIds.builtInsPackages.

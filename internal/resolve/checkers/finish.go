@@ -1,7 +1,7 @@
 package checkers
 
 // The end of the checker stage: port of finish_file / check_files of
-// crates/ktrs_resolve/src/checkers/mod.rs.
+// crates/kestrel_resolve/src/checkers/mod.rs.
 
 import (
 	"cmp"
@@ -11,10 +11,10 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // FinishFile is the final diagnostics of a file from all phases: effective severity

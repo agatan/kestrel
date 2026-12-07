@@ -1,11 +1,11 @@
 #!/bin/sh
-# Time Profiler trace (xctrace) of one `ktrs check` of a workload; exports the time-profile table
+# Time Profiler trace (xctrace) of one `kestrel check` of a workload; exports the time-profile table
 # to <out>.xml for xsum.py. Run it under scripts/heavy.sh; profile runs are not benchmark runs.
 # Usage: profile.sh <binary> <workload> <out-prefix> [cold|unchanged|body]
 set -eu
 bin=$1; w=$2; out=$3; sc=${4:-cold}
 here=$(cd "$(dirname "$0")" && pwd)
-rm -rf "$w/build/ktrs/go-cache" "$out.trace"
+rm -rf "$w/build/kestrel/go-cache" "$out.trace"
 case $sc in
   cold) ;;
   unchanged) "$bin" check "$w" > /dev/null 2>&1 || true ;;

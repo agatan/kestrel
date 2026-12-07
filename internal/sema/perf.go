@@ -5,10 +5,10 @@ import (
 	"io"
 	"unsafe"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
-// typeCensus splits the type table (KTRS_PERF_COUNTERS) into the types of inference variables
+// typeCensus splits the type table (KESTREL_PERF_COUNTERS) into the types of inference variables
 // (type variables and stub types), the types that contain one (not through a captured type,
 // whose constructor stays global), captured types, and the rest: the share a table local to
 // inference would take off the global one.

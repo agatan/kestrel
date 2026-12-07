@@ -2,15 +2,15 @@ package firjava
 
 // Port of SignatureUtils.kt (computeJvmDescriptor), JvmBuiltInsSignatures.kt, the renamed
 // built-ins of SpecialGenericSignatures.kt and BuiltinSpecialProperties.kt via
-// crates/ktrs_resolve/src/java/jvm_signatures.rs. The signature tables are generated
+// crates/kestrel_resolve/src/java/jvm_signatures.rs. The signature tables are generated
 // (jvmbuiltins_gen.go).
 
 import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // InternalName is ClassId.internalName (JvmClassName.internalNameByClassId(mapKotlinToJava(...)

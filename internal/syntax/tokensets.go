@@ -1,6 +1,6 @@
 package syntax
 
-// Token sets of crates/ktrs_syntax/src/parsing/{kotlin,expression}_parsing.rs, extracted by a script.
+// Token sets of crates/kestrel_syntax/src/parsing/{kotlin,expression}_parsing.rs, extracted by a script.
 
 var (
 	VAL_VAR                                                                = NewTokenSet(VAL_KEYWORD, VAR_KEYWORD)

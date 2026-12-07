@@ -1,14 +1,14 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/jvm_annotations (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/jvm_annotations (kotlinc 2.4.21
 // FirJvmFieldApplicabilityChecker, FirJvmStaticChecker).
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 var (

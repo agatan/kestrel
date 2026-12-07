@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 func init() {

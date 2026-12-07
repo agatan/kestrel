@@ -1,5 +1,5 @@
 // Package semantic is the rule-facing semantic model of one Kotlin file (port of the
-// ktrs_semantic crate): resolved calls, expression types, declared symbols, smart casts and
+// kestrel_semantic crate): resolved calls, expression types, declared symbols, smart casts and
 // compiler diagnostics, addressed by CST node. The resolver implements Backend; rules use the
 // Semantic view with its Type, Symbol and Call wrappers. Names follow the Analysis API.
 package semantic
@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // TypeHandle is an opaque type handle, valid for the backend that produced it.

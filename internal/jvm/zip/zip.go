@@ -1,4 +1,4 @@
-// Package zip reads jars through a read-only memory mapping (port of crates/ktrs_jvm/src/zip.rs).
+// Package zip reads jars through a read-only memory mapping (port of crates/kestrel_jvm/src/zip.rs).
 // Opening parses only the end-of-central-directory record and the central directory into a
 // NameIndex; entry data is located and inflated on demand.
 //

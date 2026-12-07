@@ -11,7 +11,7 @@ import (
 	"hash/maphash"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
 var (

@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // ktlintRuleSet is the ktlint wrapper's rule set id (detekt 2.0; 1.x: Detekt1Formatting).
@@ -275,10 +275,10 @@ func ktLeavesBackwardsIncludingSelf(t *Tree, id NodeID, yield func(NodeID) bool)
 func isUnicodeWhiteSpace(r rune) bool { return unicode.Is(unicode.White_Space, r) }
 
 // emulatesDetekt1 is detekt1::emulates_1x: the config is read as detekt 1.x with
-// detekt-formatting (ktlint 0.50.0) does (the root marker key ktrs-detekt1).
+// detekt-formatting (ktlint 0.50.0) does (the root marker key kestrel-detekt1).
 func emulatesDetekt1(cfg *Config) bool {
 	for cfg.Parent() != nil {
 		cfg = cfg.Parent()
 	}
-	return cfg.Bool("ktrs-detekt1", false)
+	return cfg.Bool("kestrel-detekt1", false)
 }

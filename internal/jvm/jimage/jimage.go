@@ -1,5 +1,5 @@
 // Package jimage reads the JDK runtime image ($JAVA_HOME/lib/modules), which kotlinc reads
-// through the jrt: file system for JDK 9+: the port of crates/ktrs_jvm/src/jimage.rs,
+// through the jrt: file system for JDK 9+: the port of crates/kestrel_jvm/src/jimage.rs,
 // implemented from the documented layout.
 //
 //	header   u4 magic 0xCAFEDADA, u4 version (major << 16 | minor), u4 flags,
@@ -29,8 +29,8 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/zip"
 )
 
 const (

@@ -2,33 +2,33 @@ package harness
 
 // The everyday-error corpus (testdata/everyday, see its README.md): self-written Kotlin files
 // with one everyday mistake each, and valid look-alikes, with the diagnostics of released
-// kotlinc 2.4.21 next to each case (scripts/everyday_expectations.sh). This test runs ktrs on
-// every case and measures how many of kotlinc's rejections and diagnostics ktrs reproduces.
+// kotlinc 2.4.21 next to each case (scripts/everyday_expectations.sh). This test runs kestrel on
+// every case and measures how many of kotlinc's rejections and diagnostics kestrel reproduces.
 //
 // It is a ratchet: testdata/everyday/KNOWN_GAPS.txt lists every current difference. The test
 // fails when a difference is not on the list (a regression, or a new case) and when a listed
 // difference is gone (the list must be shortened), so the numbers can only improve.
 //
 // Differences, per case:
-//   - missed: kotlinc reports it, ktrs does not (same factory at the same line:column).
-//   - extra: ktrs reports an error kotlinc does not report, in a case kotlinc rejects (the
+//   - missed: kotlinc reports it, kestrel does not (same factory at the same line:column).
+//   - extra: kestrel reports an error kotlinc does not report, in a case kotlinc rejects (the
 //     verdict is right, the diagnostic is not kotlinc's); or a warning in a valid case.
-//   - false-alarm: ktrs reports an error in a case kotlinc accepts.
+//   - false-alarm: kestrel reports an error in a case kotlinc accepts.
 //   - message: same factory and position, another first line of the message.
-//   - crash: ktrs fails with an internal error (the diagnostics of the case are not compared).
+//   - crash: kestrel fails with an internal error (the diagnostics of the case are not compared).
 //
 // kotlinc prints no warnings for a module with errors, so warnings are compared in valid cases
 // only.
 //
 // Environment:
-//   - KTRS_EVERYDAY_REPORT=1 prints the report (totals, per-kind table, missed factories ranked by
-//     number of cases); KTRS_EVERYDAY_OUT=<file> writes it to a file.
-//   - KTRS_EVERYDAY_FILTER=<substring of kind/name> runs a subset.
-//   - KTRS_EVERYDAY_DIR=<corpus root> measures another corpus of the same layout: the report is
+//   - KESTREL_EVERYDAY_REPORT=1 prints the report (totals, per-kind table, missed factories ranked by
+//     number of cases); KESTREL_EVERYDAY_OUT=<file> writes it to a file.
+//   - KESTREL_EVERYDAY_FILTER=<substring of kind/name> runs a subset.
+//   - KESTREL_EVERYDAY_DIR=<corpus root> measures another corpus of the same layout: the report is
 //     produced, nothing is compared with a list.
-//   - KTRS_EVERYDAY_DIFFS=<file> writes every current difference, one per line in the format of
+//   - KESTREL_EVERYDAY_DIFFS=<file> writes every current difference, one per line in the format of
 //     KNOWN_GAPS.txt (to compare two runs).
-//   - KTRS_EVERYDAY_BLESS=1 rewrites KNOWN_GAPS.txt from the current differences. It never adds a
+//   - KESTREL_EVERYDAY_BLESS=1 rewrites KNOWN_GAPS.txt from the current differences. It never adds a
 //     false-alarm or a crash: those are added by hand, after a look at the case.
 
 import (
@@ -42,12 +42,12 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/checkers"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/checkers"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 const knownGaps = "KNOWN_GAPS.txt"
@@ -260,11 +260,11 @@ func loadEverydayCases(t *testing.T, root string) []everydayCase {
 	return cases
 }
 
-// everydaySettings: ktrs runs as the kotlinc release the expectations come from (baseline 2.4.21
+// everydaySettings: kestrel runs as the kotlinc release the expectations come from (baseline 2.4.21
 // of scripts/everyday_expectations.sh: language version, positions and checker behavior).
 var everydaySettings = &checkers.DiagnosticSettings{CompilerVersion: checkers.CompilerVersion{Major: 2, Minor: 4, Patch: 21}, HasCompilerVersion: true}
 
-// runEveryday is the diagnostics of ktrs for a case (one module over kotlin-stdlib and the JDK;
+// runEveryday is the diagnostics of kestrel for a case (one module over kotlin-stdlib and the JDK;
 // diagnostics without a range are not reported), or the internal error.
 func runEveryday(c everydayCase, classpath []string) (out everydayDiagnostics, err error) {
 	defer func() {
@@ -290,7 +290,7 @@ func runEveryday(c everydayCase, classpath []string) (out everydayDiagnostics, e
 	if err != nil {
 		return nil, err
 	}
-	// As `ktrs check`: header phases, then the bodies with each file's checkers run as soon as
+	// As `kestrel check`: header phases, then the bodies with each file's checkers run as soon as
 	// its bodies are resolved.
 	resolver.RunHeaderPhases(p.Resolver)
 	phase := body.CreatePhase(p.Resolver)
@@ -479,7 +479,7 @@ func everydayReport(cases []everydayCase, results []everydayDiagnostics, errs []
 				case !ok:
 					tally(extra, k.factory, c.id)
 				case expected != actual[k]:
-					messages = append(messages, fmt.Sprintf("%s: %s\n    kotlinc: %s\n    ktrs:    %s", c.id, k, expected, actual[k]))
+					messages = append(messages, fmt.Sprintf("%s: %s\n    kotlinc: %s\n    kestrel:    %s", c.id, k, expected, actual[k]))
 				}
 			}
 		}
@@ -506,7 +506,7 @@ func everydayReport(cases []everydayCase, results []everydayDiagnostics, errs []
 	var b strings.Builder
 	t := total
 	fmt.Fprintf(&b, "everyday corpus: %d cases kotlinc rejects, %d cases kotlinc accepts\n", t.errorCases, t.validCases)
-	fmt.Fprintf(&b, "verdict recall (kotlinc rejects, ktrs reports an error): %d/%d = %s\n", t.rejected, t.errorCases, percent(t.rejected, t.errorCases))
+	fmt.Fprintf(&b, "verdict recall (kotlinc rejects, kestrel reports an error): %d/%d = %s\n", t.rejected, t.errorCases, percent(t.rejected, t.errorCases))
 	fmt.Fprintf(&b, "  with at least one of kotlinc's errors: %d/%d = %s\n", t.rejectedMatching, t.errorCases, percent(t.rejectedMatching, t.errorCases))
 	fmt.Fprintf(&b, "diagnostic recall (same factory at the same line:column): %d/%d = %s\n", t.matchedErrors, t.expectedErrors, percent(t.matchedErrors, t.expectedErrors))
 	fmt.Fprintf(&b, "  with the same message: %d/%d = %s\n", t.sameMessage, t.matchedErrors, percent(t.sameMessage, t.matchedErrors))
@@ -566,7 +566,7 @@ func everydayReport(cases []everydayCase, results []everydayDiagnostics, errs []
 	for _, section := range []struct {
 		title string
 		lines []string
-	}{{"cases kotlinc rejects and ktrs accepts", notRejected}, {"errors with another message", messages}, {"false alarms (errors in valid cases)", falseAlarms}, {"crashes", crashes}} {
+	}{{"cases kotlinc rejects and kestrel accepts", notRejected}, {"errors with another message", messages}, {"false alarms (errors in valid cases)", falseAlarms}, {"crashes", crashes}} {
 		fmt.Fprintf(&b, "\n%s (%d):\n", section.title, len(section.lines))
 		for _, l := range section.lines {
 			fmt.Fprintf(&b, "  %s\n", l)
@@ -589,7 +589,7 @@ func jdkImage() string {
 }
 
 func TestEverydayCorpus(t *testing.T) {
-	root := os.Getenv("KTRS_EVERYDAY_DIR")
+	root := os.Getenv("KESTREL_EVERYDAY_DIR")
 	if root == "" {
 		repo, err := RepoRoot()
 		if err != nil {
@@ -597,16 +597,16 @@ func TestEverydayCorpus(t *testing.T) {
 		}
 		root = filepath.Join(repo, "testdata", "everyday")
 	}
-	filter := os.Getenv("KTRS_EVERYDAY_FILTER")
-	bless := os.Getenv("KTRS_EVERYDAY_BLESS") != ""
+	filter := os.Getenv("KESTREL_EVERYDAY_FILTER")
+	bless := os.Getenv("KESTREL_EVERYDAY_BLESS") != ""
 	if bless && filter != "" {
-		t.Fatal("KTRS_EVERYDAY_BLESS rewrites the whole list: do not combine it with KTRS_EVERYDAY_FILTER")
+		t.Fatal("KESTREL_EVERYDAY_BLESS rewrites the whole list: do not combine it with KESTREL_EVERYDAY_FILTER")
 	}
 	selected := func(id string) bool { return filter == "" || strings.Contains(id, filter) }
 
 	jars, jdk := KotlinLibraryJars(), jdkImage()
 	if len(jars) == 0 || jdk == "" {
-		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
 			t.Fatal("the everyday corpus needs kotlin-stdlib 2.4.21 in the Gradle cache and a JDK (JAVA_HOME)")
 		}
 		t.Skip("no kotlin-stdlib 2.4.21 in the Gradle cache or no JDK (JAVA_HOME)")
@@ -629,10 +629,10 @@ func TestEverydayCorpus(t *testing.T) {
 	}
 
 	text := everydayReport(cases, results, errs)
-	if os.Getenv("KTRS_EVERYDAY_REPORT") != "" {
+	if os.Getenv("KESTREL_EVERYDAY_REPORT") != "" {
 		fmt.Println(text)
 	}
-	if out := os.Getenv("KTRS_EVERYDAY_OUT"); out != "" {
+	if out := os.Getenv("KESTREL_EVERYDAY_OUT"); out != "" {
 		if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -652,7 +652,7 @@ func TestEverydayCorpus(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
-	if out := os.Getenv("KTRS_EVERYDAY_DIFFS"); out != "" {
+	if out := os.Getenv("KESTREL_EVERYDAY_DIFFS"); out != "" {
 		var b strings.Builder
 		for _, l := range sortedSet(current) {
 			b.WriteString(l + "\n")
@@ -661,7 +661,7 @@ func TestEverydayCorpus(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if os.Getenv("KTRS_EVERYDAY_DIR") != "" {
+	if os.Getenv("KESTREL_EVERYDAY_DIR") != "" {
 		return
 	}
 
@@ -764,6 +764,6 @@ func TestEverydayCorpus(t *testing.T) {
 		}
 	}
 	if failure.Len() > 0 {
-		t.Fatalf("%s\nSee testdata/everyday/README.md (KTRS_EVERYDAY_BLESS=1 rewrites the list, except false alarms and crashes).", failure.String())
+		t.Fatalf("%s\nSee testdata/everyday/README.md (KESTREL_EVERYDAY_BLESS=1 rewrites the list, except false alarms and crashes).", failure.String())
 	}
 }

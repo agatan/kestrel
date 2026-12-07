@@ -1,7 +1,7 @@
 package metadata
 
 // Port of core/metadata.jvm/src/org/jetbrains/kotlin/metadata/jvm/deserialization/BitEncoding.kt
-// (Kotlin project, Apache License 2.0) via crates/ktrs_jvm/src/metadata/bit_encoding.rs:
+// (Kotlin project, Apache License 2.0) via crates/kestrel_jvm/src/metadata/bit_encoding.rs:
 // decoding of the d1 strings of @kotlin.Metadata into protobuf bytes.
 
 import (

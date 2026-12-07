@@ -1,16 +1,16 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/supertypes (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/supertypes (kotlinc 2.4.21
 // FirSupertypesChecker, FirPrimaryConstructorSuperTypeChecker, FirSealedSupertypeChecker,
 // FirDelegationInInterfaceSyntaxChecker, FirDelegateFieldTypeMismatchChecker).
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 var javaRecordClassId = sema.ParseClassId("java/lang/Record")

@@ -1,7 +1,7 @@
 package checkers
 
 // Warning-related compiler arguments: port of DiagnosticSettings of
-// crates/ktrs_resolve/src/checkers/factory.rs (AbstractKtDiagnosticFactory.getEffectiveSeverity,
+// crates/kestrel_resolve/src/checkers/factory.rs (AbstractKtDiagnosticFactory.getEffectiveSeverity,
 // FirSuppressedDiagnosticsCheckers and the reporting rules of kotlinc's CLI).
 
 import (
@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // WarningLevel is a level of -Xwarning-level=NAME:level.
@@ -36,7 +36,7 @@ func (v CompilerVersion) less(o CompilerVersion) bool {
 	return v.Patch < o.Patch
 }
 
-// PortedCompiler is the compiler release ktrs ports (DiagnosticSettings.CompilerVersion unset).
+// PortedCompiler is the compiler release kestrel ports (DiagnosticSettings.CompilerVersion unset).
 var PortedCompiler = CompilerVersion{2, 4, 21}
 
 // ParseCompilerVersion reads `major.minor[.patch][-suffix]` (false: not a version).

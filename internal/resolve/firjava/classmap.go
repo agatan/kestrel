@@ -1,10 +1,10 @@
 // Package firjava is the Java support of the resolver: a port of compiler/fir/fir-jvm
 // (org.jetbrains.kotlin.fir.java) and the shared Java loading code of
 // core/compiler.common.jvm (org.jetbrains.kotlin.load.java) of kotlinc 2.4.21 (Kotlin project,
-// Apache License 2.0), via crates/ktrs_resolve/src/java.
+// Apache License 2.0), via crates/kestrel_resolve/src/java.
 package firjava
 
-// Port of JavaToKotlinClassMap.kt via crates/ktrs_resolve/src/java/class_map.rs. The
+// Port of JavaToKotlinClassMap.kt via crates/kestrel_resolve/src/java/class_map.rs. The
 // FqNameUnsafe-keyed maps of upstream are keyed by FqName (there are no unsafe names).
 
 import (
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // PlatformMutabilityMapping is JavaToKotlinClassMap.PlatformMutabilityMapping.

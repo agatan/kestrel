@@ -1,6 +1,6 @@
-# ktrs architecture
+# kestrel architecture
 
-ktrs is a Go reimplementation of the Kotlin K2 compiler frontend (parse → resolve →
+kestrel is a Go reimplementation of the Kotlin K2 compiler frontend (parse → resolve →
 diagnose) plus a lint engine, built to type-check and lint large Gradle projects in CI at a
 fraction of kotlinc's cost. Code generation stays with the real kotlinc.
 
@@ -37,14 +37,14 @@ The test data is vendored, unmodified, in `third_party/kotlin` (upstream paths, 
 default, and `KOTLIN_REPO` points them at another checkout.
 
 The checker suite (`internal/conformance`, `TestCheckersConformance`) runs every case in-process
-(`KTRS_CONFORMANCE_JOBS` cases at once) and compares the result line by line with the committed
+(`KESTREL_CONFORMANCE_JOBS` cases at once) and compares the result line by line with the committed
 report `internal/conformance/testdata/checkers.txt`; the scored diagnostic factories are listed
 in `testdata/scored_factories.txt`. The harness shares one library session per (classpath,
 language version) across the cases, so binary dependencies are deserialized once.
 
 ## Packages
 
-One Go module, `github.com/agatan/ktrs`; `cmd/ktrs` is the executable, everything else is under
+One Go module, `github.com/agatan/kestrel`; `cmd/kestrel` is the executable, everything else is under
 `internal/`. (Until 2026-12 this was a Rust workspace; [GO_REWRITE.md](GO_REWRITE.md) maps the
 former crates to these packages.)
 
@@ -65,7 +65,7 @@ former crates to these packages.)
   (`inference`), body resolution and its pipeline (`body`), data flow (`dfa`), checkers
   (`checkers`), compiler plugins (`resolver/plugins*.go`); ports of compiler/fir/* and
   compiler/resolution.common.
-- `internal/project` — Gradle model (`dev.ktrs` Gradle plugin export: Kotlin compile
+- `internal/project` — Gradle model (`dev.kestrel` Gradle plugin export: Kotlin compile
   tasks and detekt tasks) → sessions; the language feature table (`project/data`).
 - `internal/lint` — lint engine (detekt config/suppression/reporting semantics), rule ports of
   detekt rule sets and the ktlint wrapper, custom YAML/JS rules.
@@ -74,7 +74,7 @@ former crates to these packages.)
 - `internal/conformance` — reader for upstream diagnostic test data and the conformance runner.
 - `internal/check`, `internal/cli` — `check [project-dir]` (type check + lint of the exported
   model, incremental cache) and `lint <paths>` (no project). The model comes from the Gradle task
-  `ktrsCheck`/`ktrsModel`.
+  `kestrelCheck`/`kestrelModel`.
 - `internal/harness` — shared test harness (library jars, project setup) and the
   integration tests, including the everyday-error corpus (`testdata/everyday`).
 
@@ -97,7 +97,7 @@ absent in older models, which keep the detekt 2 reading).
   `detekt` task skips it), renamed `ContextReceiverListWrapping` to `ContextParameterListWrapping`,
   dropped `ConditionWrapping`, and dropped the per-rule `autoCorrect` setting (ktlint rules always
   correct under auto-correction). Its shaded ktlint is unchanged. Its new rules are not ported:
-  when active, `ktrs check` and `ktrs lint` warn and do not check them.
+  when active, `kestrel check` and `kestrel lint` warn and do not check them.
 - detekt 1.x (`detekt1.go`): the default config of 1.23.8 (`detekt1_default_config.yml`), plus the
   `formatting` rule set of `detekt1_formatting_config.yml` when `detekt-formatting` is on the
   task's plugin classpath (without it no formatting rule runs, as in detekt 1.x). The ported rules
@@ -110,10 +110,10 @@ absent in older models, which keep the detekt 2 reading).
   apply. The build fails when the weighted number of findings of a task exceeds `build.maxIssues`
   (`build.weights`, `build.excludeCorrectable`). 1.x rules that detekt 2 removed
   (`PreferToOverPairSyntax`, `UnnecessaryAnnotationUseSiteTarget`,
-  `formatting:DiscouragedCommentLocation`) are not implemented: when active, `ktrs check` warns
+  `formatting:DiscouragedCommentLocation`) are not implemented: when active, `kestrel check` warns
   once and does not check them. Where a 1.23.8 rule (or ktlint 0.50 under `formatting`) behaves
   differently from the ported 2.0 rule and is deterministic about it, the port emulates 1.23.8
-  under a 1.x config: `Detekt1EffectiveConfig` puts the marker `ktrs-detekt1` in the config,
+  under a 1.x config: `Detekt1EffectiveConfig` puts the marker `kestrel-detekt1` in the config,
   rules ask `emulatesDetekt1(config)` (NoNameShadowing with K1's NAME_SHADOWING,
   UnsafeCallOnNullableType, MapGetWithNotNullAssertionOperator, DoubleMutabilityForCollection,
   UnnecessaryAbstractClass, the untyped UnusedPrivateProperty, ReturnFromFinally,
@@ -122,19 +122,19 @@ absent in older models, which keep the detekt 2 reading).
   (libraries and stdlib of Kotlin 2.2+, metadata > 2.1), does not apply compiler plugins
   (all-open) or treats JSpecify annotations as warnings.
 
-`ktrs lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting);
+`kestrel lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting);
 `--detekt-version 2.0.0-alpha.7` selects the alpha.7 defaults (the default is alpha.6).
 
 What a user of detekt 1.x sees: on a project compiled with Kotlin 2.2 or newer, detekt 1.23.8 cannot
 resolve the stdlib or any library, so its type-resolution rules (`detektMain`/`detektTest`) skip
 findings that need those types and report some wrong ones (UnreachableCode and
 RedundantSuspendModifier after calls it cannot resolve); its plain `detekt` task runs no
-type-resolution rule at all. `ktrs check` resolves everything and therefore reports more
+type-resolution rule at all. `kestrel check` resolves everything and therefore reports more
 type-resolution findings than the project's detekt (on the public corpus: Exposed 1,638 extra and 184
 missed of 594, ktor-openapi-tools 32 / 9 of 20; `scripts/public_corpus/projects.tsv`). Those
 differences are detekt 1.23's analysis gaps, not configuration differences; a project that wants
-its current pass/fail disables those rules for ktrs in `ktrs.yml` (a detekt baseline does not help:
-detekt 1.23 never reported these findings, and ktrs reads baselines but does not create them).
+its current pass/fail disables those rules for kestrel in `kestrel.yml` (a detekt baseline does not help:
+detekt 1.23 never reported these findings, and kestrel reads baselines but does not create them).
 
 ## Global data model
 
@@ -154,18 +154,18 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
   resolve any body (e.g. to compute an implicit return type) without locking the file.
   Each resolution clones the raw arena (`WithPrivateBody`) and the published copy is kept in
   the body phase (`FileBodies`) as long as the phase lives, which is until the typed lint of
-  `ktrs check` is done. In the pipelined check a file's function, constructor and anonymous
+  `kestrel check` is done. In the pipelined check a file's function, constructor and anonymous
   initializer bodies, raw and resolved, are released once its checkers and typed lint ran;
   the bodies other files read later stay, readers hold a lease (`AcquireBody`), and a
   released body read again panics (`internal/resolve/body/evict.go`).
 - The calls, constraint systems and flows a transformer makes come from slabs it takes from
   a free list and resets after each top-level declaration and when it is done
   (`internal/resolve/body/arenas.go`): nothing may keep a pointer to them past that
-  (`KTRS_ARENA_POISON=1` checks it).
+  (`KESTREL_ARENA_POISON=1` checks it).
 
 ## Pipeline (mirrors FirResolvePhase)
 
-1. Load project model (Gradle plugin `dev.ktrs` in `gradle-plugin/`; cached by hash of
+1. Load project model (Gradle plugin `dev.kestrel` in `gradle-plugin/`; cached by hash of
    build files). One *module session* per Kotlin compilation (main, test, testFixtures...)
    with its sources, classpath, friend paths, language settings, plugins. Classpath entries
    that are outputs of another compilation are replaced by that compilation's source session
@@ -186,8 +186,8 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
 Parallelism uses goroutines at file granularity. Results are deterministic: diagnostics are sorted
 by (file, offset, id) before output.
 
-`ktrs check` is incremental (`internal/check`: `check.go`, `cache.go`; cache in
-`<project>/build/ktrs/go-cache/`): each session has a fingerprint (ktrs executable, JDK image,
+`kestrel check` is incremental (`internal/check`: `check.go`, `cache.go`; cache in
+`<project>/build/kestrel/go-cache/`): each session has a fingerprint (kestrel executable, JDK image,
 compilation settings, source contents, binary classpath metadata, and what it can see of the declarations of its dependencies and
 friends, transitively: members, classes, type aliases and imports by the names it mentions,
 `abi.go`), and each linted file a key (task group settings incl.
@@ -211,39 +211,39 @@ presets (kotlin-spring, kotlin-jpa, ...). Generated declarations are produced be
 and SUPERTYPES and are visible through the declared/nested scopes and the session provider.
 no-arg's frontend constructor is `@Deprecated(HIDDEN)` and therefore not generated.
 
-KSP-generated sources (e.g. the `module` extensions of Koin annotations) are not emulated: ktrs
+KSP-generated sources (e.g. the `module` extensions of Koin annotations) are not emulated: kestrel
 reads them from disk. KSP adds `build/generated/ksp/<sourceSet>/{kotlin,java}` to the compile
 task's sources, but the task's file list contains them only after `ksp<SourceSet>Kotlin` ran.
 The model export therefore records these directories (`kspOutputDirs`) for projects applying
-`com.google.devtools.ksp`, and ktrs lists their files every time it loads the model.
+`com.google.devtools.ksp`, and kestrel lists their files every time it loads the model.
 
 The same holds for the hand-written sources: a compilation's and a detekt task's `sources` are
 the files at export time, so a file added, removed or renamed afterwards would make a cached model
 stale. The export also records `sourceRoots` (a directory and the extensions listed there:
 `.kt` for Kotlin compilations, `.java` for their Java sources, `.kt`/`.kts` for detekt tasks),
 only for a source directory of the project's Java or Kotlin source sets whose patterns and the
-task's ktrs can replay (includes that select extensions; excludes of whole directory names,
+task's kestrel can replay (includes that select extensions; excludes of whole directory names,
 `**/NAME/**`, exported as `excludeDirs`), so that a filter matching no file today still applies
 to later files, and only when its listing at export time gives exactly the task's files there.
-Any other pattern keeps the static list. When it loads the model, ktrs replaces the files under
+Any other pattern keeps the static list. When it loads the model, kestrel replaces the files under
 those roots by a fresh listing (Gradle's default excludes such as `.git` and `.#*` skipped; links
 followed, every alias of a directory listed, a link back into the current path not) and keeps
 the other files of `sources`.
 Models without `sourceRoots` (older plugins) use `sources` as they are.
 
-The `ktrs` CLI never starts Gradle or KSP itself, and `ktrs check` has no option to generate
-sources. Generation is the job of the Gradle task: `./gradlew ktrsCheck` runs the source
+The `kestrel` CLI never starts Gradle or KSP itself, and `kestrel check` has no option to generate
+sources. Generation is the job of the Gradle task: `./gradlew kestrelCheck` runs the source
 generators (the build dependencies of the compile tasks' sources, KSP included) before it exports
-the model and calls `ktrs check`; `-Pktrs.skipGenerators` skips them. After an edit that changes
-what KSP generates, re-run `ktrsCheck` (or the `ksp<SourceSet>Kotlin` task); `ktrs check` alone
+the model and calls `kestrel check`; `-Pkestrel.skipGenerators` skips them. After an edit that changes
+what KSP generates, re-run `kestrelCheck` (or the `ksp<SourceSet>Kotlin` task); `kestrel check` alone
 reads whatever generated files are on disk, and references to declarations that were never
 generated are reported as unresolved, as kotlinc would without KSP.
 
 ## Experimental JVM declaration headers (removed)
 
-The former Rust implementation had an experimental `ktrs headers` command that wrote JVM
+The former Rust implementation had an experimental `kestrel headers` command that wrote JVM
 declaration headers (class files as kotlinc `-Xheader-mode` writes them) for the Gradle plugin's
-`experimentalHeaders` mode. The Go implementation does not have it: `ktrs headers` fails with an
+`experimentalHeaders` mode. The Go implementation does not have it: `kestrel headers` fails with an
 error. Its design and conformance numbers are in [HISTORY.md](HISTORY.md) and in git history
 before the cutover.
 

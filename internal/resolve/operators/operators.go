@@ -1,13 +1,13 @@
 // Package operators is OperatorFunctionChecks (OperatorFunctionChecks.kt of kotlinc 2.4.21,
-// Kotlin project, Apache License 2.0) via crates/ktrs_resolve/src/operator_checks.rs.
+// Kotlin project, Apache License 2.0) via crates/kestrel_resolve/src/operator_checks.rs.
 package operators
 
 import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // Diagnostic is OperatorDiagnostic.

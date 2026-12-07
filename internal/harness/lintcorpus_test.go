@@ -5,8 +5,8 @@ package harness
 // non-buildUpon mode, custom pattern and script rules. The reports are too large to commit
 // (about 40 MB each), so testdata/lint/corpus.txt pins per configuration the exit code, the
 // number of report lines, their SHA-256 and the findings per rule; until the cutover
-// (2026-12-02) the same reports were compared with the Rust ktrs. KTRS_LINT_BLESS=1 rewrites
-// the file after a deliberate change; KTRS_LINT_CORPUS_OUT=<dir> writes the full reports there
+// (2026-12-02) the same reports were compared with the Rust kestrel. KESTREL_LINT_BLESS=1 rewrites
+// the file after a deliberate change; KESTREL_LINT_CORPUS_OUT=<dir> writes the full reports there
 // to diff them across commits.
 
 import (
@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 // lintCorpusRoots are the corpora, relative to the repository root.
@@ -110,13 +110,13 @@ formatting:
   MaximumLineLength:
     active: true
 `)
-	// Custom rules: untyped pattern rules and scripts (typed ones are skipped by `ktrs lint`).
+	// Custom rules: untyped pattern rules and scripts (typed ones are skipped by `kestrel lint`).
 	rulesDir := filepath.Join(dir, "rules")
 	if err := os.Mkdir(rulesDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"ktrs-rules.yml": `ruleSet: project
+		"kestrel-rules.yml": `ruleSet: project
 scripts: ['*.js', '*.ts']
 rules:
   - id: NoThreadSleep
@@ -191,7 +191,7 @@ export default {
 	} {
 		write(filepath.Join("rules", name), text)
 	}
-	rules := filepath.Join(rulesDir, "ktrs-rules.yml")
+	rules := filepath.Join(rulesDir, "kestrel-rules.yml")
 	cases := [][]string{
 		{"--config", defaults, "--rules", rules},
 		{"--config", only, "--build-upon-default-config=false", "--rules", rules, "--format", "checkstyle"},
@@ -213,7 +213,7 @@ export default {
 		code, out := runLint(t, append(append([]string{"--base", repo}, c...), lintCorpusRoots...)...)
 		out = strings.ReplaceAll(out, dir, "$CONFIG")
 		args := strings.ReplaceAll(strings.Join(c, " "), dir, "$CONFIG")
-		if d := os.Getenv("KTRS_LINT_CORPUS_OUT"); d != "" {
+		if d := os.Getenv("KESTREL_LINT_CORPUS_OUT"); d != "" {
 			name := strings.NewReplacer("$CONFIG/", "", "/", "_", " ", "_", "-", "").Replace(args)
 			if err := os.WriteFile(filepath.Join(d, name+".txt"), []byte(out), 0o644); err != nil {
 				t.Fatal(err)
@@ -223,7 +223,7 @@ export default {
 	}
 	got := b.String()
 	path := filepath.Join(golden, "corpus.txt")
-	if os.Getenv("KTRS_LINT_BLESS") == "1" {
+	if os.Getenv("KESTREL_LINT_BLESS") == "1" {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ export default {
 			}
 		}
 		t.Errorf("corpus.txt differs from the digests of this run (lines above; none listed: same lines in another order or count)")
-		t.Log("KTRS_LINT_BLESS=1 rewrites testdata/lint/corpus.txt after a deliberate change")
+		t.Log("KESTREL_LINT_BLESS=1 rewrites testdata/lint/corpus.txt after a deliberate change")
 	}
 }
 

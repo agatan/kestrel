@@ -1,7 +1,7 @@
-// Package cli is the Go port of the ktrs command line (crates/ktrs/src/lib.rs): the same
+// Package cli is the Go port of the kestrel command line (crates/kestrel/src/lib.rs): the same
 // commands, flags, exit codes and output contracts. Commands whose pipeline is not ported yet
-// exit 2 with a reason on stderr (C5: a ktrs failure is never a silent pass); `ktrs check`
-// type-checks and lints (internal/check), `ktrs lint` lints without type resolution.
+// exit 2 with a reason on stderr (C5: a kestrel failure is never a silent pass); `kestrel check`
+// type-checks and lints (internal/check), `kestrel lint` lints without type resolution.
 package cli
 
 import (
@@ -10,35 +10,35 @@ import (
 	"os"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/check"
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/check"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
-// Version is the ktrs version (`[workspace.package] version` of Cargo.toml; a test keeps them equal).
+// Version is the kestrel version (`[workspace.package] version` of Cargo.toml; a test keeps them equal).
 const Version = "0.2.0"
 
 const usageText = `usage:
-  ktrs --version
+  kestrel --version
 
-  ktrs check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
+  kestrel check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
              [--detekt-task NAME[,NAME...]] [--base-ref GIT-REF] [--jdk-home DIR]
              [--builtin-rules LIST | --custom-only] [--detekt-config detekt.yml]
              [--baseline FILE] [--write-baseline FILE] [--fail-on-stale-baseline]
       Type-check (kotlinc's diagnostics) and lint (custom rules, with type resolution) a
-      Gradle project from its model (build/ktrs/model.json). ` + "`./gradlew ktrsCheck`" + ` (Gradle
-      plugin ` + "`dev.ktrs`" + ` on the root project) runs the source generators (KSP, ...), exports
-      the model and runs this; run ktrs check directly to re-check after edits. Custom rules:
-      ktrs-rules.yml next to detekt.yml (or at the project root). The lint follows the detekt
+      Gradle project from its model (build/kestrel/model.json). ` + "`./gradlew kestrelCheck`" + ` (Gradle
+      plugin ` + "`dev.kestrel`" + ` on the root project) runs the source generators (KSP, ...), exports
+      the model and runs this; run kestrel check directly to re-check after edits. Custom rules:
+      kestrel-rules.yml next to detekt.yml (or at the project root). The lint follows the detekt
       tasks of the model, or lints the compilations' sources when there are none.
       --builtin-rules  the built-in detekt/ktlint rules that run (default: builtinRules of
-                       ktrs.yml, else none): all, detekt, ktlint, rule sets (potential-bugs),
+                       kestrel.yml, else none): all, detekt, ktlint, rule sets (potential-bugs),
                        rules (style:MagicNumber), comma-separated, or none; --custom-only is none
       --detekt-config  the detekt config of every linted task (configures the custom rules too)
-      --baseline       the baseline of every linted task (ktrs's or detekt's format)
-      --write-baseline write the lint findings to this baseline (ktrs's format; detekt's XML for
+      --baseline       the baseline of every linted task (kestrel's or detekt's format)
+      --write-baseline write the lint findings to this baseline (kestrel's format; detekt's XML for
                        a .xml path); they are not reported
       --fail-on-stale-baseline  baseline entries that suppressed no finding fail the run (exit 1;
-                       also failOnStaleBaseline: true of ktrs.yml); for full runs only
+                       also failOnStaleBaseline: true of kestrel.yml); for full runs only
       --fix            write detekt/ktlint and custom rule auto-corrections to the files
                        (alias --auto-correct)
       --types-only     kotlinc's diagnostics only: skip the lint (alias --no-lint); the exit code
@@ -49,23 +49,23 @@ const usageText = `usage:
       --detekt-task    lint only these detekt tasks of the model, by name (detekt, detektMain)
                        or path (:app:detektMain), repeatable, to match what CI runs; the plain
                        detekt task lints without type resolution. Default: detektTasks of
-                       ktrs.yml, else every task with a classpath (or every task if none has one)
+                       kestrel.yml, else every task with a classpath (or every task if none has one)
       --base-ref       compare with this git revision (origin/main, a commit): custom rules'
                        new:/changed: matchers and ctx.base see each file's version there
       --jdk-home       the JDK whose classes resolve java.* references (default: JAVA_HOME,
-                       else the system's default JDK); without a JDK ktrs check exits 2
+                       else the system's default JDK); without a JDK kestrel check exits 2
 
-  ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
+  kestrel lint [--config detekt.yml] [--rules kestrel-rules.yml] [--build-upon-default-config[=true|false]]
             [--base dir] [--baseline FILE] [--format text|checkstyle] [--auto-correct]
             [--detekt-version 1.23.8] [--base-ref GIT-REF] [--builtin-rules LIST | --custom-only]
             [--write-baseline FILE] [--fail-on-stale-baseline] [--] <paths...>
       Lint files without a Gradle project: the custom rules, plus the built-in rules
-      --builtin-rules (or builtinRules of ktrs.yml in the base directory) selects, configured by
+      --builtin-rules (or builtinRules of kestrel.yml in the base directory) selects, configured by
       detekt's default config unless --config.
       --base dir is the project directory (path filters are relative to it; detekt.yml and
-      ktrs-rules.yml are looked up there);
+      kestrel-rules.yml are looked up there);
       --base-ref compares with a git revision (custom rules' new:/changed:, ctx.base).
-      --baseline reads a baseline (ktrs's or detekt's format): its findings are not reported;
+      --baseline reads a baseline (kestrel's or detekt's format): its findings are not reported;
       --write-baseline writes the findings to one; --fail-on-stale-baseline fails the run
       (exit 1) on baseline entries that suppressed no finding.
       --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does;
@@ -80,7 +80,7 @@ type Env struct {
 	Stderr io.Writer
 }
 
-// Run executes one ktrs command and returns the process exit code.
+// Run executes one kestrel command and returns the process exit code.
 func Run(env Env) int {
 	args := env.Args
 	if len(args) == 0 {
@@ -89,7 +89,7 @@ func Run(env Env) int {
 	switch args[0] {
 	case "--version", "-V", "version":
 		if len(args) == 1 {
-			fmt.Fprintf(env.Stdout, "ktrs %s\n", Version)
+			fmt.Fprintf(env.Stdout, "kestrel %s\n", Version)
 			return 0
 		}
 	case "check":
@@ -97,7 +97,7 @@ func Run(env Env) int {
 	case "lint":
 		return lintCommand(env, args[1:])
 	case "headers":
-		fmt.Fprintf(env.Stderr, "error: ktrs %s is not available in this version (the experimental command of the former Rust implementation, docs/GO_REWRITE.md)\n", args[0])
+		fmt.Fprintf(env.Stderr, "error: kestrel %s is not available in this version (the experimental command of the former Rust implementation, docs/GO_REWRITE.md)\n", args[0])
 		return 2
 	}
 	return usage(env)
@@ -136,7 +136,7 @@ type checkOptions struct {
 	// baseRef is --base-ref (nil: not given).
 	baseRef *string
 	jdkHome string
-	// builtinRules is --builtin-rules (--custom-only: none; nil: ktrs.yml's).
+	// builtinRules is --builtin-rules (--custom-only: none; nil: kestrel.yml's).
 	builtinRules  *lint.BuiltinRules
 	detektConfig  string
 	baseline      string
@@ -265,7 +265,7 @@ func checkCommand(env Env, args []string) int {
 		return notChecked(2)
 	}
 	if opts.baseRef != nil && *opts.baseRef == "" {
-		// As ktrs lint: an empty revision is an error, not "no base".
+		// As kestrel lint: an empty revision is an error, not "no base".
 		fmt.Fprintln(env.Stderr, `error: --base-ref "": not a git revision`)
 		return notChecked(2)
 	}
@@ -284,13 +284,13 @@ func checkCommand(env Env, args []string) int {
 	if dir == "" {
 		dir = "."
 	}
-	model := joinPath(dir, "build/ktrs/model.json")
+	model := joinPath(dir, "build/kestrel/model.json")
 	// Rust's `Path::exists()` is false on any metadata error (ENOTDIR for `check /dev/null`,
-	// EACCES, ...), and the Rust ktrs then reports the model as missing; the same message here
+	// EACCES, ...), and the Rust kestrel then reports the model as missing; the same message here
 	// keeps the two CLIs byte-identical. The reason is still visible: the path is printed.
 	if _, err := os.Stat(model); err != nil {
-		fmt.Fprintf(env.Stderr, "error: %s does not exist: export it with `./gradlew ktrsCheck` (Gradle plugin `dev.ktrs`) "+
-			"(runs the source generators, writes the model and runs ktrs check)\n", model)
+		fmt.Fprintf(env.Stderr, "error: %s does not exist: export it with `./gradlew kestrelCheck` (Gradle plugin `dev.kestrel`) "+
+			"(runs the source generators, writes the model and runs kestrel check)\n", model)
 		return notChecked(2)
 	}
 	baseRef := ""
@@ -303,7 +303,7 @@ func checkCommand(env Env, args []string) int {
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,
-// so `.` stays `./build/...` in messages, as the Rust ktrs prints it.
+// so `.` stays `./build/...` in messages, as the Rust kestrel prints it.
 func joinPath(dir, tail string) string {
 	if dir == "" || strings.HasSuffix(dir, "/") {
 		return dir + tail

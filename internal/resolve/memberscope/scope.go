@@ -2,7 +2,7 @@
 // FirContainingNamesAwareScope, FirTypeScope and the member scopes of
 // compiler/fir/semantics.api/src/org/jetbrains/kotlin/fir/scopes/** of kotlinc 2.4.21 (Kotlin
 // project, Apache License 2.0) with the Java member scopes of fir-jvm, via
-// crates/ktrs_resolve/src/scopes/member and crates/ktrs_resolve/src/java/{scopes,special,mapped,
+// crates/kestrel_resolve/src/scopes/member and crates/kestrel_resolve/src/java/{scopes,special,mapped,
 // jvm_signatures,sam,synthetic,raw_scope}.rs.
 //
 // Scopes are immutable after construction except for their per-name caches, live for the whole
@@ -15,9 +15,9 @@ package memberscope
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // Env is the use-site session as member scopes see it (FirSession and its components).

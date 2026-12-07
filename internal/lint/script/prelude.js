@@ -233,7 +233,7 @@ const semantic = {
 };
 
 // Fixes: ctx.fix builds edits, ctx.report(node, message, fix) takes one or an array of them.
-// Offsets are byte offsets, as node.range reports them; ktrs validates them.
+// Offsets are byte offsets, as node.range reports them; kestrel validates them.
 class FixEdit {
   constructor(start, end, text) { this.start = start; this.end = end; this.text = String(text); Object.freeze(this); }
 }

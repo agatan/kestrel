@@ -1,7 +1,7 @@
 package resolver
 
 // Compiler plugin support: the FIR extension points the emulated plugins use and their
-// registration per session. Port of crates/ktrs_resolve/src/plugins/{mod, predicates, allopen,
+// registration per session. Port of crates/kestrel_resolve/src/plugins/{mod, predicates, allopen,
 // noarg}.rs (kotlinc 2.4.21's FirExtensionRegistrar, FirExtensionService,
 // FirDeclarationGenerationExtension, FirStatusTransformerExtension,
 // FirRegisteredPluginAnnotations, DeclarationPredicate, FirPredicateBasedProviderImpl,
@@ -24,9 +24,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // Plugin ids of the `plugin:<id>:<option>=<value>` options.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Output gate for a performance change: runs the same sequence of `ktrs check` runs with a
+# Output gate for a performance change: runs the same sequence of `kestrel check` runs with a
 # baseline and a candidate binary on one workload and requires byte-identical stdout and exit
 # codes at every step, and, per binary, cached output equal to uncached output. Steps: cold,
 # unchanged (text, checkstyle, JSON), signature edit, body edit on top, the same uncached (text,
@@ -34,19 +34,19 @@ edit() { python3 -I "$here/edit.py" "$w" "$1" || exit 1; }
 
 for side in base cand; do
   if [ $side = base ]; then bin=$base; else bin=$cand; fi
-  rm -rf "$w/build/ktrs/go-cache"; run $side "$bin" cold
+  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" cold
   run $side "$bin" unchanged
   run $side "$bin" unchanged-cs --checkstyle
   run $side "$bin" unchanged-json --format=json
   edit sig; run $side "$bin" sig
   edit body; run $side "$bin" sigbody
-  rm -rf "$w/build/ktrs/go-cache"; run $side "$bin" sigbody-uncached
+  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" sigbody-uncached
   run $side "$bin" sigbody-cs --checkstyle
-  rm -rf "$w/build/ktrs/go-cache"; run $side "$bin" sigbody-cs-uncached --checkstyle
+  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" sigbody-cs-uncached --checkstyle
   run $side "$bin" sigbody-json --format=json
-  rm -rf "$w/build/ktrs/go-cache"; run $side "$bin" sigbody-json-uncached --format=json
+  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" sigbody-json-uncached --format=json
   edit sig; edit body; run $side "$bin" revert
-  rm -rf "$w/build/ktrs/go-cache"; run $side "$bin" revert-uncached
+  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" revert-uncached
 done
 if ! cmp -s "$o/edit-target.orig" "$target"; then echo "EDIT not reverted: $target"; fail=1; fi
 

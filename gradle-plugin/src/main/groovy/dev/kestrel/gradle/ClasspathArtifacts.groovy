@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -9,12 +9,12 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.compile.JavaCompile
 
 /**
- * Which files of a compile classpath ktrs reads from source, and which ones `ktrsCheck` builds.
+ * Which files of a compile classpath kestrel reads from source, and which ones `kestrelCheck` builds.
  *
- * ktrs analyzes every exported compilation (a Kotlin JVM compile task, with the Java sources of
+ * kestrel analyzes every exported compilation (a Kotlin JVM compile task, with the Java sources of
  * its source set) from source. On another compilation's classpath the files its source set
  * produces therefore need not exist: the model lists them as the compilation's `outputs`, and
- * ktrs replaces them by the compilation's sources. Every other classpath entry is read as a
+ * kestrel replaces them by the compilation's sources. Every other classpath entry is read as a
  * binary, so a task of this build that produces one has to run before the check.
  *
  * The rule, decided from Gradle's model and not from file names or locations:
@@ -28,7 +28,7 @@ import org.gradle.api.tasks.compile.JavaCompile
  * - a producer that is not a source set task of an exported compilation is a *prerequisite* of
  *   the check ([prerequisites]): a shadow or otherwise repackaged jar, a jar of generated
  *   classes, the classes or jar of a project without a Kotlin compilation (plain Java), ...
- *   `ktrsModelPart` depends on it, and Gradle builds it with whatever it needs.
+ *   `kestrelModelPart` depends on it, and Gradle builds it with whatever it needs.
  *
  * So nothing is compiled for a build whose classpaths only hold external libraries and source
  * set outputs, and exactly the artifacts kotlinc could not be replaced for are built otherwise.
@@ -97,22 +97,22 @@ class ClasspathArtifacts {
     static List<Task> prerequisites(Project project) {
         Map<Project, Set<String>> sourceSetTasks = [:]
         def analyzedFromSource = { Task t ->
-            KtrsPlugin.isKotlinJvmCompile(t) || t.name in sourceSetTasks.computeIfAbsent(t.project) { sourceSetTaskNames(it) }
+            KestrelPlugin.isKotlinJvmCompile(t) || t.name in sourceSetTasks.computeIfAbsent(t.project) { sourceSetTaskNames(it) }
         }
-        def prerequisites = project.tasks.matching { KtrsPlugin.isKotlinJvmCompile(it) }.collectMany { Task compile ->
+        def prerequisites = project.tasks.matching { KestrelPlugin.isKotlinJvmCompile(it) }.collectMany { Task compile ->
             Set<? extends Task> producers
             try {
                 producers = compile.libraries.buildDependencies.getDependencies(compile)
             } catch (Throwable e) {
-                // The model records the same failure for this compilation (KtrsModelPartTask
-                // #resolvedEntries) and `ktrs check` reports it as not checked: the other
+                // The model records the same failure for this compilation (KestrelModelPartTask
+                // #resolvedEntries) and `kestrel check` reports it as not checked: the other
                 // compilations of the build are still exported.
-                project.logger.warn("ktrs: the classpath of ${compile.path} cannot be resolved, its artifacts are not built: ${KtrsPlugin.rootCause(e)}")
+                project.logger.warn("kestrel: the classpath of ${compile.path} cannot be resolved, its artifacts are not built: ${KestrelPlugin.rootCause(e)}")
                 return []
             }
             producers.findAll { !analyzedFromSource(it) }
         }.unique()
-        if (prerequisites) project.logger.info("ktrs: ${project.path} needs classpath artifacts of ${prerequisites*.path.sort()}")
+        if (prerequisites) project.logger.info("kestrel: ${project.path} needs classpath artifacts of ${prerequisites*.path.sort()}")
         prerequisites
     }
 }

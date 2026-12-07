@@ -1,10 +1,28 @@
-# ktrs history (dated logs of past passes)
+# kestrel history (dated logs of past passes)
+
+Sections before "Rename to kestrel" use the project's former name, ktrs.
+
 
 Moved out of docs/STATUS.md on 2026-11-10. Each section records what a pass changed, why, and
 its numbers at the time; later sections supersede statements made here (in particular "the
 real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing here is current:
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
+
+## Rename to kestrel (2026-12-07)
+
+The project is renamed from ktrs to kestrel everywhere: the Go module (`github.com/agatan/kestrel`),
+`cmd/kestrel`, the CLI's messages, `kestrel.yml`, `kestrel-rules.yml`, the baseline format's version key `kestrelBaseline`,
+`build/kestrel/` (model and cache), the `kestrel:std` script module, the `KESTREL_*` environment
+variables, `scripts/heavy.sh`'s lock (`/tmp/kestrel-heavy.lock`), the Gradle plugin (id and
+group `dev.kestrel`, `Kestrel*` classes, tasks `kestrelModel`/`kestrelCheck`, `-Pkestrel.*`),
+the workflows' binary and archive names, and the docs. No compatibility aliases: projects
+rename their `ktrs.yml`/`ktrs-rules.yml` and imports of `ktrs:std`, and rewrite
+baselines written with `"ktrsBaseline"` (unreleased, from the section below). `cmd/kestrel/default.pgo`
+got its symbol names rewritten (profile unchanged otherwise; its function names still carry the
+module's former `/go/` path segment, so it does not match the current packages, as before the
+rename). The `kestrel-rules` agent skill is in `skills/kestrel-rules/`. Earlier sections keep
+the old name.
 
 ## Custom rules by default, baselines (2026-12-07)
 

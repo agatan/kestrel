@@ -186,9 +186,9 @@ func TestHotAccessorsInline(t *testing.T) {
 		t.Skip("no go command")
 	}
 	want := map[string][]string{
-		"github.com/agatan/ktrs/internal/sema": {"TypeId.Data", "TypeId.Kind", "TypeId.Attrs", "TypeId.IsMarkedNullable",
+		"github.com/agatan/kestrel/internal/sema": {"TypeId.Data", "TypeId.Kind", "TypeId.Attrs", "TypeId.IsMarkedNullable",
 			"TypeId.LowerBoundIfFlexible", "TypeId.UpperBoundIfFlexible", "(*TypeData).Attrs"},
-		"github.com/agatan/ktrs/internal/sema/typesystem": {"FlexibleBounds"},
+		"github.com/agatan/kestrel/internal/sema/typesystem": {"FlexibleBounds"},
 	}
 	for pkg, fns := range want {
 		out, err := exec.Command(gobin, "build", "-gcflags=-m", pkg).CombinedOutput()

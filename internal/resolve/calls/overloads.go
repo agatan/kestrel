@@ -4,17 +4,17 @@ package calls
 // ConeCompositeConflictResolver.kt, ConeEquivalentCallConflictResolver.kt,
 // ConeIntegerOperatorConflictResolver.kt, ConeOverloadConflictResolver.kt,
 // JvmPlatformOverloadsConflictResolver.kt, FlatSignature.kt and JvmTypeSpecificityComparator.kt,
-// via crates/ktrs_resolve/src/calls/overloads/mod.rs. Not ported yet: eager lambda analysis
+// via crates/kestrel_resolve/src/calls/overloads/mod.rs. Not ported yet: eager lambda analysis
 // (EagerLambdaAnalysis is not enabled by stable language versions).
 
 import (
 	"fmt"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ChooseMaximallySpecificCandidates is ConeCompositeConflictResolver(Equivalent, JvmPlatform,

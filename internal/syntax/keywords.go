@@ -1,6 +1,6 @@
 package syntax
 
-// Keyword tables, extracted from crates/ktrs_syntax/src/kind.rs.
+// Keyword tables, extracted from crates/kestrel_syntax/src/kind.rs.
 
 // SoftKeywordFromText is `AbstractKotlinParsing.SOFT_KEYWORD_TEXTS`.
 func SoftKeywordFromText(text []byte) (Kind, bool) {

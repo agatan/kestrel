@@ -57,7 +57,7 @@ func (p gcPolicy) gcLimit(live uint64) int64 {
 // size below minPolicyMemory (a small container) keeps the default GOGC, which grows the heap
 // least, with half the size as the memory limit, so that the heap is collected before the
 // kernel's limit is reached.
-// KTRS_GCPOLICY=gogc=<n>,k=<factor>,min=<MiB> overrides the parameters (for measurements;
+// KESTREL_GCPOLICY=gogc=<n>,k=<factor>,min=<MiB> overrides the parameters (for measurements;
 // k=0: a fixed limit of maxCap).
 func applyBatchGCPolicy() error {
 	if os.Getenv("GOGC") != "" || os.Getenv("GOMEMLIMIT") != "" {
@@ -75,10 +75,10 @@ func applyBatchGCPolicy() error {
 		return nil
 	}
 	p := defaultGCPolicy
-	if s := os.Getenv("KTRS_GCPOLICY"); s != "" {
+	if s := os.Getenv("KESTREL_GCPOLICY"); s != "" {
 		var err error
 		if p, err = parseGCPolicy(s, p); err != nil {
-			return fmt.Errorf("KTRS_GCPOLICY=%q: %w", s, err)
+			return fmt.Errorf("KESTREL_GCPOLICY=%q: %w", s, err)
 		}
 	}
 	p.maxCap = int64(total / 2)
@@ -135,7 +135,7 @@ func liveHeap() uint64 {
 	return liveHeapSample[0].Value.Uint64()
 }
 
-// peakHeapInuse is the largest HeapInuse seen when a collection ended (KTRS_MEMSTATS): the
+// peakHeapInuse is the largest HeapInuse seen when a collection ended (KESTREL_MEMSTATS): the
 // heap just before it was swept, about the most the runtime held in spans.
 var peakHeapInuse atomic.Uint64
 

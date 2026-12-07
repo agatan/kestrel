@@ -1,6 +1,6 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/inference_context.rs (the inference-only members of
+// Port of crates/kestrel_sema/src/typesystem/inference_context.rs (the inference-only members of
 // ConeInferenceContext.kt and ConeTypeContext.kt, TypeSystemContext.kt's extractTypeOf and
 // anySuperTypeConstructor, and TypeUtils.kt's eraseToUpperBoundsAssociated for
 // FOR_EMPTY_INTERSECTION_CHECK, of the Kotlin project, Apache License 2.0).
@@ -8,7 +8,7 @@ package typesystem
 import (
 	"strconv"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // UnwrapStubTypeVariableConstructor is TypeConstructorMarker.unwrapStubTypeVariableConstructor().

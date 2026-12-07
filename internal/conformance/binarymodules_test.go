@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 // A FILE name becomes a path of a compiled module: it must stay inside the test.

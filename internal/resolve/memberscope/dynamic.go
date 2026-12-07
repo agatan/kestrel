@@ -5,8 +5,8 @@ package memberscope
 // dynamic): dynamic` and a pseudo property `var name: dynamic`.
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // DynamicFqName is DYNAMIC_FQ_NAME, the package of the pseudo members.

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/lint"
-	"github.com/agatan/ktrs/internal/project"
+	"github.com/agatan/kestrel/internal/lint"
+	"github.com/agatan/kestrel/internal/project"
 )
 
 // The detekt version of a task (detekt-cli on its detekt classpath) picks the defaults:

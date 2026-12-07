@@ -1,7 +1,7 @@
 package lint
 
 // Two-phase (project) rules: a rule collects facts from every file it lints (Fact, cached with
-// the file's lint result by `ktrs check`), and once every file is collected, Engine.Finish
+// the file's lint result by `kestrel check`), and once every file is collected, Engine.Finish
 // hands all facts of the rule to its finish phase, which reports findings anchored at facts.
 // See docs/CUSTOM_RULES.md (two-phase rules).
 
@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // Fact is an entry a two-phase rule emitted while collecting one file, with the resolved
@@ -165,7 +165,7 @@ func relUnder(base, abs string) (string, bool) {
 	return filepath.ToSlash(rel), true
 }
 
-// moduleOf is the module of a linted file: Engine.Modules, else (ktrs lint, no Gradle model)
+// moduleOf is the module of a linted file: Engine.Modules, else (kestrel lint, no Gradle model)
 // the nearest directory under the base, below it, with a build file (build.gradle.kts,
 // build.gradle, pom.xml), else the directory holding the file's `src` directory, else the
 // file's top-level directory ("" directly in the base or outside of it). Paths are relative

@@ -1,2 +1,2 @@
-# name	instructions of a cold `ktrs check` (scripts/ci/instruction_count.sh, one thread)
+# name	instructions of a cold `kestrel check` (scripts/ci/instruction_count.sh, one thread)
 # The budgets of the Rust implementation no longer apply; set the Go ones from a first CI run.

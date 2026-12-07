@@ -2,18 +2,18 @@ package calls
 
 // ConeDiagnostic.toFirDiagnostics of call diagnostics (coneDiagnosticToFirDiagnostic.kt of
 // kotlinc 2.4.21, Kotlin project, Apache License 2.0), via the FIR part of
-// crates/ktrs_resolve/src/calls/diagnostics.rs.
+// crates/kestrel_resolve/src/calls/diagnostics.rs.
 
 import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/inference"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // CallFirDiagnostic is a FIR diagnostic produced from a call diagnostic.

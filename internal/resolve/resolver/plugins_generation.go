@@ -1,7 +1,7 @@
 package resolver
 
 // The plugin declaration generation phase and the builders of generated declarations. Port of
-// crates/ktrs_resolve/src/plugins/{generation, builders}.rs (kotlinc 2.4.21's
+// crates/kestrel_resolve/src/plugins/{generation, builders}.rs (kotlinc 2.4.21's
 // FirCompanionGenerationProcessor, FirGeneratedMemberDeclarationsStorage and the plugin.api
 // building contexts; Kotlin project, Apache License 2.0). Declarations are generated once,
 // eagerly, for every non-local source class of a session with declaration generators, between
@@ -18,8 +18,8 @@ package resolver
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // declarationGenerator is FirDeclarationGenerationExtension restricted to member and nested

@@ -1,6 +1,6 @@
 package rawbuilder
 
-// Port of crates/ktrs_hir_builder/src/declarations.rs: the declaration visitors of
+// Port of crates/kestrel_hir_builder/src/declarations.rs: the declaration visitors of
 // PsiRawFirBuilder.kt (visitKtFile, visitClassOrObject, extractSuperTypeListEntriesTo,
 // toFirConstructor, toFirEnumEntry, visitNamedFunction, visitLambdaExpression, toFirProperty,
 // toFirPropertyAccessor, toFirBackingField, toFirValueParameter, ...), DataClassMembersGenerator,
@@ -10,10 +10,10 @@ package rawbuilder
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
-	"github.com/agatan/ktrs/internal/syntax/ast"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax/ast"
 )
 
 var modifierBits = map[syntax.Kind]hir.Modifiers{

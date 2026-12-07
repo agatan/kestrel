@@ -5,9 +5,9 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/slab"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/slab"
 )
 
 // workerArenas are the slabs a transformer allocates its calls, constraint systems and flows
@@ -23,8 +23,8 @@ import (
 // a resolved body had: the call diagnostic of an error reference, used only while its body is
 // resolved), and its types and symbols, which are global ids. The transformer's own state
 // (candidates, systems, flows, graphs) dies with it. A transformer that panics never puts its
-// set back. KTRS_ARENA_POISON=1 makes a reset clear the objects and never hand their memory out
-// again (slab.Poison: a missed reference reads zeros); KTRS_DISABLE_ARENA_REUSE=1 gives every
+// set back. KESTREL_ARENA_POISON=1 makes a reset clear the objects and never hand their memory out
+// again (slab.Poison: a missed reference reads zeros); KESTREL_DISABLE_ARENA_REUSE=1 gives every
 // transformer fresh arenas, never reset (ArenaReuseDisabled).
 type workerArenas struct {
 	calls calls.Arena
@@ -33,9 +33,9 @@ type workerArenas struct {
 	start arenasMark
 }
 
-// ArenaReuseDisabled (KTRS_DISABLE_ARENA_REUSE=1; tests set it) gives every transformer fresh
+// ArenaReuseDisabled (KESTREL_DISABLE_ARENA_REUSE=1; tests set it) gives every transformer fresh
 // arenas, never reset: the oracle of the reuse.
-var ArenaReuseDisabled = os.Getenv("KTRS_DISABLE_ARENA_REUSE") != ""
+var ArenaReuseDisabled = os.Getenv("KESTREL_DISABLE_ARENA_REUSE") != ""
 
 var freeArenas struct {
 	mu   sync.Mutex

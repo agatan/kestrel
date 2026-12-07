@@ -2,16 +2,16 @@ package library
 
 // Port of deserializeClassToSymbol and its helpers (ClassDeserialization.kt),
 // FirJvmDeserializationExtension.configureDeserializedClass and the enum member generators of
-// EnumClassUtils.kt via crates/ktrs_resolve/src/library/class.rs. Nested classes are
+// EnumClassUtils.kt via crates/kestrel_resolve/src/library/class.rs. Nested classes are
 // deserialized before the outer symbol is allocated, so the symbol is complete (companion
 // included) when it is published.
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // nestedLoader loads nested classifiers while their outer class is deserialized

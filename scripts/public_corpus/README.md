@@ -1,48 +1,48 @@
 # Public corpus
 
-Open-source JVM Gradle Kotlin projects on which `ktrs check` must report what kotlinc reports:
+Open-source JVM Gradle Kotlin projects on which `kestrel check` must report what kotlinc reports:
 no false error and no extra or missing warning (contract property C1 of `docs/STATUS.md`).
 
 ```sh
-go build -o bin/ktrs ./cmd/ktrs
-scripts/public_corpus/run.sh ~/repos/src/github.com/<owner>/<repo>    # logs in <repo>/build/ktrs-public-corpus
-STEPS="ktrs diff" scripts/public_corpus/run.sh <checkout>              # after a ktrs fix: kotlinc's log is reused
+go build -o bin/kestrel ./cmd/kestrel
+scripts/public_corpus/run.sh ~/repos/src/github.com/<owner>/<repo>    # logs in <repo>/build/kestrel-public-corpus
+STEPS="kestrel diff" scripts/public_corpus/run.sh <checkout>              # after a kestrel fix: kotlinc's log is reused
 ```
 
-`run.sh` applies the `dev.ktrs` plugin of this checkout through an init script (the project is not
-edited), exports the model with `gradlew ktrsModel`, runs every compile task of the model with
+`run.sh` applies the `dev.kestrel` plugin of this checkout through an init script (the project is not
+edited), exports the model with `gradlew kestrelModel`, runs every compile task of the model with
 `--rerun-tasks --continue` (kotlinc's `e:`/`w:` lines are the oracle), runs every detekt task of the
 model with checkstyle-format reports enabled (`detekt-reports.gradle`; the project's own detekt is
 the lint oracle, compared by `lint_diff.py` by file:line:col and rule into `lint_report.txt`), runs
-`bin/ktrs check` under `scripts/heavy.sh`, and diffs the diagnostics by
+`bin/kestrel check` under `scripts/heavy.sh`, and diffs the diagnostics by
 `file:line:col`, severity and the first line of the message (`diff.py`). It exits 1 when they
 differ. `report.txt` ends with `RESULT: identical`, `same diagnostics, other messages` (a text that
 changed between kotlinc releases), `different`, or `untrustworthy run`: a compile task did not
-run, the build failed without a Kotlin error, a compilation was not exported, or ktrs did not
+run, the build failed without a Kotlin error, a compilation was not exported, or kestrel did not
 check every session.
 
 Needs JDK 21 on `JAVA_HOME`, network for the first Gradle run, and a Gradle distribution under
-`~/.gradle/wrapper/dists` to build the plugin jar (or `KTRS_GRADLE=<gradle>`).
+`~/.gradle/wrapper/dists` to build the plugin jar (or `KESTREL_GRADLE=<gradle>`).
 
 ## In CI
 
 `projects.tsv` pins each project (repository, revision, the expected last line of `report.txt`,
-extra JDK toolchains, and a budget of lint differences: findings ktrs reports and the project's own
+extra JDK toolchains, and a budget of lint differences: findings kestrel reports and the project's own
 detekt does not, and the reverse; `-` for a project without detekt tasks). `ci.sh <name> <work-dir>`
 clones it fresh at that revision, runs `run.sh` and fails unless the report ends with the expected
 result (compiler diagnostics: the gate). The lint differences (`lint_report.txt`, last line
-`LINT: detekt <n> ktrs <n> matched <n> extra <n> missed <n>`) are only reported against the budget
-(above it, below it: lower it); `KTRS_LINT_GATE=1` makes them blocking. The `public-corpus` job of
+`LINT: detekt <n> kestrel <n> matched <n> extra <n> missed <n>`) are only reported against the budget
+(above it, below it: lower it); `KESTREL_LINT_GATE=1` makes them blocking. The `public-corpus` job of
 `.github/workflows/ci.yml` runs it on manual dispatch for every project. A new
 project needs a row there and in the job's matrix.
 
 ## Projects
 
-Measured revisions and results (kotlinc of the project's own Kotlin Gradle plugin; ktrs takes
+Measured revisions and results (kotlinc of the project's own Kotlin Gradle plugin; kestrel takes
 the language version from it but prints the texts of kotlinc 2.4.21, so on an older Kotlin
 compare a reduced case with `scripts/probe.sh <version>` before treating a difference as a bug).
 
-| Project | Revision | Kotlin | Compilations / files | kotlinc | ktrs |
+| Project | Revision | Kotlin | Compilations / files | kotlinc | kestrel |
 |---|---|---|---|---|---|
 | [detekt/detekt](https://github.com/detekt/detekt) | `bc658da` | 2.4.21 | 69 / 1,001 | 0 errors, 0 warnings | identical |
 | [JetBrains/Exposed](https://github.com/JetBrains/Exposed) | `51b78c1fa` | 2.3.20 | 52 / 708 | 0 errors, 516 warnings | 0 errors; 516/516 warnings at kotlinc's positions, 8 of them with the 2.4.21 text (`same diagnostics, other messages`) |

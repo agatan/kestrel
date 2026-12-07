@@ -1,9 +1,9 @@
 package lint
 
 // ES modules for script rules. goja has no module support, so every module (a rule, a library
-// it imports, or the built-in `ktrs:std`) is rewritten to a factory function
+// it imports, or the built-in `kestrel:std`) is rewritten to a factory function
 //
-//	(function (__ktrs_import) { "use strict"; const __ktrs_exports = ...; <imports> <exports> <body>; return __ktrs_exports; })
+//	(function (__kestrel_import) { "use strict"; const __kestrel_exports = ...; <imports> <exports> <body>; return __kestrel_exports; })
 //
 // whose imports call back into the loader with the imported module's index. The module graph is
 // resolved and checked when the rules are loaded (missing modules, cycles, bare specifiers,
@@ -27,7 +27,7 @@ import (
 )
 
 // scriptStdSpecifier names the built-in helper module.
-const scriptStdSpecifier = "ktrs:std"
+const scriptStdSpecifier = "kestrel:std"
 
 //go:embed script/std.js
 var scriptStdSource string
@@ -369,8 +369,8 @@ func (m *moduleSyntax) script(targets []int) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(`(function(__ktrs_import){"use strict";const __ktrs_exports=Object.create(null);const __ktrs_def=(k,g)=>Object.defineProperty(__ktrs_exports,k,{enumerable:true,get:g});`)
-	mod := func(i int) string { return "__ktrs_m" + strconv.Itoa(i) }
+	b.WriteString(`(function(__kestrel_import){"use strict";const __kestrel_exports=Object.create(null);const __kestrel_def=(k,g)=>Object.defineProperty(__kestrel_exports,k,{enumerable:true,get:g});`)
+	mod := func(i int) string { return "__kestrel_m" + strconv.Itoa(i) }
 	member := func(i int, imported string) string {
 		if imported == "*" {
 			return mod(i)
@@ -378,7 +378,7 @@ func (m *moduleSyntax) script(targets []int) string {
 		return mod(i) + "[" + strconv.Quote(imported) + "]"
 	}
 	for i, imp := range m.imports {
-		fmt.Fprintf(&b, "const %s=__ktrs_import(%d);", mod(i), targets[i])
+		fmt.Fprintf(&b, "const %s=__kestrel_import(%d);", mod(i), targets[i])
 		if imp.reexport {
 			continue
 		}
@@ -387,28 +387,28 @@ func (m *moduleSyntax) script(targets []int) string {
 		}
 	}
 	for _, e := range m.exports {
-		fmt.Fprintf(&b, "__ktrs_def(%s,()=>%s);", strconv.Quote(e.name), e.imported)
+		fmt.Fprintf(&b, "__kestrel_def(%s,()=>%s);", strconv.Quote(e.name), e.imported)
 	}
 	for i, imp := range m.imports {
 		for _, bd := range imp.bindings {
 			if imp.reexport {
-				fmt.Fprintf(&b, "__ktrs_def(%s,()=>%s);", strconv.Quote(bd.name), member(i, bd.imported))
+				fmt.Fprintf(&b, "__kestrel_def(%s,()=>%s);", strconv.Quote(bd.name), member(i, bd.imported))
 			}
 		}
 	}
 	for i, imp := range m.imports {
 		if imp.star {
-			fmt.Fprintf(&b, `for(const k of Object.keys(%[1]s))if(k!=="default"&&!(k in __ktrs_exports))__ktrs_def(k,()=>%[1]s[k]);`, mod(i))
+			fmt.Fprintf(&b, `for(const k of Object.keys(%[1]s))if(k!=="default"&&!(k in __kestrel_exports))__kestrel_def(k,()=>%[1]s[k]);`, mod(i))
 		}
 	}
 	last := 0
 	for _, at := range m.defaults {
 		b.Write(out[last:at])
-		b.WriteString("__ktrs_exports.default=")
+		b.WriteString("__kestrel_exports.default=")
 		last = at
 	}
 	b.Write(out[last:])
-	b.WriteString("\n;return __ktrs_exports;})")
+	b.WriteString("\n;return __kestrel_exports;})")
 	return b.String()
 }
 
@@ -422,7 +422,7 @@ type scriptModuleGraph struct {
 }
 
 // buildScriptModuleGraph reads and parses entries and every module they import, transitively.
-// Imports may only name `ktrs:std` or relative paths of files inside roots or the entries'
+// Imports may only name `kestrel:std` or relative paths of files inside roots or the entries'
 // directories. Modules are identified (and read) by their symlink-resolved paths.
 func buildScriptModuleGraph(entries, roots []string) (*scriptModuleGraph, error) {
 	g := &scriptModuleGraph{}

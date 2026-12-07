@@ -3,7 +3,7 @@ package library
 // Port of JvmBinaryAnnotationDeserializer.kt and AnnotationsLoader.kt, the member signature
 // helpers of core/metadata.jvm (JvmProtoBufUtil.getJvm*Signature) and
 // core/deserialization.common.jvm (MemberSignature, getPropertySignature) via
-// crates/ktrs_resolve/src/library/jvm_annotations.rs. The class file is visited once into maps
+// crates/kestrel_resolve/src/library/jvm_annotations.rs. The class file is visited once into maps
 // (binaryClassAnnotations) instead of being re-read with ASM visitors.
 
 import (
@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // binaryClassAnnotations is everything FIR reads from a Kotlin class file besides @Metadata:

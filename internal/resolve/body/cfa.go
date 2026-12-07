@@ -2,7 +2,7 @@ package body
 
 // Control-flow analyses of the checker stage, run when a control flow graph is completed.
 //
-// Port of crates/ktrs_resolve/src/body/cfa/mod.rs, itself a port of
+// Port of crates/kestrel_resolve/src/body/cfa/mod.rs, itself a port of
 // compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/collectors/
 // components/ControlFlowAnalysisDiagnosticComponent.kt (which graphs are analyzed, and for which
 // local variables) and of the graph-reading part of .../checkers/declaration/
@@ -55,12 +55,12 @@ package body
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // CfaAnalysis is what an analysis unit analyzes.

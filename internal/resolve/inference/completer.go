@@ -1,6 +1,6 @@
 package inference
 
-// Port of ConstraintSystemCompleter.kt via crates/ktrs_resolve/src/inference/completer.rs. The
+// Port of ConstraintSystemCompleter.kt via crates/kestrel_resolve/src/inference/completer.rs. The
 // FIR-specific parts (the ConeResolutionAtom tree walked by processCandidatesAndPostponedAtoms,
 // the analysis of lambdas / callable references / collection literals, the transformation of
 // a lambda atom with a revised expected type) come from body resolution through
@@ -9,7 +9,7 @@ package inference
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // StaticReceiverState is StateForAtomWithExpectedTypeAsStaticReceiver<*> (opaque to the

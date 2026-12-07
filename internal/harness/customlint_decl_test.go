@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/lint"
+	"github.com/agatan/kestrel/internal/lint"
 )
 
 // returnType/parameterType/propertyType: a regex matches the written type; type predicates
@@ -114,7 +114,7 @@ fun once(r: Row) = Items.insert(r)`
 // Regexes RE2 cannot compile fail the load with the construct and the alternative.
 func TestCustomRuleRegexDialectLoadError(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "ktrs-rules.yml")
+	path := filepath.Join(dir, "kestrel-rules.yml")
 	if err := os.WriteFile(path, []byte("rules:\n  - id: A\n    message: m\n    match: { kind: FUN, regex: 'foo(?!bar)' }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

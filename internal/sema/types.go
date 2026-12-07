@@ -1,7 +1,7 @@
 package sema
 
 // Kotlin types: the counterpart of FIR's ConeKotlinType hierarchy (port of
-// crates/ktrs_sema/src/types.rs; compiler/fir/cones in the Kotlin project, Apache-2.0).
+// crates/kestrel_sema/src/types.rs; compiler/fir/cones in the Kotlin project, Apache-2.0).
 //
 // Types are immutable and hash-consed into a global table: a TypeId is a uint32 and type
 // equality (attributes included) is id equality. Classifiers are referenced by ClassId, like

@@ -2,7 +2,7 @@ package memberscope
 
 // Port of JavaScopeProvider, JavaClassMembersEnhancementScope, JavaClassUseSiteMemberScope,
 // JavaOverrideChecker, JavaOverridabilityRules, JavaClassStaticUseSiteScope and
-// JavaClassStaticEnhancementScope via crates/ktrs_resolve/src/java/scopes.rs. The function part
+// JavaClassStaticEnhancementScope via crates/kestrel_resolve/src/java/scopes.rs. The function part
 // of JavaClassUseSiteMemberScope (collectFunctions, processSpecialFunctions,
 // isVisibleInCurrentClass) is in javaspecial.go.
 
@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ----------------------------------------------------------------------------- per-session context

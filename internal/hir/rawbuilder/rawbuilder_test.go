@@ -1,6 +1,6 @@
 package rawbuilder
 
-// Port of crates/ktrs_hir_builder/tests/hir.rs: each snippet's dump must contain the expected
+// Port of crates/kestrel_hir_builder/tests/hir.rs: each snippet's dump must contain the expected
 // lines (see dump.go for the notation).
 
 import (
@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 func parseKt(t *testing.T, src string) *syntax.Tree {
@@ -272,7 +272,7 @@ func TestMalformedInputDoesNotPanic(t *testing.T) {
 	}
 }
 
-// Port of the literal unit tests of crates/ktrs_hir_builder/src/literals.rs.
+// Port of the literal unit tests of crates/kestrel_hir_builder/src/literals.rs.
 func TestNumbersAndCharacters(t *testing.T) {
 	for _, c := range []struct {
 		text  string

@@ -18,9 +18,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // CreatePhase creates the body phase over a resolver (after the header phases) and installs it as
@@ -169,7 +169,7 @@ type pipelineState struct {
 	mu           sync.Mutex
 	// failures are the files whose resolution panicked.
 	failures []FileFailure
-	// crit records the critical path (KTRS_PERF_COUNTERS; nil otherwise).
+	// crit records the critical path (KESTREL_PERF_COUNTERS; nil otherwise).
 	crit *critPath
 }
 

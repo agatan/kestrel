@@ -1,12 +1,12 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/unused_expression
+// Port of crates/kestrel_resolve/src/checkers/declaration/unused_expression
 // (FirUnusedExpressionChecker of kotlinc 2.4.21).
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // unusedExpressionChecker is FirUnusedExpressionChecker.

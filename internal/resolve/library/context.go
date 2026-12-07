@@ -1,15 +1,15 @@
 package library
 
 // Port of FirDeserializationContext (FirMemberDeserializer.kt) via
-// crates/ktrs_resolve/src/library/context.rs: the session data is replaced by env, name
+// crates/kestrel_resolve/src/library/context.rs: the session data is replaced by env, name
 // lookups go through a per-deserialization cache (names).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // env is what upstream reads from the session while deserializing (the declaration origin).

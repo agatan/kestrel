@@ -1,6 +1,6 @@
 package lint
 
-// Declarative custom rules (ktrs-rules.yml): Kotlin code patterns with metavariables, ast-grep
+// Declarative custom rules (kestrel-rules.yml): Kotlin code patterns with metavariables, ast-grep
 // style combinators and ruleguard style type predicates over the semantic model; the port of
 // custom/mod.rs. See docs/CUSTOM_RULES.md for the syntax.
 //
@@ -19,12 +19,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // CustomRulesFileName is the file looked up next to the detekt configuration.
-const CustomRulesFileName = "ktrs-rules.yml"
+const CustomRulesFileName = "kestrel-rules.yml"
 
 // DefaultCustomRuleSet is the rule set id of custom rules unless the file sets ruleSet.
 const DefaultCustomRuleSet = "custom"
@@ -50,7 +50,7 @@ func isScriptPath(p string) bool {
 	return false
 }
 
-// LoadCustomRules loads a rules file: pattern rules (ktrs-rules.yml) or a script rule
+// LoadCustomRules loads a rules file: pattern rules (kestrel-rules.yml) or a script rule
 // (.js/.ts).
 func LoadCustomRules(path string) ([]CustomRule, error) {
 	if isScriptPath(path) {

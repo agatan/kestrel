@@ -1,11 +1,11 @@
-# Developing ktrs
+# Developing kestrel
 
-Rules and setup for people and agents who change ktrs. The product and its quick start are in
+Rules and setup for people and agents who change kestrel. The product and its quick start are in
 [README.md](../README.md), the current state and plan in [STATUS.md](STATUS.md), the design in
 [ARCHITECTURE.md](ARCHITECTURE.md). The rules of `CLAUDE.md` (read automatically by coding
 agents) are the short form of "Rules" below.
 
-ktrs is one Go module (`github.com/agatan/ktrs`) at the repository root: `cmd/ktrs` is the CLI,
+kestrel is one Go module (`github.com/agatan/kestrel`) at the repository root: `cmd/kestrel` is the CLI,
 `internal/` the implementation, `gradle-plugin/` the Gradle plugin. Until 2026-12 it was a Rust
 workspace with a Go port next to it; the Rust implementation was removed when the Go one matched
 it everywhere ([GO_REWRITE.md](GO_REWRITE.md) is the record of the port).
@@ -18,17 +18,17 @@ it everywhere ([GO_REWRITE.md](GO_REWRITE.md) is the record of the port).
    [HISTORY.md](HISTORY.md) (see STATUS.md, "Maintenance Rules").
 3. Heavy commands only through `scripts/heavy.sh` (a machine-wide lock; a full conformance run
    once took 31 GB and concurrent runs crashed the machine): `go test ./...`, the conformance
-   suite, `ktrs check` / `ktrs lint` on large projects. Iterate on subsets with
-   `KTRS_CONFORMANCE_FILTER=<dir>`. At most 3 concurrent agents.
+   suite, `kestrel check` / `kestrel lint` on large projects. Iterate on subsets with
+   `KESTREL_CONFORMANCE_FILTER=<dir>`. At most 3 concurrent agents.
    ```sh
-   KTRS_CONFORMANCE=1 scripts/heavy.sh go test ./internal/conformance -run '^TestCheckersConformance$' -v
-   scripts/heavy.sh ./bin/ktrs check <project-dir>
+   KESTREL_CONFORMANCE=1 scripts/heavy.sh go test ./internal/conformance -run '^TestCheckersConformance$' -v
+   scripts/heavy.sh ./bin/kestrel check <project-dir>
    ```
 4. Never wait for other goroutines' work inside a `sync.Once`/`sync.OnceValue` initializer when
    that work can need the same initializer (deadlock).
 5. Commit with explicit paths (`git add <paths>`), never `git add -A`: other agents work in the
    same tree. Push through the SSH/HTTPS remote `origin` on request only.
-6. Never swallow errors. A ktrs failure is never a silent pass (contract C5).
+6. Never swallow errors. A kestrel failure is never a silent pass (contract C5).
 7. Never commit anything from the private reference project (code, names, rule semantics); call
    it "the private reference project" in anything committed.
 
@@ -41,9 +41,9 @@ it everywhere ([GO_REWRITE.md](GO_REWRITE.md) is the record of the port).
   ```
   The tests and the conformance suite need `JAVA_HOME`. On Linux set `JAVA_HOME` or have `java`
   on `PATH`; the CLI discovers `java.home`.
-- Build: `go build -o bin/ktrs ./cmd/ktrs` (`cmd/ktrs/default.pgo` is applied). Tests:
-  `scripts/heavy.sh go test ./...` and `go vet ./...` (also `GOOS=linux go vet ./cmd/ktrs/...`
-  for the Linux-only files). `KTRS_REQUIRE_ENV=1` turns the skips of tests whose environment
+- Build: `go build -o bin/kestrel ./cmd/kestrel` (`cmd/kestrel/default.pgo` is applied). Tests:
+  `scripts/heavy.sh go test ./...` and `go vet ./...` (also `GOOS=linux go vet ./cmd/kestrel/...`
+  for the Linux-only files). `KESTREL_REQUIRE_ENV=1` turns the skips of tests whose environment
   (jars, JDK, the conformance environment) is missing into failures, as CI runs them.
 - Test data: the upstream Kotlin test data is vendored in `third_party/kotlin` (`v2.4.21`, pinned
   in `third_party/kotlin/COMMIT`, refreshed by `scripts/sync_kotlin_testdata.sh`); the
@@ -56,7 +56,7 @@ it everywhere ([GO_REWRITE.md](GO_REWRITE.md) is the record of the port).
   kotlin-daemon-embeddable 2.4.21, kotlinx-coroutines-core-jvm and -test-jvm 1.10.2,
   org.jetbrains:annotations 26.0.2 (`scripts/ci/test_jars.txt`;
   `scripts/ci/fetch_test_jars.sh --check` fails on a missing one: tests skip without their jars
-  unless `KTRS_REQUIRE_ENV=1`). The mock JDK of the conformance suite: run
+  unless `KESTREL_REQUIRE_ENV=1`). The mock JDK of the conformance suite: run
   `scripts/ci/fetch_kotlin_test_env.sh` once per checkout (the minimal stdlib jar is vendored in
   `third_party/kotlin_test_env/`, built by `scripts/build_minimal_stdlib.sh`). The suite reads the
   dependency modules of multi-module tests in binary form, as kotlinc's runner does: run
@@ -64,20 +64,20 @@ it everywhere ([GO_REWRITE.md](GO_REWRITE.md) is the record of the port).
   cache next to the mock JDK; a missing module is a CRASH line).
 - Gradle plugin: Gradle on `PATH` (no wrapper is included): `gradle -p gradle-plugin build`.
 - The reference worktree's build pins a released plugin; to export a model there with the plugin
-  of this checkout run `./gradlew --include-build <ktrs>/gradle-plugin ktrsCheck -Pktrs.bin=<binary>`
+  of this checkout run `./gradlew --include-build <kestrel>/gradle-plugin kestrelCheck -Pkestrel.bin=<binary>`
   (the model must list `outputs`).
 
 ## Measuring (the levers)
 
 | Question | Lever |
 |---|---|
-| Does ktrs agree with kotlinc on one file? | `scripts/kotlinc.sh` against `bin/ktrs check` / `ktrs lint` |
-| Upstream conformance (the kotlinc 2.4.21 checker test data) | `internal/conformance` (`KTRS_CONFORMANCE=1`, through `scripts/heavy.sh`): a per-line ratchet against `internal/conformance/testdata/checkers.txt` (a new FP/FN/CRASH line fails; `KTRS_CONFORMANCE_BLESS=1` after an improvement or a deliberate trade, committed with the change). The scored factories are `internal/conformance/testdata/scored_factories.txt`; `KTRS_CONFORMANCE_EXTRA_FACTORIES=A,B` measures unscored ones |
-| Ranking of a report | `scripts/conformance_triage.py REPORT [--valid] [--diff OLD NEW]` (`KTRS_CONFORMANCE_OUT` writes the report) |
-| Lint rules (C3) | golden tests: `internal/harness` `TestLintSnippets` / `TestLintSnippetsAutoCorrect` / `TestTypedLintSnippets` (the Kotlin snippets of detekt's and ktlint's rule specs, `testdata/lint`), `TestLintCorpus` / `TestTypedLintCorpus` (the corpora), `internal/check` `TestCheckLint`; `KTRS_LINT_BLESS=1` rewrites the golden files after a deliberate change, committed with it |
+| Does kestrel agree with kotlinc on one file? | `scripts/kotlinc.sh` against `bin/kestrel check` / `kestrel lint` |
+| Upstream conformance (the kotlinc 2.4.21 checker test data) | `internal/conformance` (`KESTREL_CONFORMANCE=1`, through `scripts/heavy.sh`): a per-line ratchet against `internal/conformance/testdata/checkers.txt` (a new FP/FN/CRASH line fails; `KESTREL_CONFORMANCE_BLESS=1` after an improvement or a deliberate trade, committed with the change). The scored factories are `internal/conformance/testdata/scored_factories.txt`; `KESTREL_CONFORMANCE_EXTRA_FACTORIES=A,B` measures unscored ones |
+| Ranking of a report | `scripts/conformance_triage.py REPORT [--valid] [--diff OLD NEW]` (`KESTREL_CONFORMANCE_OUT` writes the report) |
+| Lint rules (C3) | golden tests: `internal/harness` `TestLintSnippets` / `TestLintSnippetsAutoCorrect` / `TestTypedLintSnippets` (the Kotlin snippets of detekt's and ktlint's rule specs, `testdata/lint`), `TestLintCorpus` / `TestTypedLintCorpus` (the corpora), `internal/check` `TestCheckLint`; `KESTREL_LINT_BLESS=1` rewrites the golden files after a deliberate change, committed with it |
 | Everyday mistakes (C2) | `testdata/everyday/` (README: add a case, regenerate expectations with `scripts/everyday_expectations.sh`) |
 | Real projects (C1) | `scripts/public_corpus/` (README: projects, `run.sh`, `ci.sh`, pinned results in `projects.tsv`) |
-| Speed (C4) | `scripts/perf/` (`setup.sh`, `bench.sh`, `verify.sh` byte-identity gate, `determinism.sh` across GOMAXPROCS, `oracle.sh` both over several workloads, `profile.sh`), `KTRS_PERF_COUNTERS` (`internal/perfcount`), `KTRS_CPUPROFILE`, `KTRS_MEMPROFILE` (`KTRS_MEMPROFILE_RATE`), `KTRS_TRACE`, `KTRS_MEMSTATS` (allocation, GC cycles, peak HeapInuse, HeapSys, HeapReleased), `KTRS_GCPOLICY=gogc=<n>,k=<factor>,min=<MiB>` (GC policy parameters, `cmd/ktrs/gcpolicy.go`), instruction count `scripts/ci/instruction_count.sh` |
+| Speed (C4) | `scripts/perf/` (`setup.sh`, `bench.sh`, `verify.sh` byte-identity gate, `determinism.sh` across GOMAXPROCS, `oracle.sh` both over several workloads, `profile.sh`), `KESTREL_PERF_COUNTERS` (`internal/perfcount`), `KESTREL_CPUPROFILE`, `KESTREL_MEMPROFILE` (`KESTREL_MEMPROFILE_RATE`), `KESTREL_TRACE`, `KESTREL_MEMSTATS` (allocation, GC cycles, peak HeapInuse, HeapSys, HeapReleased), `KESTREL_GCPOLICY=gogc=<n>,k=<factor>,min=<MiB>` (GC policy parameters, `cmd/kestrel/gcpolicy.go`), instruction count `scripts/ci/instruction_count.sh` |
 | Language feature table vs the released compiler | `scripts/language_features/dump.sh` (writes `internal/project/data/`) |
 
 CI (`.github/workflows/ci.yml`): vet, build, `go test ./...`, the race detector on the parallel
@@ -107,7 +107,7 @@ neither branch had.
 
 `.github/workflows/release.yml`, run by hand on a tag `vX.Y.Z` that matches `Version` in
 `internal/cli/cli.go`: the CI workflow, native builds for macOS ARM64, Linux x86_64 and Linux
-ARM64, a GitHub Release with `ktrs-<target>.tar.gz` and `.tar.gz.sha256`, then the Gradle plugin
+ARM64, a GitHub Release with `kestrel-<target>.tar.gz` and `.tar.gz.sha256`, then the Gradle plugin
 published with the tag's version without `v` to GitHub Packages. Release only from green CI.
 Before a release run `scripts/perf/bench.sh` and `scripts/ci/instruction_count.sh`, the public
 corpus, and the private reference project check (see STATUS.md, Drift Warnings). Kotlin upgrade

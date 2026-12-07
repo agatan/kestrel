@@ -7,7 +7,7 @@ import (
 )
 
 func benchJar(b *testing.B) string {
-	if p := os.Getenv("KTRS_BENCH_JAR"); p != "" {
+	if p := os.Getenv("KESTREL_BENCH_JAR"); p != "" {
 		return p
 	}
 	home, err := os.UserHomeDir()
@@ -19,7 +19,7 @@ func benchJar(b *testing.B) string {
 		b.Fatal(err)
 	}
 	if len(jars) == 0 {
-		b.Skip("no kotlin-stdlib-2.4.21.jar (set KTRS_BENCH_JAR)")
+		b.Skip("no kotlin-stdlib-2.4.21.jar (set KESTREL_BENCH_JAR)")
 	}
 	return jars[0]
 }

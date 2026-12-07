@@ -2,7 +2,7 @@ package dfa
 
 // Port of ControlFlowGraphBuilder.kt and ControlFlowGraphNodeBuilder.kt
 // (compiler/fir/resolve .../resolve/dfa/cfg) of kotlinc 2.4.21 (Kotlin project, Apache License
-// 2.0), via crates/ktrs_resolve/src/dfa/cfg/builder.rs.
+// 2.0), via crates/kestrel_resolve/src/dfa/cfg/builder.rs.
 //
 // FIR facts the builder reads from elements are method parameters (passed by body resolution,
 // e.g. isProperlyExhaustive, booleanLiteralValue of conditions) or read from the HIR of
@@ -16,9 +16,9 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ReturnedExpressionKind is the kind of the returned expression of

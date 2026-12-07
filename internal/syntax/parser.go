@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Port of crates/ktrs_syntax/src/parsing (itself a port of the Kotlin compiler parser,
+// Port of crates/kestrel_syntax/src/parsing (itself a port of the Kotlin compiler parser,
 // `KotlinParsing.java` / `KotlinExpressionParsing.java` and helpers in
 // compiler/psi/parser/src/org/jetbrains/kotlin/parsing/, Copyright 2010-2026 JetBrains s.r.o.
 // and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to
@@ -39,7 +39,7 @@ type Parser struct {
 	b  Builder
 	// depth counts the active guarded recursion levels (see enterNesting).
 	depth int
-	// RustOracleCompat reproduces the known deviations of the Rust ktrs from kotlinc (listed
+	// RustOracleCompat reproduces the known deviations of the Rust kestrel from kotlinc (listed
 	// in docs/GO_REWRITE.md, "Compatibility baseline") so that the differential tests can
 	// compare everything else byte for byte. Only those tests set it; kotlinc's behavior is the
 	// default.
@@ -65,7 +65,7 @@ func parseNew(src []byte, entry Entry) (*Tree, error) {
 }
 
 // MaxNesting bounds the guarded recursion levels (expressions, types, statement lists, member
-// declarations, annotated block-level expressions). The Rust ktrs parses on 64 MiB stacks,
+// declarations, annotated block-level expressions). The Rust kestrel parses on 64 MiB stacks,
 // which hold about 32,000 such levels (docs of parsing::parse); Go stacks grow to 1 GiB, and
 // TestNestingLimit checks that the deepest shapes at this limit fit.
 const MaxNesting = 50_000

@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 /**
  * A KSP chain `a` <- `b` <- `c`: each module runs the `processor` module's KSP processor, which
@@ -33,12 +33,12 @@ class KspChainFixture {
         """)
         file('build.gradle', """
             plugins {
-                id 'dev.ktrs'
+                id 'dev.kestrel'
                 id 'org.jetbrains.kotlin.jvm' version '${KOTLIN}' apply false
                 id 'com.google.devtools.ksp' version '${KSP}' apply false
                 id 'dev.detekt' version '${DETEKT}' apply false
             }
-            ktrs { binary = '${binary.absolutePath}' }
+            kestrel { binary = '${binary.absolutePath}' }
         """)
         file('processor/build.gradle', """
             plugins { id 'org.jetbrains.kotlin.jvm' }
@@ -127,7 +127,7 @@ class KspChainFixture {
         """.stripIndent()
     }
 
-    /** A Kotlin module running the processor on [target]; detekt gives ktrsCheck a detektMain task. */
+    /** A Kotlin module running the processor on [target]; detekt gives kestrelCheck a detektMain task. */
     void kspModule(String name, String className, String target, List<String> dependencies, String source) {
         file("${name}/build.gradle", """
             plugins {

@@ -14,11 +14,11 @@ import (
 // The Go tree dump is compared with each expected .txt after the one known, documented
 // difference (docs/GO_REWRITE.md, "Compatibility baseline"): KDoc is a single token here, so the
 // expected KDoc subtrees are collapsed into one KDoc('...') line, as in
-// crates/ktrs_syntax/tests/psi_testdata.rs.
+// crates/kestrel_syntax/tests/psi_testdata.rs.
 //
-// KTRS_PSI_MIN_PASS sets the required pass count (default: the count recorded below), and
-// KTRS_PSI_VERBOSE=1 prints the first difference of each failing file.
-const psiMinPass = 680 // all of them (the Rust ktrs: 229, see docs/GO_REWRITE.md)
+// KESTREL_PSI_MIN_PASS sets the required pass count (default: the count recorded below), and
+// KESTREL_PSI_VERBOSE=1 prints the first difference of each failing file.
+const psiMinPass = 680 // all of them (the Rust kestrel: 229, see docs/GO_REWRITE.md)
 
 func kotlinRepo() string {
 	if p := os.Getenv("KOTLIN_REPO"); p != "" {
@@ -112,7 +112,7 @@ func TestPSITestData(t *testing.T) {
 		}
 		rel, _ := filepath.Rel(root, f)
 		failed = append(failed, rel)
-		if os.Getenv("KTRS_PSI_VERBOSE") == "1" {
+		if os.Getenv("KESTREL_PSI_VERBOSE") == "1" {
 			a, e := strings.Split(actual, "\n"), strings.Split(exp, "\n")
 			for i := 0; i < max(len(a), len(e)); i++ {
 				var x, y string
@@ -131,7 +131,7 @@ func TestPSITestData(t *testing.T) {
 	}
 	t.Logf("PSI test data: %d/%d identical to kotlinc's dumps; failing: %s", pass, total, strings.Join(failed, " "))
 	min := psiMinPass
-	if v := os.Getenv("KTRS_PSI_MIN_PASS"); v != "" {
+	if v := os.Getenv("KESTREL_PSI_MIN_PASS"); v != "" {
 		if min, err = strconv.Atoi(v); err != nil {
 			t.Fatal(err)
 		}

@@ -4,8 +4,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // Snapshots share the scope caches of local variables; GetScope on them from several

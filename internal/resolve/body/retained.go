@@ -5,13 +5,13 @@ import (
 	"io"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ReportRetainedBodies writes, by the declaration owning them, the bodies still resident (not
 // released by TryEvict) with their raw and resolved expression counts: at the end of the body
-// phase, what the release keeps (Wave 3 W3-P0 gate of A2; KTRS_PERF_COUNTERS).
+// phase, what the release keeps (Wave 3 W3-P0 gate of A2; KESTREL_PERF_COUNTERS).
 func ReportRetainedBodies(p *Phase, w io.Writer) {
 	type count struct{ bodies, raw, resolved int }
 	byKind := map[string]*count{}

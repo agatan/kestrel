@@ -1,6 +1,6 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/supertypes_cache.rs (FirCorrespondingSupertypesCache.kt
+// Port of crates/kestrel_sema/src/typesystem/supertypes_cache.rs (FirCorrespondingSupertypesCache.kt
 // of the Kotlin project, Apache License 2.0): for each class, the map from every class-like
 // supertype constructor to the captured, unsubstituted supertypes of the class's default type.
 // Entries are computed without the lock (computation may re-enter the checker); the first
@@ -13,13 +13,13 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/perfcount"
-	. "github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/perfcount"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 type supertypesMap map[ClassId][]TypeId
 
-// correspondingTime: GetCorrespondingSupertypes (KTRS_PERF_COUNTERS; the Wave 2 W3 gate, times
+// correspondingTime: GetCorrespondingSupertypes (KESTREL_PERF_COUNTERS; the Wave 2 W3 gate, times
 // inclusive of the supertype maps computed on the way).
 var correspondingTime perfcount.Sampled
 

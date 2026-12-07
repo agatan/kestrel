@@ -1,7 +1,7 @@
 package syntax
 
 // ktlint ASTNodeExtension semantics over the flat tree: the port of
-// crates/ktrs_syntax/src/nav_ktlint.rs, itself a port of ktlint-rule-engine-core's
+// crates/kestrel_syntax/src/nav_ktlint.rs, itself a port of ktlint-rule-engine-core's
 // ASTNodeExtension.kt (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko;
 // MIT License). Modified: translated to Rust, then to Go.
 //

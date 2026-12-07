@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/harness"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/harness"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // resolveSource resolves one Kotlin file over kotlin-stdlib (STATUS, IMPLICIT_TYPES and
@@ -21,7 +21,7 @@ func resolveSource(t *testing.T, source string) (*resolver.MemoryProject, *body.
 	t.Helper()
 	jars := harness.KotlinLibraryJars()
 	if len(jars) == 0 {
-		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
 			t.Fatal("no kotlin-stdlib jar")
 		}
 		t.Skip("no kotlin-stdlib jar")

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the performance workloads under <perf-dir>: w8 (8 APFS clones of the detekt pilot under
 # one generated model) and w8m (the same with deterministic mutations, many errors). The pilot
-# needs build/ktrs/model.json (`./gradlew ktrsModel` there) and is never modified.
+# needs build/kestrel/model.json (`./gradlew kestrelModel` there) and is never modified.
 # Usage: scripts/perf/setup.sh <perf-dir> [pilot-dir]
 set -eu
 dir=$1

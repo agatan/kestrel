@@ -1,17 +1,17 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/declaration/implementation_mismatch (kotlinc 2.4.21
+// Port of crates/kestrel_resolve/src/checkers/declaration/implementation_mismatch (kotlinc 2.4.21
 // FirImplementationMismatchChecker).
 
 import (
 	"slices"
 	"strconv"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type dedupDiagnostic struct {

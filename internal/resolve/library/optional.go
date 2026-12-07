@@ -2,16 +2,16 @@ package library
 
 // Port of OptionalAnnotationClassesProvider over the .kotlin_module files of a library
 // provider's classpath (packagePartProvider.getAllOptionalAnnotationClasses()) via
-// crates/ktrs_resolve/src/library/optional_annotations.rs: the first module that has a class
+// crates/kestrel_resolve/src/library/optional_annotations.rs: the first module that has a class
 // id wins.
 
 import (
 	"fmt"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // moduleClasses are the optional annotation classes of one .kotlin_module, deserialized once

@@ -1,17 +1,17 @@
 package harness
 
-// Member scope dumps: the Go form of `ktrs-oracle member-scopes` (crates/ktrs_oracle/src/scope_dump.rs).
+// Member scope dumps: the Go form of `kestrel-oracle member-scopes` (crates/kestrel_oracle/src/scope_dump.rs).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/resolve/library"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/resolve/library"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // libScopeEnv is the library session as a scope environment.
@@ -45,7 +45,7 @@ func NewMemberScopes(roots []string) *MemberScopes {
 }
 
 // MemberScopeLoadAll builds the scopes of every queried class and processes every name; the
-// number of members (the Go form of `ktrs-oracle bench member-scopes`).
+// number of members (the Go form of `kestrel-oracle bench member-scopes`).
 func MemberScopeLoadAll(roots, queries []string) int {
 	p := NewMemberScopes(roots)
 	n := 0

@@ -3,7 +3,7 @@ package resolver
 import (
 	"sync/atomic"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // aliasBits are, per class id, what the session's class lookup (classMemo) resolved it to: not

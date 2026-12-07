@@ -1,12 +1,12 @@
 package dfa
 
-// LogicSystem.approveContractStatement of contracts.kt via crates/ktrs_resolve/src/dfa/contracts.rs
+// LogicSystem.approveContractStatement of contracts.kt via crates/kestrel_resolve/src/dfa/contracts.rs
 // (the contract model is resolve/contract).
 
 import (
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // isInPlace is EventOccurrencesRange?.isInPlace.

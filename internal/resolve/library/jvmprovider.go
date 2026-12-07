@@ -2,7 +2,7 @@ package library
 
 // Port of JvmClassFileBasedSymbolProvider.kt, AbstractFirDeserializedSymbolProvider.kt and the
 // package part lookup of JvmPackagePartProviderBase.kt via
-// crates/ktrs_resolve/src/library/jvm_provider.rs. Caches are process-wide per classpath root
+// crates/kestrel_resolve/src/library/jvm_provider.rs. Caches are process-wide per classpath root
 // (see the package documentation).
 
 import (
@@ -12,12 +12,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/jvm/classfile"
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/jvm/metadata/proto"
-	"github.com/agatan/ktrs/internal/jvm/zip"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classfile"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata/proto"
+	"github.com/agatan/kestrel/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // JavaClassFinder is the binary Java half of JvmClassFileBasedSymbolProvider

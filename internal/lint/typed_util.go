@@ -10,8 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	sem "github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	sem "github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // typedSimple registers a typed rule without configuration: check runs only with a semantic

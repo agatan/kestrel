@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 func parse(t *testing.T, src string) *syntax.Tree {
@@ -31,7 +31,7 @@ func eq[T comparable](t *testing.T, got, want T) {
 	}
 }
 
-// The cases of crates/ktrs_syntax/src/ast/tests.rs.
+// The cases of crates/kestrel_syntax/src/ast/tests.rs.
 func TestNavigatesFunction(t *testing.T) {
 	tr := parse(t, "fun <T> String.foo(a: Int = 1, vararg b: T): Int = a + 1\n")
 	file := must(RootFile(tr))

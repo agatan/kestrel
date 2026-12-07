@@ -1,16 +1,16 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/{declaration/modifier, types/modifiers} (kotlinc
+// Ports of crates/kestrel_resolve/src/checkers/{declaration/modifier, types/modifiers} (kotlinc
 // 2.4.21 FirModifierChecker, FirModifierCheckerUtils, FirSuspendModifierChecker,
 // FirStarProjectionModifierChecker, FirInOutProjectionModifierChecker).
 
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 type modifierCompatibility uint8

@@ -1,6 +1,6 @@
 package inference
 
-// Ports of crates/ktrs_resolve/src/inference/tests.rs (the cases the random script oracle
+// Ports of crates/kestrel_resolve/src/inference/tests.rs (the cases the random script oracle
 // does not reach: postponed atoms, fork bookkeeping, transactions, language versions) and a
 // lambda with a type variable as expected type (stages 2 and 4 of the completer).
 
@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func cid(s string) sema.ClassId { return sema.ParseClassId(s) }

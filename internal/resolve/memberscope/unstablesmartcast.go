@@ -1,7 +1,7 @@
 package memberscope
 
 // Port of FirUnstableSmartcastTypeScope.kt via
-// crates/ktrs_resolve/src/scopes/member/unstable_smartcast.rs.
+// crates/kestrel_resolve/src/scopes/member/unstable_smartcast.rs.
 //
 // The member scope of an unstable smart cast receiver: the members of the original type, then the
 // members only the smart cast type has. Resolution rejects the latter with UnstableSmartCast
@@ -13,7 +13,7 @@ package memberscope
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // UnstableSmartcastTypeScope is FirUnstableSmartcastTypeScope.

@@ -1,6 +1,6 @@
 # Custom rules
 
-Project rules need no build: declare them in `ktrs-rules.yml` as Kotlin code patterns with type
+Project rules need no build: declare them in `kestrel-rules.yml` as Kotlin code patterns with type
 predicates (resolved callee, receiver/argument/expression types, annotations), or write them in
 JavaScript/TypeScript with an ESLint-like visitor API run by the embedded engine; see
 [CUSTOM_RULES.md](CUSTOM_RULES.md). Custom rules use the same configuration (`detekt.yml` under
@@ -8,13 +8,13 @@ the rule set id), `@Suppress` handling, path filters and reports as the built-in
 (detekt ports, ktlint wrapper ports).
 
 The former Rust implementation also offered compiled rule crates linked into a project-specific
-binary (`ktrs_lint::Rule`, `examples/custom-rules`). The Go implementation has no such plugin
+binary (`kestrel_lint::Rule`, `examples/custom-rules`). The Go implementation has no such plugin
 API: every rule the examples showed (`ForbiddenCall`, `NowWithoutClock`) is a YAML or script rule.
 
 ## Type-aware rules
 
 Rules that need types (`requiresTypes: true` in a script, or a type predicate in a pattern rule)
-get the resolved semantic model of the file. The model is computed by the ktrs resolver (the Go
+get the resolved semantic model of the file. The model is computed by the kestrel resolver (the Go
 port of the Kotlin K2 frontend, `internal/resolve/semantic`) and is addressed by CST node, like
 the Analysis API's `analyze(element) { ... }` in detekt:
 
@@ -34,12 +34,12 @@ Types give the FQ class name, nullability (`nullable`, `canBeNull`, `platform`),
 rendering and `isSubtypeOf(fqName)`. The full API is in [CUSTOM_RULES.md](CUSTOM_RULES.md).
 
 Type-aware rules run only with type resolution, like detekt's `RequiresAnalysisApi` rules in
-`--analysis-mode full`: `ktrs check` lints every detekt Gradle task of the exported model that
+`--analysis-mode full`: `kestrel check` lints every detekt Gradle task of the exported model that
 has a classpath (`detektMain`, ...) with type resolution. The compilations of the task's sources
 are resolved once with the `check` pipeline and files are linted in parallel with their models.
-Plain `detekt` tasks (no classpath) and `ktrs lint` skip these rules and do not resolve anything.
+Plain `detekt` tasks (no classpath) and `kestrel lint` skip these rules and do not resolve anything.
 Files whose compilation could not be exported completely by Gradle are linted without them (with
-a warning), as `ktrs check` skips their diagnostics.
+a warning), as `kestrel check` skips their diagnostics.
 
 Example (`NowWithoutClock` of the former Rust example, as a script): forbid
 `java.time.LocalDate.now()` and friends without a `Clock`, by the resolved callee and overload,

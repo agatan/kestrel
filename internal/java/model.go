@@ -1,9 +1,9 @@
-// Package java is the Java structure model of ktrs (org.jetbrains.kotlin.load.java.structure)
+// Package java is the Java structure model of kestrel (org.jetbrains.kotlin.load.java.structure)
 // with its two producers: class files (binary.go, upstream impl/classFiles) and Java sources
-// (source/, upstream compiler/java-direct). Port of crates/ktrs_java.
+// (source/, upstream compiler/java-direct). Port of crates/kestrel_java.
 package java
 
-// Port of crates/ktrs_java/src/model.rs (javaElements.kt, javaTypes.kt,
+// Port of crates/kestrel_java/src/model.rs (javaElements.kt, javaTypes.kt,
 // annotationArguments.kt, javaLoading.kt of the Kotlin project, Apache License 2.0).
 //
 // Elements are plain immutable data, built per class on demand by a Session. Classifiers in
@@ -11,8 +11,8 @@ package java
 // loaded classes. isRaw is computed when a type is built; raw types carry no arguments.
 
 import (
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // PrimitiveType is org.jetbrains.kotlin.builtins.PrimitiveType; void is PrimVoid.

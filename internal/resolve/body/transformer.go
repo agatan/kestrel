@@ -2,7 +2,7 @@ package body
 
 // The body resolve transformer: its state, components and the dispatcher. Port of
 // FirAbstractBodyResolveTransformer(Dispatcher).kt and BodyResolveComponents.kt of kotlinc
-// 2.4.21 (Kotlin project, Apache License 2.0), via crates/ktrs_resolve/src/body/transformer.rs.
+// 2.4.21 (Kotlin project, Apache License 2.0), via crates/kestrel_resolve/src/body/transformer.rs.
 //
 // Transformer is the transformer, its components and its context at once (upstream they are
 // three objects pointing at each other). It resolves one file; transform* functions take the
@@ -12,15 +12,15 @@ package body
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/perfcount"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/dfa"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/perfcount"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/dfa"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // localSymbolList is the LocalSymbols of a body arena for type resolution.
@@ -97,7 +97,7 @@ type Transformer struct {
 	SyntheticCallsWithEqualityExpectedType map[sema.ExprId]struct{}
 	savedArenas                            []arenaState
 	// lastNumCandidates is the number of candidates of the last call resolved
-	// (ResolveCallAndSelectCandidate), kept for the counters only (KTRS_PERF_COUNTERS).
+	// (ResolveCallAndSelectCandidate), kept for the counters only (KESTREL_PERF_COUNTERS).
 	lastNumCandidates int
 	// ExprRefs are the expression identities for data flow analysis.
 	ExprRefs ExprRefTable

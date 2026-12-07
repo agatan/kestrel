@@ -1,6 +1,6 @@
 package syntax
 
-// Port of crates/ktrs_syntax/src/builder.rs: emulation of IntelliJ's `PsiBuilderImpl` + Kotlin's
+// Port of crates/kestrel_syntax/src/builder.rs: emulation of IntelliJ's `PsiBuilderImpl` + Kotlin's
 // `SemanticWhitespaceAwarePsiBuilderImpl`. The whitespace binders are ports of
 // `KotlinWhitespaceAndCommentsBinders.kt` (Kotlin project, Apache-2.0).
 //

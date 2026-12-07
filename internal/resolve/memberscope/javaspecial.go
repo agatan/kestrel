@@ -4,7 +4,7 @@ package memberscope
 // processSpecialFunctions, isVisibleInCurrentClass, isOverriddenFunction, the renamed and
 // hidden copies of FirRenamedForOverrideSymbolsStorage) and of JavaScopeUtils.kt
 // (BuiltinMethodsWithSpecialGenericSignature, BuiltinMethodsWithDifferentJvmName,
-// ClassicBuiltinSpecialProperties) via crates/ktrs_resolve/src/java/special.rs.
+// ClassicBuiltinSpecialProperties) via crates/kestrel_resolve/src/java/special.rs.
 //
 // Java methods may implement built-in members under a different signature: with erased value
 // parameters (contains(Object) for Collection.contains(E)) or under a different name (charAt
@@ -16,9 +16,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // ----------------------------------------------------------------------------- side tables

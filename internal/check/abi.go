@@ -1,12 +1,12 @@
 package check
 
 import (
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // The declaration-level ("ABI") key of a Kotlin file: what the compilations depending on it
 // can observe of it. It drops the bodies that cannot change declared types, as
-// crates/ktrs/src/abi.rs (drop_nodes), and hashes the remaining code tokens (whitespace and
+// crates/kestrel/src/abi.rs (drop_nodes), and hashes the remaining code tokens (whitespace and
 // comments excluded). Unlike the Rust port, it is not split by declaration and name: a
 // dependent session's cache key covers the whole declaration-level text of every source it
 // can see, so a signature edit re-checks every dependent, a body edit only the edited session.

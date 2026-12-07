@@ -1,15 +1,15 @@
 package library
 
 // Deserialized data the sema symbols have no field for yet, kept in process-wide side tables
-// keyed by symbol (port of crates/ktrs_resolve/src/library/extras.rs).
+// keyed by symbol (port of crates/kestrel_resolve/src/library/extras.rs).
 
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/jvm/classpath"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/resolve/contract"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/jvm/classpath"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/resolve/contract"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // ContainerSource is where a library declaration came from: KotlinJvmBinarySourceElement

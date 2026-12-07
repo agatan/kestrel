@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// A two-phase script rule under `ktrs check`: Finish runs over the facts of the whole group,
+// A two-phase script rule under `kestrel check`: Finish runs over the facts of the whole group,
 // with the Gradle projects as modules, and the facts of unchanged files come from the lint
 // cache (an incremental run re-collects only the changed file).
 func TestCheckTwoPhaseRuleUsesCachedFacts(t *testing.T) {
@@ -29,7 +29,7 @@ func TestCheckTwoPhaseRuleUsesCachedFacts(t *testing.T) {
 	write(users, "package com.example.a\n\nobject Users : Table(\"users\")\n")
 	write(fake, "package com.example.b\n\nobject FakeUsers : Table(\"users\")\n")
 	write(cfg, "style:\n  active: false\ncomments:\n  active: false\n")
-	write(filepath.Join(dir, "config/ktrs-rules.yml"), "ruleSet: project\nscripts: ['*.js']\n")
+	write(filepath.Join(dir, "config/kestrel-rules.yml"), "ruleSet: project\nscripts: ['*.js']\n")
 	write(filepath.Join(dir, "config/duplicateTableName.js"), `
 const TABLE = new RegExp('^Table\\(\\s*"([^"]*)"\\s*\\)$');
 export default {
@@ -58,7 +58,7 @@ export default {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(filepath.Join(dir, "build/ktrs/model.json"), string(b))
+	write(filepath.Join(dir, "build/kestrel/model.json"), string(b))
 	run := func() string {
 		t.Helper()
 		var out, errOut bytes.Buffer
@@ -72,7 +72,7 @@ export default {
 	if !strings.Contains(cold, "FakeUsers.kt:3:1") || !strings.Contains(cold, finding) || strings.Count(cold, "DuplicateTableName") != 1 {
 		t.Fatalf("cold run:\n%s", cold)
 	}
-	cache, err := os.ReadFile(filepath.Join(dir, "build/ktrs/go-cache/lint.json"))
+	cache, err := os.ReadFile(filepath.Join(dir, "build/kestrel/go-cache/lint.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ export default {
 	if marked == string(cache) {
 		t.Fatalf("no fact of Users.kt in the lint cache:\n%s", cache)
 	}
-	write(filepath.Join(dir, "build/ktrs/go-cache/lint.json"), marked)
+	write(filepath.Join(dir, "build/kestrel/go-cache/lint.json"), marked)
 	write(fake, "package com.example.b\n\nimport com.example.a.Users\n\nobject FakeUsers : Table(\"users\")\n")
 	if got := run(); !strings.Contains(got, "FakeUsers.kt:5:1") || !strings.Contains(got, "users is already defined by CachedUsers in :module-a") {
 		t.Errorf("incremental run did not finish over the cached fact of Users.kt:\n%s", got)

@@ -1,13 +1,13 @@
 package dfa
 
-// Port of statements.kt, model.kt and DfaType.kt via crates/ktrs_resolve/src/dfa/statements.rs.
+// Port of statements.kt, model.kt and DfaType.kt via crates/kestrel_resolve/src/dfa/statements.rs.
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // DfaTypeKind tags a DfaType.

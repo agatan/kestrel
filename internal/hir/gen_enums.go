@@ -1,6 +1,6 @@
 package hir
 
-// Generated from crates/ktrs_sema/src/hir.rs (DiagnosticKind, the modifier bits).
+// Generated from crates/kestrel_sema/src/hir.rs (DiagnosticKind, the modifier bits).
 
 // DiagnosticKind is the DiagnosticKind / ConeDiagnostic of raw FIR error nodes.
 type DiagnosticKind uint8

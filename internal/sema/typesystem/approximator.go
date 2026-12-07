@@ -1,6 +1,6 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/approximator.rs (AbstractTypeApproximator.kt,
+// Port of crates/kestrel_sema/src/typesystem/approximator.rs (AbstractTypeApproximator.kt,
 // TypeApproximatorConfiguration.kt and ConeTypeApproximator.kt of the Kotlin project, Apache
 // License 2.0). K1-only parts are omitted.
 
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"sync"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 // IntersectionStrategy is TypeApproximatorConfiguration.IntersectionStrategy (K2 values).

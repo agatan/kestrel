@@ -1,4 +1,4 @@
-package dev.ktrs.gradle
+package dev.kestrel.gradle
 
 import groovy.json.JsonOutput
 import org.gradle.api.GradleException
@@ -15,16 +15,16 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.compile.JavaCompile
 
 /**
- * Experimental (`ktrs { experimentalHeaders = true }` or `-Pktrs.experimentalHeaders=true`):
- * in a build that requests `ktrsCheck`, source generators read declaration-only class files
- * emitted by `ktrs headers` instead of the classes of a real Kotlin compilation.
+ * Experimental (`kestrel { experimentalHeaders = true }` or `-Pkestrel.experimentalHeaders=true`):
+ * in a build that requests `kestrelCheck`, source generators read declaration-only class files
+ * emitted by `kestrel headers` instead of the classes of a real Kotlin compilation.
  *
- * For every Kotlin JVM compilation C of a JVM source set, the task `ktrsHeaders<C>` in C's
+ * For every Kotlin JVM compilation C of a JVM source set, the task `kestrelHeaders<C>` in C's
  * project writes C's compilation (the model export entry, with the classpath pointing at upstream
- * header directories; Java sources are resolved, not emitted) to build/ktrs/headers/<C>.json and
- * runs `ktrs headers` into build/ktrs/headers/<C>/. A source set with handwritten Java sources
- * also gets `ktrsHeadersJava<C>`: javac over its Java sources against the headers, into
- * build/ktrs/headers/<C>-java/.
+ * header directories; Java sources are resolved, not emitted) to build/kestrel/headers/<C>.json and
+ * runs `kestrel headers` into build/kestrel/headers/<C>/. A source set with handwritten Java sources
+ * also gets `kestrelHeadersJava<C>`: javac over its Java sources against the headers, into
+ * build/kestrel/headers/<C>-java/.
  *
  * Rewired consumers: the `libraries` of every KSP2 task (`KspAATask.kspConfig.libraries`) and the
  * classpath of the header tasks themselves. On those classpaths, C's destination directory is
@@ -42,17 +42,17 @@ import org.gradle.api.tasks.compile.JavaCompile
  * is evaluated by then (a project dependency configures its project). So no task is created from
  * another project's context, and configure-on-demand sees the rewired dependencies.
  *
- * Whether `ktrsCheck` is requested is decided from the task names on the command line before the
+ * Whether `kestrelCheck` is requested is decided from the task names on the command line before the
  * task graph exists (the graph cannot gain tasks once it is ready); an abbreviated name compiles
  * normally and logs that headers were not used.
  */
-class KtrsHeaders {
-    static final String PROPERTY = 'ktrs.experimentalHeaders'
+class KestrelHeaders {
+    static final String PROPERTY = 'kestrel.experimentalHeaders'
     /** Extra property of a project: its [Target]s, set when headers are in use. */
-    static final String TARGETS = 'ktrsHeaderTargets'
-    static final String HEADER_TASK_PREFIX = 'ktrsHeaders'
+    static final String TARGETS = 'kestrelHeaderTargets'
+    static final String HEADER_TASK_PREFIX = 'kestrelHeaders'
 
-    /** A Kotlin JVM compilation whose class output is replaced by `ktrs headers`. */
+    /** A Kotlin JVM compilation whose class output is replaced by `kestrel headers`. */
     static class Target {
         Task compile
         /** The Java compile of the same source set. */
@@ -79,16 +79,16 @@ class KtrsHeaders {
         }
     }
 
-    static boolean enabled(Project root, KtrsExtension extension) {
+    static boolean enabled(Project root, KestrelExtension extension) {
         def property = root.findProperty(PROPERTY)
         property != null ? Boolean.parseBoolean(property.toString()) : extension.experimentalHeaders.get()
     }
 
     static boolean checkRequested(Project root) {
-        root.gradle.startParameter.taskNames.any { it == 'ktrsCheck' || it.endsWith(':ktrsCheck') }
+        root.gradle.startParameter.taskNames.any { it == 'kestrelCheck' || it.endsWith(':kestrelCheck') }
     }
 
-    static void configure(Project root, KtrsExtension extension) {
+    static void configure(Project root, KestrelExtension extension) {
         root.allprojects { Project p ->
             // After the Kotlin plugin's own afterEvaluate work, so that its compile tasks are complete.
             p.plugins.withId('org.jetbrains.kotlin.jvm') {
@@ -101,8 +101,8 @@ class KtrsHeaders {
             if (!enabled(root, extension)) return
             if (checkRequested(root)) {
                 report(root, graph)
-            } else if (graph.allTasks.any { it.name == 'ktrsCheck' }) {
-                root.logger.lifecycle("ktrs: experimental headers are enabled but not used: request ktrsCheck by its full name")
+            } else if (graph.allTasks.any { it.name == 'kestrelCheck' }) {
+                root.logger.lifecycle("kestrel: experimental headers are enabled but not used: request kestrelCheck by its full name")
             }
         }
     }
@@ -117,7 +117,7 @@ class KtrsHeaders {
     }
 
     /** Runs in [p]'s context after it is evaluated. */
-    private static void install(Project p, KtrsExtension extension) {
+    private static void install(Project p, KestrelExtension extension) {
         def targets = collectTargets(p)
         targets.each { Target t ->
             t.header = registerHeaderTask(p, t, extension)
@@ -133,10 +133,10 @@ class KtrsHeaders {
         def tasks = graph.allTasks
         def headers = tasks.count { it.name.startsWith(HEADER_TASK_PREFIX) && it instanceof Exec }
         def ksp = tasks.count { isKspTask(it) }
-        root.logger.lifecycle("ktrs: experimental headers in use: ${headers} compilations emitted by ktrs headers, ${ksp} KSP tasks read header classpaths")
+        root.logger.lifecycle("kestrel: experimental headers in use: ${headers} compilations emitted by kestrel headers, ${ksp} KSP tasks read header classpaths")
         tasks.each { Task t ->
             if (targetOf(t)?.compile == t) {
-                root.logger.lifecycle("ktrs: ${t.path} stays in the task graph: a task that is not rewired consumes its classes")
+                root.logger.lifecycle("kestrel: ${t.path} stays in the task graph: a task that is not rewired consumes its classes")
             }
         }
     }
@@ -149,9 +149,9 @@ class KtrsHeaders {
     }
 
     /**
-     * Compiler plugins `ktrs headers` rejects (by plugin jar name, as ktrs_project's
+     * Compiler plugins `kestrel headers` rejects (by plugin jar name, as kestrel_project's
      * detect_plugins), so their compilations keep running kotlinc. all-open and no-arg are
-     * supported; kotlinx-serialization is approximated (`ktrs headers` omits the generated
+     * supported; kotlinx-serialization is approximated (`kestrel headers` omits the generated
      * members, warns, and fails on declarations that depend on them).
      */
     static final List<String> UNSUPPORTED_PLUGIN_JARS = [
@@ -159,7 +159,7 @@ class KtrsHeaders {
         'kotlin-lombok-compiler-plugin', 'kotlin-assignment-compiler-plugin', 'kotlin-sam-with-receiver-compiler-plugin',
     ]
 
-    /** The first plugin jar of [compile] that `ktrs headers` does not support; null if none. */
+    /** The first plugin jar of [compile] that `kestrel headers` does not support; null if none. */
     static String unsupportedPlugin(Task compile) {
         compile.pluginClasspath.files*.name.find { name -> UNSUPPORTED_PLUGIN_JARS.any { name.startsWith(it) } }
     }
@@ -170,14 +170,14 @@ class KtrsHeaders {
         def buildDir = p.layout.buildDirectory.get().asFile
         sourceSets.findResults { sourceSet ->
             def compile = p.tasks.findByName(sourceSet.getCompileTaskName('kotlin'))
-            if (compile == null || !KtrsPlugin.isKotlinJvmCompile(compile)) return null
+            if (compile == null || !KestrelPlugin.isKotlinJvmCompile(compile)) return null
             def javaCompile = p.tasks.findByName(sourceSet.compileJavaTaskName)
             // Generated Java sources (KSP) live under the build directory; they are rejected when
             // the header task runs, since they do not exist yet at configuration time.
             def handwrittenJava = javaCompile != null && javaCompile.source.files.any { !it.toPath().startsWith(buildDir.toPath()) }
             def unsupported = unsupportedPlugin(compile)
             if (unsupported != null) {
-                p.logger.lifecycle("ktrs: ${compile.path} is compiled by kotlinc: ktrs headers do not support the compiler plugin ${unsupported}")
+                p.logger.lifecycle("kestrel: ${compile.path} is compiled by kotlinc: kestrel headers do not support the compiler plugin ${unsupported}")
                 return null
             }
             def jar = p.tasks.findByName(sourceSet.jarTaskName)
@@ -187,8 +187,8 @@ class KtrsHeaders {
                 handwrittenJava: handwrittenJava,
                 jar: jar instanceof AbstractArchiveTask ? jar : null,
                 taskNames: [compile.name, sourceSet.compileJavaTaskName, sourceSet.classesTaskName, sourceSet.jarTaskName] as Set,
-                headerDir: new File(buildDir, "ktrs/headers/${compile.name}"),
-                javaHeaderDir: new File(buildDir, "ktrs/headers/${compile.name}-java"),
+                headerDir: new File(buildDir, "kestrel/headers/${compile.name}"),
+                javaHeaderDir: new File(buildDir, "kestrel/headers/${compile.name}-java"),
             )
         }
     }
@@ -219,24 +219,24 @@ class KtrsHeaders {
         collection.setFrom(headerClasspath(p, original))
     }
 
-    private static TaskProvider<Exec> registerHeaderTask(Project p, Target target, KtrsExtension extension) {
+    private static TaskProvider<Exec> registerHeaderTask(Project p, Target target, KestrelExtension extension) {
         Task compile = target.compile
         Project root = p.rootProject
         p.tasks.register("${HEADER_TASK_PREFIX}${compile.name.capitalize()}", Exec) { Exec task ->
-            task.group = 'ktrs'
-            task.description = "Emits the declaration-only classes of ${compile.path} with ktrs headers (experimental)."
+            task.group = 'kestrel'
+            task.description = "Emits the declaration-only classes of ${compile.path} with kestrel headers (experimental)."
             task.notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
             def libraries = headerClasspath(p, compile.libraries)
             def friendPaths = headerClasspath(p, compile.friendPaths)
             def json = new File(target.headerDir.parentFile, "${compile.name}.json")
             def compilation = { ->
-                def c = KtrsPlugin.collectCompilation(compile)
+                def c = KestrelPlugin.collectCompilation(compile)
                 // kotlinc ignores missing classpath entries (e.g. an absent resources directory);
-                // ktrs headers rejects them, so pass only existing ones.
+                // kestrel headers rejects them, so pass only existing ones.
                 c.libraries = libraries.files.findAll { it.exists() }.collect { it.absolutePath }.sort()
                 c.friendPaths = friendPaths.files.findAll { it.exists() }.collect { it.absolutePath }.sort()
                 // The model export records the JvmTarget enum name (JVM_21); kotlinc's -jvm-target
-                // value is its `target` (21), which ktrs headers writes into the class files.
+                // value is its `target` (21), which kestrel headers writes into the class files.
                 def jvmTarget = compile.compilerOptions.jvmTarget.getOrNull()
                 if (jvmTarget != null && jvmTarget.hasProperty('target')) c.jvmTarget = jvmTarget.target.toString()
                 JsonOutput.toJson(c)
@@ -247,13 +247,13 @@ class KtrsHeaders {
             task.inputs.files(friendPaths).withPropertyName('friendPaths').withNormalizer(ClasspathNormalizer)
             task.inputs.files(compile.pluginClasspath).withPropertyName('pluginClasspath').withNormalizer(ClasspathNormalizer)
             task.inputs.property('compilation', p.provider { compilation() })
-            task.inputs.files(p.provider { explicitBinary(root, extension) ?: [] }).withPropertyName('ktrsBinary')
-            task.inputs.property('ktrsVersion', extension.version)
+            task.inputs.files(p.provider { explicitBinary(root, extension) ?: [] }).withPropertyName('kestrelBinary')
+            task.inputs.property('kestrelVersion', extension.version)
             task.outputs.dir(target.headerDir).withPropertyName('headers')
             task.outputs.file(json).withPropertyName('compilationJson')
             task.doFirst {
                 json.text = compilation()
-                task.commandLine([KtrsPlugin.binary(root, extension), 'headers', '--compilation', json.absolutePath, '--out', target.headerDir.absolutePath])
+                task.commandLine([KestrelPlugin.binary(root, extension), 'headers', '--compilation', json.absolutePath, '--out', target.headerDir.absolutePath])
             }
         }
     }
@@ -266,8 +266,8 @@ class KtrsHeaders {
     private static TaskProvider<JavaCompile> registerJavaHeaderTask(Project p, Target target) {
         JavaCompile original = target.javaCompile as JavaCompile
         p.tasks.register("${HEADER_TASK_PREFIX}Java${target.compile.name.capitalize()}", JavaCompile) { JavaCompile task ->
-            task.group = 'ktrs'
-            task.description = "Compiles the Java sources of ${original.path} against ktrs headers (experimental)."
+            task.group = 'kestrel'
+            task.description = "Compiles the Java sources of ${original.path} against kestrel headers (experimental)."
             task.source = original.source
             task.classpath = headerClasspath(p, original.classpath) + p.files(target.headerDir).builtBy(target.header)
             task.destinationDirectory.set(target.javaHeaderDir)
@@ -282,7 +282,7 @@ class KtrsHeaders {
         }
     }
 
-    private static String explicitBinary(Project root, KtrsExtension extension) {
-        (root.findProperty('ktrs.bin') ?: extension.binary.orNull)?.toString()
+    private static String explicitBinary(Project root, KestrelExtension extension) {
+        (root.findProperty('kestrel.bin') ?: extension.binary.orNull)?.toString()
     }
 }

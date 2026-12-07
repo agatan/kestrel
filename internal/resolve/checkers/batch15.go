@@ -1,6 +1,6 @@
 package checkers
 
-// Ports of crates/ktrs_resolve/src/checkers/{declaration/operator_modifier,
+// Ports of crates/kestrel_resolve/src/checkers/{declaration/operator_modifier,
 // declaration/companion_extension, expression/collection_literal} (kotlinc 2.4.21
 // FirOperatorModifierChecker, FirCompanionExtensionChecker,
 // FirUnsupportedCollectionLiteralWithArrayLiteralResolutionChecker).
@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/operators"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/operators"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
 // containingClassScope is operators.ClassScope over the unsubstituted scope of the class.

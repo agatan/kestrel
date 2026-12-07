@@ -1,6 +1,6 @@
 package typesystem
 
-// Port of crates/ktrs_sema/src/typesystem/integer_literals.rs (ConeIntegerLiteralTypeImpl.kt,
+// Port of crates/kestrel_sema/src/typesystem/integer_literals.rs (ConeIntegerLiteralTypeImpl.kt,
 // ConeIntegerLiteralType.kt and ConeIntegerLiteralIntersector.kt of the Kotlin project, Apache
 // License 2.0). possibleTypes is a bitmask; bits from low to high are upstream's list order.
 
@@ -8,7 +8,7 @@ import (
 	"math"
 	"math/bits"
 
-	. "github.com/agatan/ktrs/internal/sema"
+	. "github.com/agatan/kestrel/internal/sema"
 )
 
 const (

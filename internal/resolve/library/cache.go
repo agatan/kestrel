@@ -1,7 +1,7 @@
 package library
 
 // Concurrent caches for library symbols (the role of FirCache / FirCachesFactory; port of
-// crates/ktrs_resolve/src/library/cache.rs).
+// crates/kestrel_resolve/src/library/cache.rs).
 //
 //   - onceMap: exactly-once computation per key (createCache). The slot of a key is created
 //     under the shard lock and computed outside it, so concurrent requests for the same key
@@ -16,8 +16,8 @@ import (
 	"hash/maphash"
 	"sync"
 
-	"github.com/agatan/ktrs/internal/flight"
-	"github.com/agatan/ktrs/internal/perfcount"
+	"github.com/agatan/kestrel/internal/flight"
+	"github.com/agatan/kestrel/internal/perfcount"
 )
 
 var memoRace = perfcount.NewRace("library.memoMap")

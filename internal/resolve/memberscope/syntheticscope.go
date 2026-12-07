@@ -1,16 +1,16 @@
 package memberscope
 
 // Port of FirSyntheticPropertiesScope (compiler/fir/resolve/.../scopes/impl/
-// FirSyntheticPropertiesScope.kt) via crates/ktrs_resolve/src/java/synthetic.rs: the synthetic
+// FirSyntheticPropertiesScope.kt) via crates/kestrel_resolve/src/java/synthetic.rs: the synthetic
 // properties of Java getters/setters (`obj.name` for `getName()`/`setName(..)`) over a base
 // use-site scope.
 
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/resolve/firjava"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/resolve/firjava"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type getterCompatibility uint8

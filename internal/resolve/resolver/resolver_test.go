@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 func project(t *testing.T, files ...MemoryFile) *MemoryProject {

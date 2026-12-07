@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	sem "github.com/agatan/ktrs/internal/semantic"
-	. "github.com/agatan/ktrs/internal/syntax"
+	sem "github.com/agatan/kestrel/internal/semantic"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // operatorTokens is OperatorConventions.getOperationSymbolForName.

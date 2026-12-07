@@ -1,4 +1,4 @@
-// Package syntax is the Go port of crates/ktrs_syntax: the Kotlin lexer and parser.
+// Package syntax is the Go port of crates/kestrel_syntax: the Kotlin lexer and parser.
 package syntax
 
 import "unicode/utf8"

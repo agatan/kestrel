@@ -10,9 +10,9 @@ package firjava
 import (
 	"sync"
 
-	"github.com/agatan/ktrs/internal/goroutine"
+	"github.com/agatan/kestrel/internal/goroutine"
 
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // goid is a key of the current goroutine.

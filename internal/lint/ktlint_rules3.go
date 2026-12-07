@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // regexIgnoringDiacritics is regexIgnoringDiacriticsAndStrokesOnLetters: A-Z and a-z stand for

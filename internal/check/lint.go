@@ -1,15 +1,15 @@
 package check
 
-// The lint stage of `ktrs check`: the detekt tasks of the model (grouped by identical settings,
+// The lint stage of `kestrel check`: the detekt tasks of the model (grouped by identical settings,
 // one engine per group), linted with type resolution where detekt runs them in
 // --analysis-mode full, incrementally over the lint cache. The port of the lint half of
-// crates/ktrs/src/check.rs.
+// crates/kestrel/src/check.rs.
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
-	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
+	rsem "github.com/agatan/kestrel/internal/resolve/semantic"
 	"io"
 	"maps"
 	"os"
@@ -21,20 +21,20 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agatan/ktrs/internal/lint"
-	"github.com/agatan/ktrs/internal/project"
+	"github.com/agatan/kestrel/internal/lint"
+	"github.com/agatan/kestrel/internal/project"
 )
 
-// projectConfigFile is the project's ktrs configuration file (overrides the detekt
+// projectConfigFile is the project's kestrel configuration file (overrides the detekt
 // configuration).
 const projectConfigFile = lint.ProjectConfigFile
 
-// lintOptions are what the command line and ktrs.yml ask of the lint stage.
+// lintOptions are what the command line and kestrel.yml ask of the lint stage.
 type lintOptions struct {
 	// fix writes the auto-corrections (--fix).
 	fix bool
 	// builtin are the built-in rules that run next to the custom rules (--builtin-rules,
-	// `builtinRules` of ktrs.yml; default none).
+	// `builtinRules` of kestrel.yml; default none).
 	builtin lint.BuiltinRules
 	// detektConfig replaces the config files of every task (--detekt-config; empty: none).
 	detektConfig string
@@ -53,7 +53,7 @@ type lintPlan struct {
 	nTasks int
 	// baselines are the loaded baseline files, in task order (the stale check).
 	baselines []*lint.Baseline
-	// rootDir is the project directory (the files of ktrs's baselines are relative to it).
+	// rootDir is the project directory (the files of kestrel's baselines are relative to it).
 	rootDir string
 }
 
@@ -84,17 +84,17 @@ func hasClasspath(t *project.DetektTask) bool {
 	return !t.Classpath.Failed && len(t.Classpath.Value) > 0
 }
 
-// lintedTask: the detekt tasks `ktrs check` runs next to a task with a classpath are all but
+// lintedTask: the detekt tasks `kestrel check` runs next to a task with a classpath are all but
 // those without one. A task whose classpath Gradle could not resolve is linted without type
 // resolution.
 func lintedTask(t *project.DetektTask) bool {
 	return t.Classpath.Failed || len(t.Classpath.Value) > 0
 }
 
-// lintTasks are the detekt tasks `ktrs check` lints. Without a selection: those with a
+// lintTasks are the detekt tasks `kestrel check` lints. Without a selection: those with a
 // classpath (detektMain, ...: they cover the plain task's files), or, when Gradle resolved none,
 // all of them (the plain detekt task is then what covers the files: no type resolution). With a
-// selection (--detekt-task, `detektTasks` of ktrs.yml): the tasks it names, by task name
+// selection (--detekt-task, `detektTasks` of kestrel.yml): the tasks it names, by task name
 // (`detekt`, `detektMain`) or path (`:app:detektMain`), the way CI runs them; a task without a
 // classpath (the plain `detekt`) is linted without type resolution. A name that matches no task
 // is an error: the lint would silently cover less than asked.
@@ -132,7 +132,7 @@ func lintTasks(detekt []project.DetektTask, selection []string) ([]*project.Dete
 }
 
 // detektTaskSelection is the detekt task selection: the command line's, else the `detektTasks`
-// list of ktrs.yml at the project root (nil: the default).
+// list of kestrel.yml at the project root (nil: the default).
 func detektTaskSelection(rootDir string, cli []string) ([]string, error) {
 	if len(cli) > 0 {
 		return cli, nil
@@ -439,7 +439,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			seenJars[jar] = true
 			p, err := readPlugin(jar)
 			if err != nil {
-				fmt.Fprintf(stderr, "warning: detekt plugin %v; its rules are not checked by ktrs\n", err)
+				fmt.Fprintf(stderr, "warning: detekt plugin %v; its rules are not checked by kestrel\n", err)
 				continue
 			}
 			if p != nil {
@@ -509,8 +509,8 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			}
 			user = cfg
 		}
-		// ktrs.yml at the project root overrides the detekt configuration (same format): rules
-		// switched on or off, parameters, for ktrs only.
+		// kestrel.yml at the project root overrides the detekt configuration (same format): rules
+		// switched on or off, parameters, for kestrel only.
 		if pc := filepath.Join(rootDir, projectConfigFile); isFile(pc) {
 			text, err := os.ReadFile(pc)
 			if err != nil {
@@ -521,7 +521,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			if err != nil {
 				return fail("%s: %v", pc, err)
 			}
-			// excludes: files (globs relative to the project root) ktrs does not lint.
+			// excludes: files (globs relative to the project root) kestrel does not lint.
 			var excludes []*lint.Glob
 			for _, g := range cfg.StringList("excludes", nil) {
 				glob, err := lint.NewGlob(g)
@@ -602,7 +602,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			// Every rule is ported; a gap here is a bug, never a silent pass.
 			return fail("rules without a Go implementation: %s", strings.Join(g.engine.Unsupported, ", "))
 		}
-		// The custom rules: the ktrs-rules.yml next to each config file, or at the root for
+		// The custom rules: the kestrel-rules.yml next to each config file, or at the root for
 		// tasks without one.
 		anchors := kg.configs
 		if len(anchors) == 0 {
@@ -642,7 +642,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		}
 		// Baseline ids need the issues' signatures (part of the cached results).
 		g.engine.Signatures = lo.writeBaseline != "" || slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
-		// The custom rules' files (customRules loads the ktrs-rules.yml next to each anchor).
+		// The custom rules' files (customRules loads the kestrel-rules.yml next to each anchor).
 		for _, c := range anchors {
 			rules := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName)
 			if !isFile(rules) {
@@ -676,7 +676,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 	warnPlugins(unimplemented, stderr)
 	if len(unportedAlpha7) > 0 && !lo.builtin.None() {
 		list := slices.Sorted(maps.Keys(unportedAlpha7))
-		fmt.Fprintf(stderr, "warning: detekt 2.0.0-alpha.7+: %d active rules have no ktrs implementation and are not checked: %s (deactivate them in ktrs.yml)\n", len(list), strings.Join(list, ", "))
+		fmt.Fprintf(stderr, "warning: detekt 2.0.0-alpha.7+: %d active rules have no kestrel implementation and are not checked: %s (deactivate them in kestrel.yml)\n", len(list), strings.Join(list, ", "))
 	}
 	if len(unportedDetekt1) > 0 && !lo.builtin.None() {
 		list := slices.Sorted(func(yield func(string) bool) {
@@ -686,7 +686,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 				}
 			}
 		})
-		fmt.Fprintf(stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s (deactivate them in ktrs.yml)\n", len(list), strings.Join(list, ", "))
+		fmt.Fprintf(stderr, "warning: detekt 1.x: %d active rules have no kestrel implementation (detekt 2 removed them) and are not checked: %s (deactivate them in kestrel.yml)\n", len(list), strings.Join(list, ", "))
 	}
 	return lintPlan{groups: out, nTasks: len(tasks), baselines: baselines, rootDir: rootDir}, true
 }
@@ -703,7 +703,7 @@ func isFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// customRules are the custom rules of the ktrs-rules.yml next to each detekt config file.
+// customRules are the custom rules of the kestrel-rules.yml next to each detekt config file.
 func customRules(configs []string) ([]lint.CustomRule, error) {
 	var files []string
 	for _, c := range configs {
@@ -771,7 +771,7 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 	failed := false
 	// The uncached files of every group, linted in one pool (groups are small and many: one
 	// pool per group would leave cores idle). With --fix a group reads the files the groups
-	// before it rewrote, as the Rust ktrs: one group at a time.
+	// before it rewrote, as the Rust kestrel: one group at a time.
 	sourcesOf := make([][]source, len(groups))
 	freshOf := make([][]*fileLint, len(groups))
 	// rewritten are the files --fix rewrote so far: later groups lint their new text (without

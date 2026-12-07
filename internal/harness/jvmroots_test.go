@@ -12,11 +12,11 @@ type result struct {
 	stdout, stderr string
 }
 
-// jvmRoots: KTRS_JVM_ROOTS (colon-separated jars, class directories or lib/modules), else the
+// jvmRoots: KESTREL_JVM_ROOTS (colon-separated jars, class directories or lib/modules), else the
 // Kotlin stdlib jars of the local Gradle distributions and the JDK image of JAVA_HOME (or the
 // Homebrew JDK 21). Missing ones are skipped.
 func jvmRoots(t testing.TB) []string {
-	if env := os.Getenv("KTRS_JVM_ROOTS"); env != "" {
+	if env := os.Getenv("KESTREL_JVM_ROOTS"); env != "" {
 		return strings.Split(env, ":")
 	}
 	repo, err := RepoRoot()

@@ -13,7 +13,7 @@ func callClasspath(t testing.TB) []string {
 	if len(jars) == 0 {
 		t.Skip("no kotlin-stdlib jar")
 	}
-	jdk := os.Getenv("KTRS_JDK_IMAGE")
+	jdk := os.Getenv("KESTREL_JDK_IMAGE")
 	if jdk == "" {
 		jdk = "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/lib/modules"
 	}
@@ -25,7 +25,7 @@ func callClasspath(t testing.TB) []string {
 
 var callIds = regexp.MustCompile(`(TypeVariable|TypeParamId|Stub)\(\d+\)`)
 
-// BenchmarkCalls resolves the expressions of generated call scripts (ktrs-oracle bench calls
+// BenchmarkCalls resolves the expressions of generated call scripts (kestrel-oracle bench calls
 // measures the same scripts in Rust).
 func BenchmarkCalls(b *testing.B) {
 	cp := callClasspath(b)

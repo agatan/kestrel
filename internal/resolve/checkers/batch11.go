@@ -1,15 +1,15 @@
 package checkers
 
-// Port of crates/ktrs_resolve/src/checkers/types/array_of_nothing and expression/reified
+// Port of crates/kestrel_resolve/src/checkers/types/array_of_nothing and expression/reified
 // (kotlin 2.4.21 FirArrayOfNothing*Checker, FirReifiedChecker).
 
 import (
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 func arrayElement(ctx *Context, t sema.TypeId) (sema.TypeId, bool) {

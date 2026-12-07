@@ -1,7 +1,7 @@
 package checkers
 
 // Port of the checker registries (DeclarationCheckers, CommonDeclarationCheckers,
-// JvmDeclarationCheckers, ...) via crates/ktrs_resolve/src/checkers/registry.rs: a checker is a
+// JvmDeclarationCheckers, ...) via crates/kestrel_resolve/src/checkers/registry.rs: a checker is a
 // function, a registry a struct of checker lists by element kind.
 
 type (

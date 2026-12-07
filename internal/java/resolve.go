@@ -1,6 +1,6 @@
 package java
 
-// Port of crates/ktrs_java/src/source/resolve.rs: upstream java-direct's
+// Port of crates/kestrel_java/src/source/resolve.rs: upstream java-direct's
 // resolution/{JavaScopeContext,JavaScopeResolver,JavaTypeResolver,JavaInheritedClassResolver}.kt
 // and the name lookup of util/ConstantEvaluator.kt (Kotlin project, Apache License 2.0).
 // Classes are identified by ClassId and probed through the session.
@@ -8,8 +8,8 @@ package java
 import (
 	"slices"
 
-	"github.com/agatan/ktrs/internal/java/syntax"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/java/syntax"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 type tpEntry struct {

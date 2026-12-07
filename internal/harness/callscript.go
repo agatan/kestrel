@@ -1,7 +1,7 @@
 package harness
 
-// Call resolution scripts: the Go side of `ktrs-oracle calls <script> <classpath>...`
-// (crates/ktrs_resolve/src/calls/script.rs): Kotlin declarations and expressions in a tiny
+// Call resolution scripts: the Go side of `kestrel-oracle calls <script> <classpath>...`
+// (crates/kestrel_resolve/src/calls/script.rs): Kotlin declarations and expressions in a tiny
 // s-expression syntax resolved by a body resolution stand-in, one output line per resolved node.
 // Outputs must match.
 
@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/resolve/calls"
-	"github.com/agatan/ktrs/internal/resolve/memberscope"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	"github.com/agatan/ktrs/internal/resolve/towerdata"
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/resolve/calls"
+	"github.com/agatan/kestrel/internal/resolve/memberscope"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/towerdata"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type exprTag uint8

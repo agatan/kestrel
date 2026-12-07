@@ -1,6 +1,6 @@
 package harness
 
-// Type system scripts: the Go side of `ktrs-oracle sema` (crates/ktrs_oracle/src/sema_script.rs,
+// Type system scripts: the Go side of `kestrel-oracle sema` (crates/kestrel_oracle/src/sema_script.rs,
 // which documents the language). Both sides print one line per query.
 
 import (
@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 type semaParser struct {
@@ -319,7 +319,7 @@ func (s *semaScript) catchQuery(p *semaParser) (text string, t sema.TypeId, err 
 	return
 }
 
-// RunSemaScript runs a type system script like `ktrs-oracle sema`.
+// RunSemaScript runs a type system script like `kestrel-oracle sema`.
 func RunSemaScript(text string) (string, error) {
 	var lines []string
 	for l := range strings.SplitSeq(text, "\n") {

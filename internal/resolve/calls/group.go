@@ -1,6 +1,6 @@
 package calls
 
-// Port of TowerGroup.kt via crates/ktrs_resolve/src/calls/tower/group.rs (the debug kinds of
+// Port of TowerGroup.kt via crates/kestrel_resolve/src/calls/tower/group.rs (the debug kinds of
 // upstream, DEBUG = false, are not kept: only the bit code is compared).
 
 import "fmt"

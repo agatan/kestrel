@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/hir/rawbuilder"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir/rawbuilder"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // BenchmarkSemaScripts runs 200 generated type system scripts per iteration.
@@ -25,12 +25,12 @@ func BenchmarkSemaScripts(b *testing.B) {
 	}
 }
 
-// BenchmarkJavaSources builds every class of the Java sources listed in KTRS_JAVA_BENCH_SOURCES
+// BenchmarkJavaSources builds every class of the Java sources listed in KESTREL_JAVA_BENCH_SOURCES
 // (one path per line) over the JDK image, in a fresh session per iteration.
 func BenchmarkJavaSources(b *testing.B) {
-	list := os.Getenv("KTRS_JAVA_BENCH_SOURCES")
+	list := os.Getenv("KESTREL_JAVA_BENCH_SOURCES")
 	if list == "" {
-		b.Skip("KTRS_JAVA_BENCH_SOURCES not set")
+		b.Skip("KESTREL_JAVA_BENCH_SOURCES not set")
 	}
 	data, err := os.ReadFile(list)
 	if err != nil {

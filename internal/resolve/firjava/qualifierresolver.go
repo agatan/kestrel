@@ -1,14 +1,14 @@
 package firjava
 
 // Port of AbstractAnnotationTypeQualifierResolver.kt and FirAnnotationTypeQualifierResolver.kt
-// via crates/ktrs_resolve/src/java/enhancement/qualifier_resolver.rs. Annotations are resolved
+// via crates/kestrel_resolve/src/java/enhancement/qualifier_resolver.rs. Annotations are resolved
 // AnnotationValues; type-use annotations of cone types are known by class id only, which loses
 // nothing the resolver reads (the only argument it inspects on a nullability annotation is
 // javax.annotation.Nonnull.when, a declaration annotation). The resolved-nickname cache of
 // upstream is not kept.
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // qualifierResolver is FirAnnotationTypeQualifierResolver of a session.

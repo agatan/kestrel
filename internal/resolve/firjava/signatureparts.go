@@ -1,13 +1,13 @@
 package firjava
 
 // Port of AbstractSignatureParts.kt and EnhancementSignatureParts (SignatureEnhancement.kt)
-// via crates/ktrs_resolve/src/java/enhancement/signature_parts.rs. Types enhanced for warnings
+// via crates/kestrel_resolve/src/java/enhancement/signature_parts.rs. Types enhanced for warnings
 // (EnhancedTypeForWarningAttribute) are not type attributes here, so enhancedForWarnings of
 // overridden types and bounds is not consulted beyond the top-level component.
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // TypeEnhancementInfo is TypeEnhancementInfo: predefined qualifiers by type component index.

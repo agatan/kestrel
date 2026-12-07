@@ -8,15 +8,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/lint"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/lint"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	rsem "github.com/agatan/kestrel/internal/resolve/semantic"
 )
 
 // lintTyped resolves code (file Test.kt) against kotlin-stdlib and the JDK and lints it with the
-// custom rules of rulesYAML (type resolution), as `ktrs check` lints a detekt task with a
+// custom rules of rulesYAML (type resolution), as `kestrel check` lints a detekt task with a
 // classpath. script is written next to the rules file as rule.js. The findings are rendered
 // "line:column rule message", in source order.
 func lintTyped(t *testing.T, rulesYAML, script, code string) []string {
@@ -37,18 +37,18 @@ func lintTypedSelecting(t *testing.T, builtin lint.BuiltinRules, rulesYAML, scri
 	t.Helper()
 	jars, jdk := KotlinLibraryJars(), jdkImage()
 	if len(jars) == 0 || jdk == "" {
-		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
 			t.Fatal("typed custom rules need kotlin-stdlib 2.4.21 in the Gradle cache and a JDK (JAVA_HOME)")
 		}
 		t.Skip("no kotlin-stdlib 2.4.21 in the Gradle cache or no JDK (JAVA_HOME)")
 	}
 	dir := t.TempDir()
-	for name, text := range map[string]string{"ktrs-rules.yml": rulesYAML, "rule.js": script} {
+	for name, text := range map[string]string{"kestrel-rules.yml": rulesYAML, "rule.js": script} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	rules, err := lint.LoadCustomRules(filepath.Join(dir, "ktrs-rules.yml"))
+	rules, err := lint.LoadCustomRules(filepath.Join(dir, "kestrel-rules.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func exampleRules(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile(filepath.Join(repo, "docs/examples/ktrs-rules.yml"))
+	text, err := os.ReadFile(filepath.Join(repo, "docs/examples/kestrel-rules.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

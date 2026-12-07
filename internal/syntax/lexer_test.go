@@ -44,7 +44,7 @@ func expectFirst(t *testing.T, src string, idx int, want tok) {
 	}
 }
 
-// The cases of crates/ktrs_syntax/src/lexer.rs tests.
+// The cases of crates/kestrel_syntax/src/lexer.rs tests.
 func TestBasic(t *testing.T) {
 	expectTokens(t, "val x = 1..2",
 		tok{VAL_KEYWORD, "val"}, tok{WHITE_SPACE, " "}, tok{IDENTIFIER, "x"}, tok{WHITE_SPACE, " "},

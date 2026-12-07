@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bucket the FP/FN lines of a conformance report (`KTRS_CONFORMANCE_OUT`) by factory, test
+"""Bucket the FP/FN lines of a conformance report (`KESTREL_CONFORMANCE_OUT`) by factory, test
 directory and test class, where the class says whether a test exercises stable Kotlin 2.4
 behaviour or an experimental / non-default configuration.
 
@@ -65,14 +65,14 @@ VERDICT = re.compile(r"^VERDICT (false-error|missed-error|unmarked-error) (\S+)$
 
 def feature_versions():
     """Feature name -> sinceVersion tuple, or None when the feature has no version."""
-    path = os.environ.get("KTRS_LANGUAGE_FEATURES", FEATURES)
+    path = os.environ.get("KESTREL_LANGUAGE_FEATURES", FEATURES)
     for candidate in [path, os.path.join(KOTLIN, os.path.relpath(FEATURES, os.path.expanduser(
             "~/repos/src/github.com/JetBrains/kotlin")))]:
         if os.path.exists(candidate):
             text = open(candidate, encoding="utf-8").read()
             break
     else:
-        sys.exit(f"LanguageVersionSettings.kt not found (set KTRS_LANGUAGE_FEATURES): {path}")
+        sys.exit(f"LanguageVersionSettings.kt not found (set KESTREL_LANGUAGE_FEATURES): {path}")
     start = text.index("enum class LanguageFeature(")
     end = text.index("enum class LanguageVersion(", start)
     out = {}

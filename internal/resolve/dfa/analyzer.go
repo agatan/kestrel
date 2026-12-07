@@ -2,7 +2,7 @@ package dfa
 
 // Port of FirDataFlowAnalyzer.kt (DataFlowAnalyzerContext and FirDataFlowAnalyzer,
 // compiler/fir/resolve .../resolve/dfa) of kotlinc 2.4.21 (Kotlin project, Apache License 2.0),
-// via crates/ktrs_resolve/src/dfa/analyzer.rs.
+// via crates/kestrel_resolve/src/dfa/analyzer.rs.
 //
 // DataFlowAnalyzer holds the state of DataFlowAnalyzerContext (graph builder, assignment
 // analyzer, assignment counter) and the current smart cast position. Body resolution calls its
@@ -18,8 +18,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // SmartCastStatement is FirDataFlowAnalyzer.SmartCastStatement.

@@ -2,33 +2,33 @@ package harness
 
 // Golden tests of the lint rules on the Kotlin snippets of the former Rust rule tests
 // (testdata/lint/snippets.txt: detekt's and ktlint's own spec cases, far beyond what the corpora
-// exercise). The reports were compared with the Rust ktrs until the cutover (2026-12-02); since
-// then the golden files are the reference. KTRS_LINT_BLESS=1 rewrites them after a deliberate
+// exercise). The reports were compared with the Rust kestrel until the cutover (2026-12-02); since
+// then the golden files are the reference. KESTREL_LINT_BLESS=1 rewrites them after a deliberate
 // change, committed with the change.
 
 import (
 	"bytes"
-	"compress/gzip"
-	"io"
 	"cmp"
+	"compress/gzip"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/cli"
-	"github.com/agatan/ktrs/internal/jvm/metadata"
-	"github.com/agatan/ktrs/internal/lint"
-	"github.com/agatan/ktrs/internal/resolve/body"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
-	rsem "github.com/agatan/ktrs/internal/resolve/semantic"
-	"github.com/agatan/ktrs/internal/sema"
-	"github.com/agatan/ktrs/internal/syntax"
+	"github.com/agatan/kestrel/internal/cli"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/lint"
+	"github.com/agatan/kestrel/internal/resolve/body"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
+	rsem "github.com/agatan/kestrel/internal/resolve/semantic"
+	"github.com/agatan/kestrel/internal/sema"
+	"github.com/agatan/kestrel/internal/syntax"
 )
 
-const snippetMarker = "==== ktrs-lint-snippet: "
+const snippetMarker = "==== kestrel-lint-snippet: "
 
 // lintTestdataDir is the absolute path of testdata/lint, taken before a snippet test changes
 // the working directory (go test starts in the package directory).
@@ -125,12 +125,12 @@ func activation(allPorted, typed bool) string {
 	return b.String()
 }
 
-// checkGolden compares got with the gzipped testdata/lint/<name>.gz (KTRS_LINT_BLESS=1
+// checkGolden compares got with the gzipped testdata/lint/<name>.gz (KESTREL_LINT_BLESS=1
 // rewrites it). The reports are large (tens of MB) and compress well.
 func checkGolden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join(lintTestdata(t), name+".gz")
-	if os.Getenv("KTRS_LINT_BLESS") == "1" {
+	if os.Getenv("KESTREL_LINT_BLESS") == "1" {
 		var b bytes.Buffer
 		w, err := gzip.NewWriterLevel(&b, gzip.BestCompression)
 		if err != nil {
@@ -190,7 +190,7 @@ func checkGolden(t *testing.T, name, got string) {
 	if shown == 0 {
 		t.Errorf("%s: same lines in a different order", name)
 	}
-	t.Log("KTRS_LINT_BLESS=1 rewrites the golden file after a deliberate change")
+	t.Log("KESTREL_LINT_BLESS=1 rewrites the golden file after a deliberate change")
 }
 
 // snippetProject writes the snippets to src/ of a new directory with all.yml (lintActivation)
@@ -206,13 +206,13 @@ func snippetProject(t *testing.T, names []string, files map[string]string) strin
 	return dir
 }
 
-// runLint runs `ktrs lint` in-process.
+// runLint runs `kestrel lint` in-process.
 func runLint(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := cli.Run(cli.Env{Args: append([]string{"lint", "--builtin-rules", "all"}, args...), Stdout: &out, Stderr: &errOut})
 	if code == 2 {
-		t.Fatalf("ktrs lint %q: exit 2\n%s", args, errOut.String())
+		t.Fatalf("kestrel lint %q: exit 2\n%s", args, errOut.String())
 	}
 	return code, out.String()
 }
@@ -253,7 +253,7 @@ func typedClasspath(t *testing.T) []string {
 	t.Helper()
 	jars, jdk := KotlinLibraryJars(), jdkImage()
 	if len(jars) == 0 || jdk == "" {
-		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
 			t.Fatal("the typed lint snippets need kotlin-stdlib 2.4.21 in the Gradle cache and a JDK (JAVA_HOME)")
 		}
 		t.Skip("no kotlin-stdlib 2.4.21 in the Gradle cache or no JDK (JAVA_HOME)")
@@ -273,7 +273,7 @@ func typedClasspath(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	if len(found) == 0 || len(out) < 2 {
-		if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		if os.Getenv("KESTREL_REQUIRE_ENV") == "1" {
 			t.Fatal("the typed lint snippets need kotlinx-coroutines-core-jvm and -test-jvm in the Gradle cache (scripts/ci/fetch_test_jars.sh)")
 		}
 		t.Skip("no kotlinx-coroutines-core-jvm or -test-jvm in the Gradle cache")

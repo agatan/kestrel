@@ -71,7 +71,7 @@ func TestFirstWinsAndPackageListing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cp := New([]string{"/nonexistent/ktrs/x.jar", dir, a, b}, DefaultOptions())
+	cp := New([]string{"/nonexistent/kestrel/x.jar", dir, a, b}, DefaultOptions())
 	for class, want := range map[string]string{"p/A": "a-from-1", "p/C": "c-from-2", "q/r/D": "d-from-dir", "p/Z": "<none>", "Nope": "<none>"} {
 		r, err := cp.FindClass(class, nil)
 		if got := content(t, r, err); got != want {

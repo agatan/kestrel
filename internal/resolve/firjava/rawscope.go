@@ -1,13 +1,13 @@
 package firjava
 
-// Port of ConeRawScopeSubstitutor.kt via crates/ktrs_resolve/src/java/raw_scope.rs. The member
+// Port of ConeRawScopeSubstitutor.kt via crates/kestrel_resolve/src/java/raw_scope.rs. The member
 // scope of a raw type (A for a Java class A<T>) erases every type of its members: type
 // parameters to their erased upper bounds and generic class types to raw types
 // (List<Map<String, T>> becomes (Mutable)List<Any?>..List<*>?).
 
 import (
-	"github.com/agatan/ktrs/internal/sema"
-	ts "github.com/agatan/ktrs/internal/sema/typesystem"
+	"github.com/agatan/kestrel/internal/sema"
+	ts "github.com/agatan/kestrel/internal/sema/typesystem"
 )
 
 // RawScopeSubstitutor is ConeRawScopeSubstitutor.

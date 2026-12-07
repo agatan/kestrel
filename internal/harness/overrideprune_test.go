@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/checkers"
-	"github.com/agatan/ktrs/internal/resolve/resolver"
+	"github.com/agatan/kestrel/internal/resolve/checkers"
+	"github.com/agatan/kestrel/internal/resolve/resolver"
 )
 
 // notImplementedOverrideChecker looks only at the names a supertype can make reportable (Wave 3

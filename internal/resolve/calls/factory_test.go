@@ -3,7 +3,7 @@ package calls
 import (
 	"testing"
 
-	"github.com/agatan/ktrs/internal/resolve/inference"
+	"github.com/agatan/kestrel/internal/resolve/inference"
 )
 
 // sessionProbeHost is a Host whose inference session the test switches; only InferenceSession

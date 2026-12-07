@@ -2,7 +2,7 @@
 // compiler/fir/fir-deserialization and the JVM parts of compiler/fir/fir-jvm
 // (JvmClassFileBasedSymbolProvider, JvmBinaryAnnotationDeserializer,
 // FirJvmBuiltinsSymbolProvider) of kotlinc 2.4.21 (Kotlin project, Apache License 2.0), via
-// crates/ktrs_resolve/src/library.
+// crates/kestrel_resolve/src/library.
 //
 // # Provider order (kotlinc, JVM module)
 //
@@ -37,7 +37,7 @@ package library
 import (
 	"fmt"
 
-	"github.com/agatan/ktrs/internal/jvm/metadata"
+	"github.com/agatan/kestrel/internal/jvm/metadata"
 )
 
 // Options are the language settings that change what is deserialized (part of every cache
@@ -54,7 +54,7 @@ func DefaultOptions() Options {
 	return Options{LanguageVersion: [2]int32{2, 4}, Compiler: metadata.Kotlinc2421}
 }
 
-// RustOracleOptions reproduce the Rust ktrs for the differential tests: language version 2.5
+// RustOracleOptions reproduce the Rust kestrel for the differential tests: language version 2.5
 // and MetadataVersion::INSTANCE 2.5.0 (R5 of docs/GO_REWRITE.md).
 func RustOracleOptions() Options {
 	return Options{LanguageVersion: [2]int32{2, 5}, Compiler: metadata.RustOracle}

@@ -1,13 +1,13 @@
 package calls
 
 import (
-	"github.com/agatan/ktrs/internal/hir"
-	"github.com/agatan/ktrs/internal/sema"
+	"github.com/agatan/kestrel/internal/hir"
+	"github.com/agatan/kestrel/internal/sema"
 )
 
 // Tier0Reason is the first condition of the planned direct call path (a call resolved and
 // completed without candidates, constraint systems or completion writes) that a resolved call
-// fails; Tier0Eligible when it passes them all. Measurement only (KTRS_PERF_COUNTERS): the
+// fails; Tier0Eligible when it passes them all. Measurement only (KESTREL_PERF_COUNTERS): the
 // conditions are evaluated on the result of the full resolution.
 type Tier0Reason uint8
 

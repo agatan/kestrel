@@ -1,6 +1,6 @@
 package syntax
 
-// Port of KotlinParsing.java via crates/ktrs_syntax/src/parsing/kotlin_parsing.rs.
+// Port of KotlinParsing.java via crates/kestrel_syntax/src/parsing/kotlin_parsing.rs.
 
 type nameParsingMode uint8
 
@@ -1067,7 +1067,7 @@ func (p *Parser) parseProperty(mode declarationParsingMode) Kind {
 	p.b.drop(beforeName)
 	// kotlinc 2.4.21 parses accessors after member destructuring declarations too
 	// (testData/psi/destructuring/ktij23263.txt: "Property getter or setter expected"). The
-	// Rust ktrs does not (deviation R2 of docs/GO_REWRITE.md), reproduced only for its oracle.
+	// Rust kestrel does not (deviation R2 of docs/GO_REWRITE.md), reproduced only for its oracle.
 	if mode.accessorsAllowed() && !(multiDeclaration && p.RustOracleCompat) {
 		// Only for non-local properties: in local ones "val a = 1; b" must not be an infix call.
 		p.b.enableNewlines()

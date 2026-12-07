@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	. "github.com/agatan/ktrs/internal/syntax"
+	. "github.com/agatan/kestrel/internal/syntax"
 )
 
 // modifierOrder is the subset of KtTokens.MODIFIER_KEYWORDS_ARRAY in the expected order.

@@ -1,5 +1,5 @@
 // Package classpath is an ordered classpath with JVM first-wins lookup: the port of
-// crates/ktrs_jvm/src/classpath.rs. Construction does no I/O; each root is opened at most once.
+// crates/kestrel_jvm/src/classpath.rs. Construction does no I/O; each root is opened at most once.
 // The first query that needs the package index opens every root in parallel and builds a
 // package -> [root] map (kotlinc's JvmDependenciesIndex); afterwards a lookup is a map probe
 // plus a per-root probe and binary search, without locks.
@@ -20,8 +20,8 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/agatan/ktrs/internal/jvm/jimage"
-	"github.com/agatan/ktrs/internal/jvm/zip"
+	"github.com/agatan/kestrel/internal/jvm/jimage"
+	"github.com/agatan/kestrel/internal/jvm/zip"
 )
 
 // Options configures how roots are read.
