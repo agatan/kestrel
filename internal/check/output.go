@@ -87,9 +87,14 @@ type jsonLintIssue struct {
 // Output collects (JSON) or prints (text, checkstyle) what the check reports.
 type Output struct {
 	format Format
-	w      io.Writer
-	doc    document
-	// err is the first error writing to w.
+	// w is stdout: the report.
+	w io.Writer
+	// lines receives the rendered kotlinc diagnostics and internal errors of the text and
+	// checkstyle formats: stdout in text, stderr in checkstyle, whose stdout is the XML alone
+	// (reviewdog -f=checkstyle parses all of it).
+	lines io.Writer
+	doc   document
+	// err is the first error writing to w or lines.
 	err error
 }
 
@@ -98,13 +103,17 @@ func (o *Output) Err() error { return o.err }
 
 func (o *Output) println(line string) {
 	if o.err == nil {
-		_, o.err = fmt.Fprintln(o.w, line)
+		_, o.err = fmt.Fprintln(o.lines, line)
 	}
 }
 
-// NewOutput writes to w (stdout).
-func NewOutput(format Format, version string, w io.Writer) *Output {
-	return &Output{format: format, w: w, doc: document{Version: version, Diagnostics: []jsonDiagnostic{}, Lint: []jsonLintIssue{}, InternalErrors: []string{},
+// NewOutput writes the report to stdout; checkstyle prints the kotlinc diagnostics on stderr.
+func NewOutput(format Format, version string, stdout, stderr io.Writer) *Output {
+	lines := stdout
+	if format == FormatCheckstyle {
+		lines = stderr
+	}
+	return &Output{format: format, w: stdout, lines: lines, doc: document{Version: version, Diagnostics: []jsonDiagnostic{}, Lint: []jsonLintIssue{}, InternalErrors: []string{},
 		StaleBaseline: []jsonStaleEntry{}}}
 }
 

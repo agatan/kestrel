@@ -52,7 +52,8 @@ const usageText = `usage:
                        is kotlinc's verdict
       --format json    one JSON document on stdout (diagnostics and lint issues with file, line,
                        column, severity, factory/rule, message); progress stays on stderr
-      --checkstyle     lint report in checkstyle XML (same as --format checkstyle)
+      --checkstyle     lint report in checkstyle XML (same as --format checkstyle): stdout is the
+                       XML alone, kotlinc's diagnostics go to stderr
       --jdk-home       the JDK whose classes resolve java.* references (default: JAVA_HOME,
                        else the system's default JDK); without a JDK kestrel check exits 2
       Legacy detekt compatibility (run ` + "`kestrel migrate-detekt`" + ` to move to .kestrel/config.yml):
@@ -291,7 +292,7 @@ func checkCommand(env Env, args []string) int {
 	checkFormat := map[format]check.Format{formatText: check.FormatText, formatCheckstyle: check.FormatCheckstyle, formatJSON: check.FormatJSON}[opts.format]
 	// Every exit 2 of `--format json` still writes the document.
 	notChecked := func(code int) int {
-		check.NewOutput(checkFormat, Version, env.Stdout).Finish(code, env.Stderr)
+		check.NewOutput(checkFormat, Version, env.Stdout, env.Stderr).Finish(code, env.Stderr)
 		return code
 	}
 	if bad {

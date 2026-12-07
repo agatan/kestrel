@@ -67,7 +67,7 @@ type Options struct {
 // Run is `kestrel check <dir>`: the process exit code (0 passed, 1 diagnostics, 2 kestrel could not
 // check).
 func Run(dir string, o Options, stdout, stderr io.Writer) int {
-	out := NewOutput(o.Format, o.Version, stdout)
+	out := NewOutput(o.Format, o.Version, stdout, stderr)
 	code := run(dir, o, out, stderr)
 	out.Finish(code, stderr)
 	if err := out.Err(); err != nil {
