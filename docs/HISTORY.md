@@ -19,9 +19,10 @@ group `dev.kestrel`, `Kestrel*` classes, tasks `kestrelModel`/`kestrelCheck`, `-
 the workflows' binary and archive names, and the docs. No compatibility aliases: projects
 rename their `ktrs.yml`/`ktrs-rules.yml` and imports of `ktrs:std`, and rewrite
 baselines written with `"ktrsBaseline"` (unreleased, from the section below). `cmd/kestrel/default.pgo`
-got its symbol names rewritten (profile unchanged otherwise; its function names still carry the
-module's former `/go/` path segment, so it does not match the current packages, as before the
-rename). The `kestrel-rules` agent skill is in `skills/kestrel-rules/`. Earlier sections keep
+is removed: it held local absolute paths, and its kestrel function names carried the module's
+former `/go/` path segment, so only its runtime and standard library samples still matched (the
+binary differs from a `-pgo=off` build; the speed effect was not measured). A new profile needs a
+measured gain first (GO_REWRITE.md, Phase 12-13). The `kestrel-rules` agent skill is in `skills/kestrel-rules/`. Earlier sections keep
 the old name.
 
 ## Custom rules by default, baselines (2026-12-07)
@@ -422,7 +423,7 @@ body forms, constructors, local functions, nested defaults and unnecessary `!!`.
 Kotlinc 2.4.21 confirms the expectations. Resolver release tests pass: **302 passed,
 0 failed, 9 ignored**, excluding the duplicated child-process summary of java_meta_annotations.
 The final four focused tests also pass. All release/conformance runs used
-`/Users/agatan/repos/src/github.com/agatan/ktrs/scripts/heavy.sh`.
+`scripts/heavy.sh`.
 
 `tests/conformance_checkers.rs` now scores both unused-expression factories. It follows
 upstream `JvmDiagnosticConfiguration` / `DEFAULT_UNUSED_DIAGNOSTICS`: unused diagnostics
@@ -475,7 +476,7 @@ javac class files, compiler versions, exact positions/messages, nondeprecated co
 ordinary fields, suppression, all declaration kinds, functional types, illegal-character
 precedence and escaped names beginning with `<`. These and the seven existing Java interop
 tests pass; resolver library tests: 165 passed, 1 ignored. All release tests/conformance
-commands used `/Users/agatan/repos/src/github.com/agatan/ktrs/scripts/heavy.sh`.
+commands used `scripts/heavy.sh`.
 
 Filtered body/checker conformance (`KTRS_CONFORMANCE_FILTER=declarationChecks/nameWithDangerousCharacters`)
 passes; dangerous names match 8/8 with no FP. Full before/after runs use identical scoring
@@ -1104,7 +1105,7 @@ entries towards the end of the first list. The state it led to is in STATUS ("Ha
   unported" (from 117cf611: the 38 FP of Java cases and one scoring scope, whether kotlinc prints
   UNREACHABLE_CODE by default and then FirUnreachableCodeChecker, the allow-list,
   `scripts/checker_coverage.py` ports). `checkers/common.rs` registry conflicts are merged with
-  `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field; not in the
+  a scratch `union_registry.py` (union per `vec![...]` field; not in the
   tree).
 - The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
   and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
@@ -1123,7 +1124,7 @@ entries towards the end of the first list. The state it led to is in STATUS ("Ha
   window in 50-70 minutes, then nothing runs for hours until someone resumes them); they commit per cause, and resuming is `t3_thread_send` to the same thread
   (same worktree). Uncommitted work in a worktree survives only by luck.
 - **Running (three worktree agents, merged by the coordinator; re-measure and bless after each):**
-  1. `t3/declaration-checker-verdicts`: the 202 tests of `/private/tmp/claude-501/ktrs-plan/declarations.txt`
+  1. `t3/declaration-checker-verdicts`: the 202 tests of a scratch `declarations.txt`
      (annotations, contracts, redeclarations, type parameter bounds, overrides, inline, JVM
      declaration checks). Interrupted once by an API rate limit, resumed.
   2. `t3/resolution-verdict-missed-errors`: the 101 tests of `.../resolution.txt` (smart casts and

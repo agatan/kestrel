@@ -1,8 +1,8 @@
 # kestrel rules cookbook
 
 Every recipe was run against the kestrel binary: the expected output under each one is real.
-The syntax-only recipes (2-5, 7, 8) were rerun with `kestrel lint` at commit `acf6e5c9`, with
-built-in rules off by default. Recipes 1 and 6 are typed and were checked through the typed lint
+The syntax-only recipes (2-5, 7, 8) were rerun with `kestrel lint` on the tree that added this
+skill (the ktrs -> kestrel rename on top of `acf6e5c9`), with built-in rules off by default. Recipes 1 and 6 are typed and were checked through the typed lint
 harness, which is what `kestrel check` runs; under `kestrel lint` they are skipped.
 
 Layout used below:
@@ -421,8 +421,10 @@ ref in shallow clones (`git fetch origin main --depth=1`), otherwise the run exi
 ## Verify any recipe
 
 ```sh
-kestrel lint path/to/fixture                       # expect the listed findings, exit 1
-cp -R fixture /tmp/f && kestrel lint --auto-correct /tmp/f && git -C /tmp/f diff
-kestrel lint --auto-correct /tmp/f                 # second run: only non-fixable findings remain
-kestrel check . --detekt-task detektMain           # typed recipes (1, 6)
+cd fixture                                          # holds kestrel-rules.yml, rules/ and src/
+kestrel lint --base . src/                          # expect the listed findings, exit 1
+git init -q && git add -A && git commit -qm before  # scratch repo, to see what the fixes change
+kestrel lint --base . --auto-correct src/; git diff # exit 1 while unfixable findings remain
+kestrel lint --base . --auto-correct src/           # second run: only non-fixable findings remain
+kestrel check . --detekt-task detektMain            # typed recipes (1, 6), in a Gradle project
 ```

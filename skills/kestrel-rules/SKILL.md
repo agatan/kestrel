@@ -56,8 +56,8 @@ Layout (rules file sits next to the detekt config, or pass `--rules`):
 detektTasks: [detekt, ':app:detektMain']   # which detekt tasks `kestrel check` lints (= --detekt-task)
 excludes: ['**/generated/**', 'build/**']  # files never linted (globs relative to the root)
 builtinRules: []              # default: custom rules only; or all | detekt | ktlint | potential-bugs | style:MagicNumber
-failOnStaleBaseline: true     # stale baseline entries fail the run (as --fail-on-stale-baseline)
-custom:                       # override any rule like detekt.yml does
+failOnStaleBaseline: true     # stale baseline entries fail the run; needs a baseline, else exit 2
+custom:                       # rule overrides as in detekt.yml (kestrel check only)
   UseInjectedClock: { clockName: clock, excludes: ['**/test/**'] }
 ```
 
@@ -74,8 +74,12 @@ rules:
     fix: "logger.info($$$ARGS)"
 ```
 
-detekt.yml (or kestrel.yml) configures custom rules like built-ins and **wins** over the rules file:
+The detekt config configures custom rules like built-ins and **wins** over the rules file:
 `custom: { NoPrintln: { active: false, severity: warning, autoCorrect: false, excludes: [...] } }`.
+`kestrel check` reads it from the detekt tasks (or `--detekt-config`), with kestrel.yml's rule
+overrides on top. `kestrel lint` reads only `--config detekt.yml`: a `detekt.yml` in `--base` is
+not picked up, and kestrel.yml's rule overrides do not apply (only `builtinRules` and
+`failOnStaleBaseline` do).
 
 Commands:
 
@@ -104,8 +108,9 @@ kestrel lint --base . --baseline kestrel-baseline.json --fail-on-stale-baseline 
 
 The baseline is kestrel's JSON (`{"kestrelBaseline": 1, "issues": [{"rule": "custom:NoSleep",
 "file": "src/...", "signature": "...", "count": 2}]}`: no line numbers, sorted, one entry per
-line); a `.xml` path reads and writes detekt's `baseline.xml` instead. `--write-baseline` with
-`--fail-on-stale-baseline` exits 2. Run the stale check over every file the baseline covers: a
+line); a `.xml` path reads and writes detekt's `baseline.xml` instead. `--fail-on-stale-baseline` (or
+`failOnStaleBaseline: true`) without a baseline exits 2; the flag with `--write-baseline` exits
+2 too, while `failOnStaleBaseline: true` is ignored on a `--write-baseline` run. Run the stale check over every file the baseline covers: a
 partial run reports the other files' entries as stale. Baselined findings are still
 auto-corrected (detekt behavior), and a corrected finding leaves its entry stale. Two-phase
 findings carry the anchor's signature, so they baseline like any other.

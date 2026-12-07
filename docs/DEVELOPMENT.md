@@ -41,7 +41,7 @@ it everywhere ([GO_REWRITE.md](GO_REWRITE.md) is the record of the port).
   ```
   The tests and the conformance suite need `JAVA_HOME`. On Linux set `JAVA_HOME` or have `java`
   on `PATH`; the CLI discovers `java.home`.
-- Build: `go build -o bin/kestrel ./cmd/kestrel` (`cmd/kestrel/default.pgo` is applied). Tests:
+- Build: `go build -o bin/kestrel ./cmd/kestrel` (no PGO profile is checked in). Tests:
   `scripts/heavy.sh go test ./...` and `go vet ./...` (also `GOOS=linux go vet ./cmd/kestrel/...`
   for the Linux-only files). `KESTREL_REQUIRE_ENV=1` turns the skips of tests whose environment
   (jars, JDK, the conformance environment) is missing into failures, as CI runs them.

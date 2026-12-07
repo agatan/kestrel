@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Native runner per target; cmd/kestrel/default.pgo is applied (-pgo=auto).
+      # Native runner per target.
       - name: Build
         run: mkdir -p build && go build -trimpath -o build/kestrel ./cmd/kestrel
       - name: Package binary and checksum
