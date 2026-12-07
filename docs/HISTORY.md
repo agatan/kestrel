@@ -6,6 +6,27 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Custom rules by default, baselines (2026-12-07)
+
+Owner's direction: ktrs runs only the custom rules by default; the project chooses the built-in
+rules in its config. `builtinRules` in ktrs.yml (a list of presets `all`/`detekt`/`ktlint`, rule
+sets and `ruleSet:RuleId`, or true/false) and `--builtin-rules` on `ktrs lint`/`ktrs check`
+(`--custom-only` = none) select them; an unknown name is an error. The detekt config still
+configures the custom rules. `ktrs check` lints the compilations' sources (with type
+resolution) when the model has no detekt tasks, so typed custom rules need no detekt; without
+any active rule it skips the lint, `ktrs lint` exits 2. `ktrs lint` reads these settings from
+`<base>/ktrs.yml`. Detekt-parity tests, the public corpus script and the instruction-count
+script pass `--builtin-rules all`.
+
+Baselines (internal/lint/baseline.go): `--write-baseline FILE` writes ktrs's format (JSON, one
+entry per line: `ruleSet:RuleId`, file relative to the project, detekt's entity signature,
+`count`; no line numbers) or detekt's XML for a `.xml` path, and the run reports none of the
+written findings. `--baseline` reads both (`ktrs check`: replaces the tasks' baselines).
+`--fail-on-stale-baseline` (`failOnStaleBaseline` in ktrs.yml) counts the findings each entry
+suppressed; entries left over are errors (stderr, `staleBaseline` in the JSON document) and exit
+1; a finding `--auto-correct`/`--fix` wrote uses no entry. Without a baseline, or with a missing
+file, the run exits 2. `ktrs check --detekt-config` replaces the tasks' config files.
+
 ## Base-revision comparison for custom rules (2026-12-07)
 
 `ktrs lint --base-ref <git-ref>` and `ktrs check --base-ref <git-ref>` (`-Pktrs.baseRef` on

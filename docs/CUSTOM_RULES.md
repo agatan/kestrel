@@ -20,6 +20,95 @@ declarative pattern language covers with zero runtime cost (ast-grep, ruleguard)
 tail needs a real language, and embedding JS (oxlint, deno) is the proven way to ship that
 without a build step. Type information is what makes rules precise (ruleguard).
 
+## Running custom rules: built-in rules are opt-in
+
+`ktrs lint` and `ktrs check` run the custom rules and, by default, no built-in detekt/ktlint
+rule, so ktrs can run next to an existing detekt job. Select built-in rules in `ktrs.yml`
+(project root; for `ktrs lint` the `--base` directory) or with `--builtin-rules` (which wins):
+
+```yaml
+# ktrs.yml
+builtinRules: [potential-bugs, style:MagicNumber]   # presets: all, detekt, ktlint; true = all, false/[] = none
+```
+
+```sh
+ktrs lint --rules ktrs-rules.yml src/                 # custom rules only
+ktrs lint --builtin-rules detekt,ktlint src/          # plus every built-in rule
+ktrs check . --custom-only                            # custom rules only, whatever ktrs.yml selects
+```
+
+An entry is a preset (`all`; `detekt`: every detekt rule set; `ktlint`: the ktlint wrapper, or
+detekt 1.x's `formatting`), a rule set (`potential-bugs`) or a rule as reports print it
+(`style:MagicNumber`); one that matches no built-in rule is an error. The detekt config
+(`--config` for `ktrs lint`, the tasks' configs or `--detekt-config` for `ktrs check`)
+configures the selected built-in rules and every custom rule: `active`, `autoCorrect`,
+`excludes`/`includes`, `severity` and the rules' options, under the rule set of the rule
+(`custom` unless the rules file sets `ruleSet:`):
+
+```yaml
+# detekt.yml
+custom:
+  NoSleep:
+    excludes: ['**/test/**']
+```
+
+`ktrs check` lints the files of the model's detekt tasks; a model without detekt tasks (a
+project without detekt, or exported with `-Pktrs.typesOnly`) is linted per compilation: its
+Kotlin sources, with type resolution, so typed custom rules work without detekt at all. Their
+config is `--detekt-config`, else `detekt.yml` at the root if present; their rules are the
+`ktrs-rules.yml` next to it or at the root. Without any active rule `ktrs check` skips the
+lint (`no rule is active: lint skipped`), and `ktrs lint` exits 2.
+
+### Baselines: `--write-baseline`, `--baseline`, `--fail-on-stale-baseline`
+
+Adopting a rule on a code base with existing violations: snapshot them, fail on new ones, and
+keep the snapshot from rotting.
+
+```sh
+ktrs check . --write-baseline ktrs-baseline.json   # write today's findings; none is reported
+ktrs check . --baseline ktrs-baseline.json --fail-on-stale-baseline
+ktrs lint --base . --rules ktrs-rules.yml --baseline ktrs-baseline.json --fail-on-stale-baseline src/
+```
+
+- `--write-baseline FILE` writes every finding of the run (also those `--baseline` suppresses;
+  never `@Suppress`-ed ones nor those `--auto-correct`/`--fix` corrected) and reports none, so
+  re-running with `--baseline FILE` reports nothing. The file is ktrs's format unless it ends
+  in `.xml`, which writes detekt's `baseline.xml` (each id once, existing
+  `<ManuallySuppressedIssues>` kept). A file of the other format at `FILE` is an error, never
+  overwritten.
+- ktrs's format, one finding per line and sorted (the same findings always write the same
+  file):
+
+  ```json
+  {
+    "ktrsBaseline": 1,
+    "issues": [
+      {"rule":"custom:NoSleep","file":"src/main/kotlin/com/example/Jobs.kt","signature":"Thread.sleep(10)","count":2},
+      {"rule":"project:DuplicateTableName","file":"src/test/kotlin/com/example/FakeUsers.kt","signature":"FakeUsers : Table"}
+    ]
+  }
+  ```
+
+  `rule` is `ruleSet:RuleId`, `file` is relative to the project (`ktrs check`: the root
+  directory; `ktrs lint`: `--base`), `signature` is detekt's signature of the reported element
+  (enclosing classes and the element; two-phase findings use the element `reportAt` names).
+  No line numbers: an edit elsewhere in the file keeps the entry. `count` is the number of
+  identical findings it covers (default 1).
+- `--baseline FILE` reads either format (detekt's when the file starts with `<`). As in
+  detekt, a listed finding is not reported however often it occurs. For `ktrs check` it
+  replaces the detekt tasks' own baselines; without it the tasks' baselines apply.
+- `--fail-on-stale-baseline` (or `failOnStaleBaseline: true` in `ktrs.yml`) makes each entry
+  that suppressed no finding an error: `error: stale baseline entry: "custom:NoSleep"
+  "src/main/kotlin/com/example/Jobs.kt" "Thread.sleep(10)" (ktrs-baseline.json)` on stderr
+  (detekt ids for an XML baseline), `staleBaseline` entries in `ktrs check --format json`, and
+  exit 1 even without new findings. Each entry is used by one finding: an entry of `count` 2
+  with one finding left reports one stale entry. A finding `--auto-correct`/`--fix` corrected
+  uses no entry (its violation is gone), so its entry is stale in the same run. Without a
+  baseline, or with a baseline file that does not exist, the run exits 2.
+- The stale check is for full runs: run it on every file the baseline covers. `ktrs lint` on a
+  few files (or `ktrs check --detekt-task` on some tasks) leaves the other files' entries unused
+  and reports them as stale.
+
 ## Design: two tiers, both configured in YAML next to detekt.yml
 
 ### Tier 1 — declarative pattern rules (`ktrs-rules.yml`) — implemented

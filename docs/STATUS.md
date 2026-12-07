@@ -1,6 +1,6 @@
 # ktrs status (single snapshot)
 
-Last updated: 2026-12-07 (CLI polish: `ktrs lint` rejects unknown options and missing paths, `ktrs check` exits 2 without a JDK (`--jdk-home`), script rules take `aliases`, `ktrs lint` two-phase `entry.module` is the nearest build directory; custom-rule extensions merged: auto-fixes `fix:`/`ctx.fix`, script modules and `ktrs:std`, comments/KDoc/`ctx.file`/`extends:`, declaration and literal predicates, typed API (receiver kinds, class shape, `whenInfo`), two-phase cross-file rules, `--base-ref` with `new:`/`changed:`/`ctx.base`; CUSTOM_RULES.md, HISTORY.md "2026-12-07"). 2026-12-06: CI readiness (HISTORY.md). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
+Last updated: 2026-12-07 (built-in detekt/ktlint rules opt-in (`builtinRules` of ktrs.yml, `--builtin-rules`, `--custom-only`; custom rules alone by default, typed ones on compilations without detekt tasks), `--write-baseline` (ktrs's line-independent JSON format, detekt XML for `.xml`), `--fail-on-stale-baseline`; HISTORY.md "Custom rules by default, baselines". Before: CLI polish: `ktrs lint` rejects unknown options and missing paths, `ktrs check` exits 2 without a JDK (`--jdk-home`), script rules take `aliases`, `ktrs lint` two-phase `entry.module` is the nearest build directory; custom-rule extensions merged: auto-fixes `fix:`/`ctx.fix`, script modules and `ktrs:std`, comments/KDoc/`ctx.file`/`extends:`, declaration and literal predicates, typed API (receiver kinds, class shape, `whenInfo`), two-phase cross-file rules, `--base-ref` with `new:`/`changed:`/`ctx.base`; CUSTOM_RULES.md, HISTORY.md "2026-12-07"). 2026-12-06: CI readiness (HISTORY.md). Cutover 2026-12-02: the Go implementation is the only one (HISTORY.md, "2026-12-02: cutover").
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).
@@ -166,11 +166,11 @@ reference project; which public projects join the corpus.
 - **End-to-end time is dominated by Gradle, not ktrs.** From a clean checkout the prerequisites
   (KSP needing compiled upstream classes) are ~30x the check; warm runs are 5.5 s of mostly
   configuration. The untyped lint workload is the exception (0.7 s).
-- **Lint parity is partial.** detekt plugin jars (JVM) do not run (the active rules are warned
-  about; port them as custom rules); 1.x configs are emulated for 1.23.8 where its logic is
+- **Lint parity is opt-in and partial.** Built-in rules run only when selected (`builtinRules:
+  all` in ktrs.yml for C3). detekt plugin jars (JVM) do not run (active ones are warned about;
+  port them as custom rules); 1.x configs are emulated for 1.23.8 where its logic is
   deterministic; K1-specific false positives of detekt 1.23 on Kotlin 2.2+ code are not
-  reproduced; creating detekt baselines is not supported; detekt 2.0.0-alpha.7's new rules
-  (all inactive by default) are not ported and are warned about when active.
+  reproduced; detekt 2.0.0-alpha.7's new rules (off by default, warned about when on) are not ported.
 - **Binary-only dependencies in a few shapes.** Binary dependency edge cases (a dependency's JVM
   target per module, `-Xmodule-path` passed explicitly, automatic modules, `-Xjdk-release`) are
   not modeled.
