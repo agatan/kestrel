@@ -101,6 +101,14 @@ func lintCommand(env Env, args []string) (code int) {
 			paths = append(paths, a)
 		}
 	}
+	// The same versions as detektVersion of .kestrel/config.yml and migrate-detekt: an unknown
+	// one would silently lint in the default dialect.
+	if detektVersion != nil {
+		if err := lint.ValidDetektVersion(*detektVersion); err != nil {
+			fmt.Fprintf(env.Stderr, "error: --detekt-version: %v\n", err)
+			return 2
+		}
+	}
 	// A missing target is a typo, not an empty project: linting nothing would pass silently (C5).
 	for _, p := range paths {
 		if _, err := os.Stat(p); err != nil {

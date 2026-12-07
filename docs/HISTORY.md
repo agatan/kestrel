@@ -27,6 +27,12 @@ Goal: a project drops `detekt.yml` and configures `kestrel lint` and `kestrel ch
   rules the dialect lacks and plugin rule sets (kept as comments; a rule set of
   `.kestrel/rules.yml` is carried over). `FormatYAML` quotes only what needs it, and the output
   is parsed back and compared with the generated tree before it is written.
+- **Review fixes**: `--out` is created exclusively, or with `--force` replaced by renaming a
+  temporary file over it; a directory or symbolic link is refused. Folded scalars (`>`) fold as
+  YAML 1.2 does (one empty line is one line break, more-indented lines keep their breaks); they
+  gained a blank line per paragraph break and folded more-indented lines before. `kestrel lint
+  --detekt-version` takes the versions `detektVersion` takes. The header names the `--from`
+  files relative to the project.
 
 ## v0.4.0: .kestrel/, GitHub Action (2026-12-07)
 

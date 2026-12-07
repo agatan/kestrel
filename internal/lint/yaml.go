@@ -526,18 +526,7 @@ func (p *yamlParser) blockScalar(header string, indent int) (*YAML, error) {
 	}
 	var text string
 	if folded {
-		var b strings.Builder
-		for i, l := range lines {
-			if i > 0 {
-				if l == "" || lines[i-1] == "" {
-					b.WriteString("\n")
-				} else {
-					b.WriteString(" ")
-				}
-			}
-			b.WriteString(l)
-		}
-		text = b.String()
+		text = foldLines(lines)
 	} else {
 		text = strings.Join(lines, "\n")
 	}
@@ -551,6 +540,38 @@ func (p *yamlParser) blockScalar(header string, indent int) (*YAML, error) {
 		}
 	}
 	return &YAML{Kind: YString, Str: text}, nil
+}
+
+// foldLines is the content of a folded scalar (YAML 1.2, 8.1.3): the line break between two
+// text lines is a space, n empty lines between them are n line breaks; the breaks around a
+// more-indented line (starting with a space or tab) are kept.
+func foldLines(lines []string) string {
+	var b strings.Builder
+	i := 0
+	for i < len(lines) && lines[i] == "" {
+		b.WriteByte('\n')
+		i++
+	}
+	moreIndented := func(l string) bool { return l[0] == ' ' || l[0] == '\t' }
+	for i < len(lines) {
+		b.WriteString(lines[i])
+		j := i + 1
+		for j < len(lines) && lines[j] == "" {
+			j++
+		}
+		if j == len(lines) {
+			break
+		}
+		empty := j - i - 1
+		if moreIndented(lines[i]) || moreIndented(lines[j]) {
+			empty++
+		} else if empty == 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(strings.Repeat("\n", empty))
+		i = j
+	}
+	return b.String()
 }
 
 // inline parses a scalar or a flow collection on one (joined) line.

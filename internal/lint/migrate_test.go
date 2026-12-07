@@ -197,3 +197,29 @@ func TestMigrateDetektMergesConfigs(t *testing.T) {
 		t.Errorf("merged: %d %v", rule.Int("maxLineLength", 0), rule.StringList("excludes", nil))
 	}
 }
+
+// Folded scalars (`>`) read as YAML folds them, and a migrated config keeps their value.
+func TestFoldedScalars(t *testing.T) {
+	for text, want := range map[string]string{
+		"k: >\n  a\n  b\n":                           "a b\n",
+		"k: >\n  a\n\n  b\n":                         "a\nb\n",
+		"k: >\n  a\n\n\n  b\n":                       "a\n\nb\n",
+		"k: >-\n  a\n  b\n    more\n  c\n":           "a b\n  more\nc",
+		"k: >\n  a\n    more\n\n  b\n":               "a\n  more\n\nb\n",
+		"k: >\n\n  a\n  b\n":                         "\na b\n",
+		"k: >\n  (?i)^\\s*TODO\n  # not a comment\n": "(?i)^\\s*TODO # not a comment\n",
+	} {
+		doc, err := ParseYAML(text)
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		if got := doc.Get("k").Str; got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	m := migrate(t, "", nil, "naming:\n  FunctionNaming:\n    functionPattern: >-\n      [a-z]\n      [a-zA-Z0-9]*\n\n      x\n")
+	_, cfg := renderMigration(t, m)
+	if got := cfg.Sub("naming").Sub("FunctionNaming").String("functionPattern", ""); got != "[a-z] [a-zA-Z0-9]*\nx" {
+		t.Errorf("migrated folded scalar: %q", got)
+	}
+}
