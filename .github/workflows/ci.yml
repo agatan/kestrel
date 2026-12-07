@@ -67,7 +67,7 @@ jobs:
             echo "KESTREL_JDK_IMAGE=$JDK21/lib/modules"
           } >> "$GITHUB_ENV"
       - name: Cache test jars
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.gradle/caches/modules-2/files-2.1
           key: test-jars-${{ hashFiles('scripts/ci/test_jars.txt') }}
@@ -76,7 +76,7 @@ jobs:
       # The mock JDK of upstream's diagnostic tests (by hash from the Kotlin repository) and the
       # hash of the committed minimal stdlib; the conformance suite fails without them.
       - name: Cache the Kotlin test environment
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/kestrel/kotlin-test-env
           key: kotlin-test-env-${{ hashFiles('scripts/ci/fetch_kotlin_test_env.sh', 'third_party/kotlin/COMMIT') }}

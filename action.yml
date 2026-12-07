@@ -142,7 +142,7 @@ runs:
     - name: Restore the kestrel release assets
       id: tools-cache
       if: inputs.cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v5
       with:
         path: ${{ steps.resolve.outputs.tools }}
         key: kestrel-tools-${{ steps.resolve.outputs.repository }}-${{ steps.resolve.outputs.version }}-${{ steps.resolve.outputs.target }}-${{ inputs.mode }}
@@ -198,7 +198,7 @@ runs:
     - name: Restore the check cache
       id: check-cache
       if: inputs.cache == 'true' && inputs.mode == 'check'
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v5
       with:
         path: ${{ inputs.working-directory }}/build/kestrel/cache
         key: kestrel-check-${{ steps.resolve.outputs.version }}-${{ steps.resolve.outputs.target }}-${{ inputs.working-directory }}-${{ github.sha }}
@@ -291,7 +291,16 @@ runs:
           "${cmd[@]}" > "$report"
           code=$?
           cat "$report"
-          echo "report=$report" >> "$GITHUB_OUTPUT"
+          # reviewdog reads a report with text before the XML as no findings and passes: post only
+          # a report that is the checkstyle document alone (exit 2 leaves no complete report).
+          if [ "$code" != 2 ]; then
+            if [[ "$(head -c 5 "$report")" == '<?xml' ]] && [[ "$(tail -n 1 "$report")" == *'</checkstyle>' ]]; then
+              echo "report=$report" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error title=kestrel::kestrel's output is not a checkstyle report: the findings were not posted"
+              echo "report-error=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
         fi
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
@@ -300,6 +309,7 @@ runs:
       uses: reviewdog/action-setup@v1
 
     - name: Post the findings with reviewdog
+      id: reviewdog
       if: inputs.reporter != 'none' && steps.run.outputs.report != ''
       shell: bash
       # The report's paths are relative to the project directory.
@@ -310,15 +320,24 @@ runs:
         REPORT: ${{ steps.run.outputs.report }}
       run: |
         set +e -o pipefail
-        # kestrel's exit code decides the step; a review that cannot be posted (a fork's
-        # read-only token) is a warning.
-        if ! reviewdog -f=checkstyle -name=kestrel -reporter="$REPORTER" -filter-mode=added -fail-level=none < "$REPORT"; then
-          echo "::warning title=kestrel::reviewdog could not post the findings; they are in the log of the kestrel step"
+        # A review that cannot be posted (a fork's read-only token) is a warning; a report reviewdog
+        # cannot parse fails the last step.
+        log="$RUNNER_TEMP/kestrel-reviewdog.log"
+        reviewdog -f=checkstyle -name=kestrel -reporter="$REPORTER" -filter-mode=added -fail-level=none < "$REPORT" 2> "$log"
+        status=$?
+        cat "$log" >&2
+        if [ "$status" != 0 ]; then
+          if grep -q 'parse error' "$log"; then
+            echo "::error title=kestrel::reviewdog could not parse kestrel's checkstyle report: the findings were not posted"
+            echo "report-error=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=kestrel::reviewdog could not post the findings; they are in the log of the kestrel step"
+          fi
         fi
 
     - name: Save the check cache
       if: inputs.cache == 'true' && inputs.mode == 'check' && steps.resolve.outputs.cache-save == 'true' && steps.run.outputs.exit-code != '2' && steps.check-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v5
       with:
         path: ${{ inputs.working-directory }}/build/kestrel/cache
         key: ${{ steps.check-cache.outputs.cache-primary-key }}
@@ -327,8 +346,13 @@ runs:
       shell: bash
       env:
         CODE: ${{ steps.run.outputs.exit-code }}
+        REPORT_ERROR: ${{ steps.run.outputs.report-error || steps.reviewdog.outputs.report-error }}
       run: |
         if [ "$CODE" != 0 ]; then
           echo "::error title=kestrel::kestrel exited with $CODE"
           exit "$CODE"
+        fi
+        if [ "$REPORT_ERROR" = true ]; then
+          echo "::error title=kestrel::the checkstyle report could not be posted (see the errors above)"
+          exit 1
         fi

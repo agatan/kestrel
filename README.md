@@ -159,7 +159,8 @@ steps:
 The action downloads the release of its own tag (binary, plugin jar and init script, each checked
 with `sha256sum -c`), exports the model with `./gradlew --init-script kestrel-init.gradle
 kestrelModel` (the build is not edited), runs `kestrel check`, and posts the findings as review
-comments on the pull request through reviewdog. The job fails with kestrel's exit code. Inputs
+comments on the pull request through reviewdog. The job fails with kestrel's exit code, and also
+when kestrel's checkstyle report is not XML or reviewdog cannot parse it. Inputs
 (all optional):
 
 | Input | Default | Meaning |
