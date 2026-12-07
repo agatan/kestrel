@@ -117,6 +117,23 @@ class KestrelInstallerTest {
         assertEquals(['Bearer fixture-token'] * 3 + [null], authorizations)
     }
 
+    /** Release `.sha256` assets are `sha256sum` output (`sha256sum -c` checks them). */
+    @Test void acceptsSha256sumFormatChecksums() {
+        def name = "kestrel-${KestrelInstaller.target(System.getProperty('os.name'), System.getProperty('os.arch'))}.tar.gz"
+        checksum = "${checksum}  ${name}\n"
+        assertTrue(installer.install(project, extension).canExecute())
+    }
+
+    @Test void parsesChecksumAssets() {
+        def digest = 'a' * 64
+        assertEquals(digest, KestrelInstaller.checksumDigest("${digest}\n", 'k.tar.gz'))
+        assertEquals(digest, KestrelInstaller.checksumDigest("${digest}  k.tar.gz\n", 'k.tar.gz'))
+        assertEquals(digest, KestrelInstaller.checksumDigest("${digest} *k.tar.gz", 'k.tar.gz'))
+        for (bad in ["${digest}  other.tar.gz", "${digest}x", 'a' * 63, "${digest}  k.tar.gz\n${digest}  k.tar.gz"]) {
+            assertThrows(GradleException) { KestrelInstaller.checksumDigest(bad.toString(), 'k.tar.gz') }
+        }
+    }
+
     @Test void rejectsChecksumMismatchWithoutInstallingOrLeavingTemporaryFiles() {
         corruptChecksum = true
         def failure = assertThrows(GradleException) { installer.install(project, extension) }

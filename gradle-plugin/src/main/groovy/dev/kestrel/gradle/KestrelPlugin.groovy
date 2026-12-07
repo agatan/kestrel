@@ -5,6 +5,7 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.Provider
 
 /**
  * `dev.kestrel`: exports the Kotlin compilation model of the build for kestrel and runs `kestrel check`.
@@ -17,10 +18,12 @@ import org.gradle.api.provider.Property
  * // kestrel { binary = "/path/to/kestrel" } or -Pkestrel.bin=... bypasses downloading.
  * </pre>
  * Tasks: `kestrelCheck` (type check + lint, `-Pkestrel.fix` applies auto-corrections, `-Pkestrel.typesOnly`
- * skips the lint and leaves the detekt tasks out of the model: the exit code is then kotlinc's
- * verdict alone, `-Pkestrel.baseRef=origin/main` lets custom rules compare with a git revision) and
- * `kestrelModel`
- * (writes build/kestrel/model.json, `-Pkestrel.out=` for another path).
+ * skips the lint: the exit code is then kotlinc's verdict alone, `-Pkestrel.baseRef=origin/main`
+ * lets custom rules compare with a git revision) and `kestrelModel` (writes
+ * build/kestrel/model.json, `-Pkestrel.out=` for another path). The model holds the detekt tasks
+ * only when `.kestrel/config.yml` (else `kestrel.yml`) selects some (`detektTasks`) or
+ * `-Pkestrel.includeDetekt` is given, and never with `-Pkestrel.typesOnly`; without them kestrel
+ * lints the compilations' sources with the rules `.kestrel/config.yml` selects and configures.
  * Download credentials: Gradle property `kestrel.githubToken`, then `gpr.key`, then environment
  * `GITHUB_TOKEN`. Private releases require a PAT with repo read access. Verified binaries are
  * cached in Gradle user home under caches/kestrel/&lt;version&gt;/&lt;target&gt;/kestrel. Downloading only
@@ -54,8 +57,9 @@ class KestrelPlugin implements Plugin<Project> {
         extension.version.convention(KestrelInstaller.pluginVersion())
         extension.repository.convention('agatan/kestrel')
         extension.experimentalHeaders.convention(false)
-        root.allprojects { Project p -> registerModelPart(p) }
-        registerModel(root)
+        def detektOmitted = detektOmitted(root)
+        root.allprojects { Project p -> registerModelPart(p, detektOmitted) }
+        registerModel(root, detektOmitted)
         registerCheck(root, extension)
         SkipCompiledOutputs.configure(root)
         KestrelHeaders.configure(root, extension)
@@ -124,16 +128,14 @@ class KestrelPlugin implements Plugin<Project> {
      * The tasks it records are collected when the part's inputs are first read (when the task
      * graph is built), once its project is configured.
      */
-    static void registerModelPart(Project p) {
+    static void registerModelPart(Project p, Provider<Boolean> detektOmitted) {
         def skipGenerators = p.providers.gradleProperty('kestrel.skipGenerators')
-        def typesOnly = p.providers.gradleProperty('kestrel.typesOnly')
         p.tasks.register('kestrelModelPart', KestrelModelPartTask) { KestrelModelPartTask task ->
             task.compilations.set(p.provider { p.tasks.matching { isKotlinJvmCompile(it) }.collect { CompilationInput.of(it) } })
             task.compilations.finalizeValueOnRead()
-            // With -Pkestrel.typesOnly the detekt tasks are not looked at: a detekt setup whose
-            // inputs cannot be resolved does not fail the type check. The model says so
-            // (`detektOmitted`).
-            task.detekt.set(p.provider { typesOnly.isPresent() ? [] : p.tasks.matching { isDetektTask(it) }.collect { DetektInput.of(it) } })
+            // Omitted detekt tasks are not looked at: a detekt setup whose inputs cannot be
+            // resolved does not fail the export. The model says so (`detektOmitted`).
+            task.detekt.set(p.provider { detektOmitted.get() ? [] : p.tasks.matching { isDetektTask(it) }.collect { DetektInput.of(it) } })
             task.detekt.finalizeValueOnRead()
             task.skipGenerators.set(skipGenerators.map { true }.orElse(false))
             task.dependsOn { skipGenerators.isPresent() ? [] : ClasspathArtifacts.prerequisites(p) }
@@ -141,7 +143,28 @@ class KestrelPlugin implements Plugin<Project> {
         }
     }
 
-    static void registerModel(Project root) {
+    /**
+     * Whether the model leaves the detekt tasks out: unless `detektTasks` of `.kestrel/config.yml`
+     * (else `kestrel.yml`) selects some or `-Pkestrel.includeDetekt` is given; always with
+     * `-Pkestrel.typesOnly`. The configuration file is a configuration input (configuration cache).
+     */
+    static Provider<Boolean> detektOmitted(Project root) {
+        def providers = root.providers
+        def dir = root.layout.projectDirectory
+        def config = providers.fileContents(dir.file('.kestrel/config.yml')).asText
+            .orElse(providers.fileContents(dir.file('kestrel.yml')).asText)
+        def selected = config.map { selectsDetektTasks(it) }.orElse(false)
+        def included = providers.gradleProperty('kestrel.includeDetekt').map { true }.orElse(false)
+        def typesOnly = providers.gradleProperty('kestrel.typesOnly').map { true }.orElse(false)
+        typesOnly.zip(included.zip(selected) { i, s -> i || s }) { t, wanted -> t || !wanted }
+    }
+
+    /** Whether a kestrel configuration file has a top-level `detektTasks` key. */
+    static boolean selectsDetektTasks(String yaml) {
+        yaml.readLines().any { it ==~ /^(detektTasks|"detektTasks"|'detektTasks')\s*:.*/ }
+    }
+
+    static void registerModel(Project root, Provider<Boolean> detektOmitted) {
         root.tasks.register('kestrelModel', KestrelModelTask) { KestrelModelTask task ->
             task.group = 'verification'
             task.description = 'Writes the Kotlin compilation model of the build for kestrel (build/kestrel/model.json).'
@@ -149,7 +172,7 @@ class KestrelPlugin implements Plugin<Project> {
             task.parts.set(root.provider { root.allprojects.collect { partFile(it) } })
             task.rootDir.set(root.projectDir.absolutePath)
             task.gradleVersion.set(root.gradle.gradleVersion)
-            task.detektOmitted.set(root.providers.gradleProperty('kestrel.typesOnly').map { true }.orElse(false))
+            task.detektOmitted.set(detektOmitted)
             task.outputPath.set(root.providers.gradleProperty('kestrel.out')
                 .orElse(root.layout.buildDirectory.file('kestrel/model.json').map { it.asFile.path }))
         }

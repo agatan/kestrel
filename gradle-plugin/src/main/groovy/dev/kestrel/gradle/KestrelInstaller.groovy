@@ -73,8 +73,7 @@ class KestrelInstaller {
                 def archiveAsset = release.assets.find { it.name == name }
                 def checksumAsset = release.assets.find { it.name == "${name}.sha256" }
                 if (archiveAsset == null || checksumAsset == null) throw new GradleException("kestrel: release v${version} is missing ${name} or its .sha256 asset")
-                def checksum = new String(download(assetUrl(checksumAsset), credentials, 'application/octet-stream'), 'UTF-8').trim()
-                if (!(checksum ==~ /[0-9a-fA-F]{64}/)) throw new GradleException('kestrel: invalid SHA-256 asset (expected hex digest only)')
+                def checksum = checksumDigest(new String(download(assetUrl(checksumAsset), credentials, 'application/octet-stream'), 'UTF-8'), name)
                 def archive = Files.createTempFile(directory, 'download-', '.tar.gz')
                 def executable = Files.createTempFile(directory, 'executable-', '.tmp')
                 try {
@@ -100,6 +99,15 @@ class KestrelInstaller {
                 binary.toFile()
             }
         }
+    }
+
+    /** The digest of a `.sha256` asset: `sha256sum` output for [name] (`<digest>  <name>`), or the bare digest. */
+    static String checksumDigest(String asset, String name) {
+        def m = asset.trim() =~ /^([0-9a-fA-F]{64})(?: [ *](.+))?$/
+        if (!m.matches() || (m.group(2) != null && m.group(2) != name)) {
+            throw new GradleException("kestrel: invalid SHA-256 asset (expected `<digest>  ${name}`)")
+        }
+        m.group(1)
     }
 
     protected static URL assetUrl(asset) {

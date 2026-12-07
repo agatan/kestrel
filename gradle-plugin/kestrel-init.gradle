@@ -1,0 +1,26 @@
+// Applies the kestrel Gradle plugin (dev.kestrel) to the root project of a build that does not
+// apply it itself, from the plugin jar of a kestrel release:
+//
+//   ./gradlew --init-script kestrel-init.gradle kestrelModel
+//
+// The jar is -Dkestrel.pluginJar=PATH, else the environment variable KESTREL_PLUGIN_JAR, else
+// the one kestrel-gradle-plugin-<version>.jar next to this script.
+initscript {
+    def jar = System.getProperty('kestrel.pluginJar') ?: System.getenv('KESTREL_PLUGIN_JAR')
+    if (!jar) {
+        def dir = sourceFile.parentFile
+        def jars = (dir.listFiles() ?: []).findAll { it.isFile() && it.name ==~ /kestrel-gradle-plugin-.+\.jar/ }
+        if (jars.size() != 1) {
+            throw new GradleException("kestrel-init.gradle: expected one kestrel-gradle-plugin-<version>.jar in ${dir}, found ${jars*.name}; set -Dkestrel.pluginJar or KESTREL_PLUGIN_JAR")
+        }
+        jar = jars[0].path
+    }
+    if (!new File(jar).isFile()) {
+        throw new GradleException("kestrel-init.gradle: the kestrel plugin jar ${jar} does not exist")
+    }
+    dependencies { classpath files(jar) }
+}
+
+gradle.rootProject { Project root ->
+    root.pluginManager.apply(dev.kestrel.gradle.KestrelPlugin)
+}

@@ -43,10 +43,16 @@ publishing {
     }
 }
 
-// The experimental headers functional test runs a locally built kestrel (`go build -o bin/kestrel ./cmd/kestrel`).
+// The experimental headers functional test runs a locally built kestrel (`go build -o bin/kestrel ./cmd/kestrel`);
+// the init script test applies the plugin jar as a release ships it.
 tasks.named('test') {
     systemProperty 'kestrel.testBinary', providers.gradleProperty('kestrel.testBinary')
         .getOrElse(rootProject.file('../bin/kestrel').absolutePath)
+    def pluginJar = tasks.named('jar').flatMap { it.archiveFile }
+    inputs.file(pluginJar)
+    inputs.file('kestrel-init.gradle')
+    systemProperty 'kestrel.testInitScript', file('kestrel-init.gradle').absolutePath
+    jvmArgumentProviders.add({ ["-Dkestrel.testPluginJar=${pluginJar.get().asFile.absolutePath}".toString()] } as CommandLineArgumentProvider)
 }
 
 tasks.withType(GroovyCompile).configureEach { options.release = 17 }

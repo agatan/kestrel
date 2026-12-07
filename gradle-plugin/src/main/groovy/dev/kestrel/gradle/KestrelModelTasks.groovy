@@ -445,7 +445,7 @@ abstract class KestrelModelTask extends DefaultTask {
     @Internal abstract Property<String> getRootDir()
     @Internal abstract Property<String> getGradleVersion()
     @Internal abstract Property<String> getOutputPath()
-    /** `-Pkestrel.typesOnly`: the parts hold no detekt tasks. */
+    /** The parts hold no detekt tasks ([KestrelPlugin#detektOmitted]). */
     @Internal abstract Property<Boolean> getDetektOmitted()
 
     @TaskAction void write() {

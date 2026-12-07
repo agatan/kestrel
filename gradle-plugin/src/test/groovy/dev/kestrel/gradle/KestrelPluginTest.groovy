@@ -86,8 +86,8 @@ class KestrelPluginTest {
     }
 
     /**
-     * A detekt setup whose inputs cannot be resolved fails the export, but not with
-     * `-Pkestrel.typesOnly`: the detekt tasks are left out and the model says so.
+     * A detekt setup whose inputs cannot be resolved fails an export that includes the detekt
+     * tasks, but not with `-Pkestrel.typesOnly`: the detekt tasks are left out and the model says so.
      */
     @Test void typesOnlyDoesNotResolveTheDetektInputs() {
         def binary = temporary.newFile('fake-kestrel')
@@ -117,18 +117,70 @@ class KestrelPluginTest {
         def model = { new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json')) }
         for (String broken : ['config.from', 'source']) {
             build(broken)
-            def failure = runner('kestrelCheck').buildAndFail()
+            def failure = runner('kestrelCheck', '-Pkestrel.includeDetekt').buildAndFail()
             assertTrue(failure.output, failure.output.contains('broken detekt setup'))
-            def typesOnly = runner('kestrelCheck', '-Pkestrel.typesOnly', '--configuration-cache').build()
+            def typesOnly = runner('kestrelCheck', '-Pkestrel.typesOnly', '-Pkestrel.includeDetekt', '--configuration-cache').build()
             assertTrue(typesOnly.output, typesOnly.output.contains('fake kestrel: check ') && typesOnly.output.contains(' --types-only'))
             assertEquals([], model().detekt)
             assertEquals(true, model().detektOmitted)
         }
         // Without the property the export looks at detekt again and records nothing as omitted.
         new File(temporary.root, 'build.gradle').text = "plugins { id 'dev.kestrel' }\ntasks.register('detekt', dev.detekt.gradle.Detekt) {}\n"
-        runner('kestrelModel').build()
+        runner('kestrelModel', '-Pkestrel.includeDetekt').build()
         assertEquals(['detekt'], model().detekt*.task)
         assertNull(model().detektOmitted)
+    }
+
+    /**
+     * The model holds the detekt tasks only when `detektTasks` of `.kestrel/config.yml` (else
+     * `kestrel.yml`) selects some or `-Pkestrel.includeDetekt` is given; `builtinRules` alone does
+     * not need them, and `-Pkestrel.typesOnly` leaves them out regardless. An edit of the
+     * configuration file invalidates the configuration cache entry.
+     */
+    @Test void detektTasksAreCollectedOnlyWhenSelected() {
+        new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
+        def detektTask = new File(temporary.root, 'buildSrc/src/main/groovy/dev/detekt/gradle/Detekt.groovy')
+        detektTask.parentFile.mkdirs()
+        detektTask.text = """
+            package dev.detekt.gradle
+            import org.gradle.api.tasks.*
+            abstract class Detekt extends SourceTask {
+                @TaskAction void run() {}
+            }
+        """
+        new File(temporary.root, 'build.gradle').text = "plugins { id 'dev.kestrel' }\ntasks.register('detekt', dev.detekt.gradle.Detekt) {}\n"
+        def config = new File(temporary.root, '.kestrel/config.yml')
+        config.parentFile.mkdirs()
+        def legacy = new File(temporary.root, 'kestrel.yml')
+        def export = { String... args ->
+            def result = runner(['kestrelModel', '--configuration-cache'] + args.toList() as String[]).build()
+            [result.output, new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json'))]
+        }
+        def omitted = { model -> model.detekt == [] && model.detektOmitted == true }
+        def collected = { model -> model.detekt*.task == ['detekt'] && model.detektOmitted == null }
+
+        def (output, model) = export()
+        assertTrue(output, omitted(model))
+        config.text = 'builtinRules: all\nstyle:\n  MaxLineLength:\n    maxLineLength: 140\n'
+        (output, model) = export()
+        assertTrue(output, omitted(model) && !output.contains('Configuration cache entry reused'))
+        (output, model) = export('-Pkestrel.includeDetekt')
+        assertTrue(output, collected(model))
+        config.text = 'builtinRules: all\ndetektTasks: [detekt]\n'
+        (output, model) = export()
+        assertTrue(output, collected(model) && !output.contains('Configuration cache entry reused'))
+        (output, model) = export()
+        assertTrue(output, collected(model) && output.contains('Configuration cache entry reused'))
+        (output, model) = export('-Pkestrel.typesOnly')
+        assertTrue(output, omitted(model))
+        // kestrel.yml is read only without .kestrel/config.yml.
+        legacy.text = 'detektTasks: [detekt]\n'
+        config.text = 'builtinRules: all\n'
+        (output, model) = export()
+        assertTrue(output, omitted(model))
+        assertTrue(config.delete())
+        (output, model) = export()
+        assertTrue(output, collected(model))
     }
 
     /**
@@ -159,7 +211,7 @@ class KestrelPluginTest {
             tasks.register('detektPlain', dev.detekt.gradle.Detekt) { classpath.from('libs/ignored.jar') }
             tasks.register('detektV1', io.gitlab.arturbosch.detekt.Detekt) { classpath.from('libs/b.jar'); detektClasspath.from('libs/detekt-core-1.23.8.jar', 'libs/detekt-cli-1.23.8.jar') }
         """
-        assertTrue(runner('kestrelModel').build().output.contains('wrote 0 compilations'))
+        assertTrue(runner('kestrelModel', '-Pkestrel.includeDetekt').build().output.contains('wrote 0 compilations'))
         def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json')).detekt
         def classpath = detekt.collectEntries { [it.task, it.classpath.collect { new File(it).name }] }
         assertEquals([detektMain: ['a.jar'], detektPlain: [], detektV1: ['b.jar']], classpath)
@@ -208,7 +260,7 @@ class KestrelPluginTest {
             tasks.register('detektKtOnly', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); include('**/*.kt') }
             tasks.register('detektSkip', dev.detekt.gradle.Detekt) { source('src/main/kotlin'); kt(it); exclude('**/Skip.kt') }
         """
-        runner('kestrelModel').build()
+        runner('kestrelModel', '-Pkestrel.includeDetekt').build()
         def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/kestrel/model.json')).detekt
         def byTask = detekt.collectEntries { [it.task, it] }
         def root = temporary.root.canonicalPath
