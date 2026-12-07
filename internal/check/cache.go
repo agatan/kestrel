@@ -136,9 +136,11 @@ func treeContent(path string) (Key, error) {
 // task keeps the files' times) has the same key.
 func fileContent(path string) (Key, error) {
 	if ext := filepath.Ext(path); ext == ".jar" || ext == ".zip" {
-		if z, err := zip.OpenReader(path); err == nil {
-			k, err := zipContent(&z.Reader)
-			if err := errors.Join(err, z.Close()); err == nil {
+		z, err := zip.OpenReader(path)
+		if z != nil {
+			// Also with an error (zip.ErrInsecurePath): the reader holds the file open.
+			k, contentErr := zipContent(&z.Reader)
+			if err := errors.Join(err, contentErr, z.Close()); err == nil {
 				return k, nil
 			}
 		}
@@ -171,7 +173,7 @@ func zipContent(z *zip.Reader) (Key, error) {
 		if err := errors.Join(err, r.Close()); err != nil {
 			return Key{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
-		h.str(e.Name).bytes(d.Sum(nil))
+		h.str(e.Name).u64(uint64(e.Flags & 0x1)).bytes(d.Sum(nil))
 	}
 	return h.finish(), nil
 }
@@ -187,6 +189,11 @@ func walkTree(path string, h *hasher, visiting map[[2]uint64]bool, file func(str
 	}
 	if err != nil {
 		return err
+	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		// A FIFO, socket or device: never read (a FIFO blocks), only its kind is hashed.
+		h.str("other").u64(uint64(info.Mode().Type()))
+		return nil
 	}
 	if !info.IsDir() {
 		h.str("file")

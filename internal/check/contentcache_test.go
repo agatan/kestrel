@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -265,5 +266,26 @@ func TestJarKeysIgnoreEntryTimes(t *testing.T) {
 	}
 	if ka != kb {
 		t.Error("the same entries packed at another time have another key")
+	}
+}
+
+// A FIFO in a class directory is hashed by its kind, never read (reading one blocks).
+func TestTreeKeysSkipNonRegularFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := treeContent(dir)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("treeContent blocked on a FIFO")
 	}
 }
