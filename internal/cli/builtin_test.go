@@ -229,3 +229,29 @@ func TestLintAutoCorrectMakesBaselineEntriesStale(t *testing.T) {
 		t.Errorf("--write-baseline --auto-correct: exit %d\n%s", code, stderr)
 	}
 }
+
+// An empty --builtin-rules value is an error in both spellings; --write-baseline with
+// --fail-on-stale-baseline is rejected, while failOnStaleBaseline of ktrs.yml does not stop
+// writing a baseline.
+func TestBuiltinRulesAndBaselineOptionErrors(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"check", dir, "--builtin-rules", ""}, {"check", dir, "--builtin-rules="}, {"lint", "--base", dir, "--builtin-rules", ""}} {
+		var out, errOut bytes.Buffer
+		if code := Run(Env{Args: args, Stdout: &out, Stderr: &errOut}); code != 2 {
+			t.Errorf("%q: exit %d\n%s", args, code, errOut.String())
+		}
+	}
+	src := filepath.Join(dir, "A.kt")
+	writeFiles(t, dir, map[string]string{"ktrs-rules.yml": sleepRuleYAML, "A.kt": "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n"})
+	baseline := filepath.Join(dir, "b.json")
+	if code, _, stderr := lintIn(dir, "--write-baseline", baseline, "--fail-on-stale-baseline", src); code != 2 || !strings.Contains(stderr, "cannot be combined") {
+		t.Errorf("both flags: exit %d\n%s", code, stderr)
+	}
+	writeFiles(t, dir, map[string]string{"ktrs.yml": "failOnStaleBaseline: true\n"})
+	if code, _, stderr := lintIn(dir, "--write-baseline", baseline, src); code != 0 {
+		t.Errorf("--write-baseline with failOnStaleBaseline of ktrs.yml: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := lintIn(dir, "--baseline", baseline, src); code != 0 || strings.Contains(stderr, "stale") {
+		t.Errorf("reload: exit %d\n%s", code, stderr)
+	}
+}

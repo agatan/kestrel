@@ -104,7 +104,10 @@ ktrs lint --base . --rules ktrs-rules.yml --baseline ktrs-baseline.json --fail-o
   exit 1 even without new findings. Each entry is used by one finding: an entry of `count` 2
   with one finding left reports one stale entry. A finding `--auto-correct`/`--fix` corrected
   uses no entry (its violation is gone), so its entry is stale in the same run. Without a
-  baseline, or with a baseline file that does not exist, the run exits 2.
+  baseline, or with a baseline file that does not exist, the run exits 2. Combined with
+  `--write-baseline` it exits 2 (the run replaces the baseline); `failOnStaleBaseline` of
+  `ktrs.yml` does not apply to a `--write-baseline` run. A finding several detekt tasks report
+  for one file uses one entry.
 - The stale check is for full runs: run it on every file the baseline covers. `ktrs lint` on a
   few files (or `ktrs check --detekt-task` on some tasks) leaves the other files' entries unused
   and reports them as stale.

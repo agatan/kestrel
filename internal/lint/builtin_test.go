@@ -92,3 +92,22 @@ func TestProjectSettings(t *testing.T) {
 		}
 	}
 }
+
+// Validate accepts names of any dialect (detekt 1.x's formatting) and rejects typos.
+func TestBuiltinRulesValidate(t *testing.T) {
+	all := Providers()
+	formatting, err := ParseBuiltinRules("formatting,potential-bugs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := formatting.Validate(all, Detekt1RulesOf(all, true).Providers); err != nil {
+		t.Errorf("formatting: %v", err)
+	}
+	if err := formatting.Validate(all); err == nil {
+		t.Error("formatting accepted without detekt 1.x's rules")
+	}
+	typo, _ := ParseBuiltinRules("potential-bug")
+	if err := typo.Validate(all, Detekt1RulesOf(all, true).Providers); err == nil || !strings.Contains(err.Error(), "potential-bug") {
+		t.Errorf("typo: %v", err)
+	}
+}

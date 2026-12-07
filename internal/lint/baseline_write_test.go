@@ -195,3 +195,63 @@ func TestNativeBaselineRejectsMalformedDocuments(t *testing.T) {
 		t.Errorf("empty baseline: %v", err)
 	}
 }
+
+// The same finding suppressed twice (two detekt tasks linting one file share the baseline) uses
+// one entry: an entry of count 2 with one finding left stays half stale.
+func TestBaselineCountsAFindingOnce(t *testing.T) {
+	base := t.TempDir()
+	path := filepath.Join(base, "ktrs-baseline.json")
+	i := issueAt(base, "A.kt", "NoSleep", "Thread.sleep(10)", 3)
+	if _, err := WriteBaseline(path, base, []Issue{i, issueAt(base, "A.kt", "NoSleep", "Thread.sleep(10)", 4)}, false); err != nil {
+		t.Fatal(err)
+	}
+	b, err := LoadBaseline(path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if !b.Suppresses(&i, false) {
+			t.Fatal("not suppressed")
+		}
+	}
+	if stale := b.Stale(); len(stale) != 1 {
+		t.Errorf("stale %v, want one entry", stale)
+	}
+}
+
+// Writing replaces the file through a temporary file: no temporary file is left behind, the
+// mode is 0644, and a write that cannot happen leaves the old baseline as it was.
+func TestWriteBaselineIsAtomic(t *testing.T) {
+	base := t.TempDir()
+	path := filepath.Join(base, "ktrs-baseline.json")
+	issues := []Issue{issueAt(base, "A.kt", "NoSleep", "Thread.sleep(10)", 3)}
+	for range 2 {
+		if _, err := WriteBaseline(path, base, issues, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "ktrs-baseline.json" {
+		t.Errorf("directory: %v", entries)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("mode: %v %v", info, err)
+	}
+	before, _ := os.ReadFile(path)
+	if err := os.Chmod(base, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(base, 0o755)
+	if _, err := WriteBaseline(path, base, nil, false); err == nil {
+		t.Skip("the directory is writable anyway (running as root)")
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("a failed write changed the baseline:\n%s", after)
+	}
+	if _, err := WriteBaseline(filepath.Join(base, "missing/dir/b.json"), base, issues, false); err == nil {
+		t.Error("wrote into a missing directory")
+	}
+}

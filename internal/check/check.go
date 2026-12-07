@@ -139,14 +139,26 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		if o.BuiltinRules != nil {
 			lo.builtin = *o.BuiltinRules
 		}
-		lo.failOnStale = lo.failOnStale || settings.FailOnStaleBaseline
+		// --write-baseline replaces the baseline: failOnStaleBaseline of ktrs.yml does not apply
+		// to that run (the flag together with it is an error).
+		lo.failOnStale = lo.failOnStale || (settings.FailOnStaleBaseline && o.WriteBaseline == "")
 	}
 	// Without detekt tasks the rules lint the compilations' sources; a model exported without
 	// them (-Pktrs.typesOnly) can still run the custom rules alone.
-	compilations := len(o.DetektTasks) == 0 && ((len(model.Detekt) == 0 && !model.DetektOmitted) || (model.DetektOmitted && lo.builtin.None()))
+	// A detekt task selection (--detekt-task, detektTasks of ktrs.yml) names detekt tasks: without
+	// them in the model it fails (prepareLint), it never falls back to the compilations.
+	var selection []string
+	selectionErr := error(nil)
+	if !o.TypesOnly {
+		selection, selectionErr = detektTaskSelection(model.RootDir, o.DetektTasks)
+	}
+	compilations := selectionErr == nil && len(selection) == 0 && ((len(model.Detekt) == 0 && !model.DetektOmitted) || (model.DetektOmitted && lo.builtin.None()))
 	switch {
 	case o.TypesOnly:
 		fmt.Fprintln(stderr, "lint skipped (--types-only)")
+	case selectionErr != nil:
+		fmt.Fprintf(stderr, "error: %v\n", selectionErr)
+		groupsOK = false
 	case compilations:
 		plan, groupsOK = prepareLint(compilationTasks(p), nil, model.RootDir, lo, stderr)
 	case model.DetektOmitted:
@@ -155,12 +167,6 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		groupsOK = false
 	default:
 		if err := model.ListDetektSources(); err != nil {
-			fmt.Fprintf(stderr, "error: %v\n", err)
-			groupsOK = false
-			break
-		}
-		selection, err := detektTaskSelection(model.RootDir, o.DetektTasks)
-		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			groupsOK = false
 			break

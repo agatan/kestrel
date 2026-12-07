@@ -40,6 +40,15 @@ type Baseline struct {
 	mu     sync.Mutex
 	// matched are the findings each key suppressed so far.
 	matched map[string]int
+	// counted are the findings already matched: the same finding reported again (two detekt
+	// tasks linting one file share the baseline) uses no second entry.
+	counted map[findingID]bool
+}
+
+// findingID identifies a finding by file, rule and range.
+type findingID struct {
+	path, ruleSet, rule              string
+	line, column, endLine, endColumn uint32
 }
 
 // LoadBaseline reads a baseline: detekt's XML when the file starts with `<`, else ktrs's
@@ -59,7 +68,7 @@ func LoadBaseline(path, base string) (*Baseline, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	b.Path, b.base, b.matched = path, base, map[string]int{}
+	b.Path, b.base, b.matched, b.counted = path, base, map[string]int{}, map[findingID]bool{}
 	return b, nil
 }
 
@@ -207,8 +216,12 @@ func (b *Baseline) Suppresses(i *Issue, fixed bool) bool {
 		return false
 	}
 	if !(fixed && i.AutoCorrected) {
+		id := findingID{i.Path, i.RuleSet, i.Rule, i.Line, i.Column, i.EndLine, i.EndColumn}
 		b.mu.Lock()
-		b.matched[key]++
+		if !b.counted[id] {
+			b.counted[id] = true
+			b.matched[key]++
+		}
 		b.mu.Unlock()
 	}
 	return true
@@ -259,7 +272,33 @@ func WriteBaseline(path, base string, issues []Issue, fixed bool) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return len(kept), os.WriteFile(path, text, 0o644)
+	return len(kept), writeFileAtomic(path, text)
+}
+
+// writeFileAtomic replaces path with text through a temporary file in the same directory: an
+// interrupted or failed write leaves the old file as it was.
+func writeFileAtomic(path string, text []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			if rmErr := os.Remove(tmp.Name()); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				err = errors.Join(err, rmErr)
+			}
+		}
+	}()
+	if _, err = tmp.Write(text); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err = tmp.Chmod(0o644); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func nativeBaselineText(path, base string, issues []*Issue) ([]byte, error) {

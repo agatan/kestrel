@@ -312,7 +312,7 @@ func joinPath(dir, tail string) string {
 }
 
 // flagValue matches the flag name at args[*i], as `name VALUE` or `name=VALUE`, and stores the
-// value in dst. A missing or empty value, or a flag in its place, sets bad (the flag still
+// value in dst. A missing or empty value (`name ""` as `name=`), or a flag in its place, sets bad (the flag still
 // matched: `--baseline --format json` leaves --format to parse).
 func flagValue(args []string, i *int, name string, dst *string, bad *bool) bool {
 	a := args[*i]
@@ -330,6 +330,7 @@ func flagValue(args []string, i *int, name string, dst *string, bad *bool) bool 
 	}
 	*i++
 	*dst = args[*i]
+	*bad = *bad || *dst == ""
 	return true
 }
 

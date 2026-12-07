@@ -146,7 +146,12 @@ func lintCommand(env Env, args []string) (code int) {
 		}
 	}
 	builtin := !selection.None()
-	failOnStale = failOnStale || settings.FailOnStaleBaseline
+	if failOnStale && writeBaselinePath != nil {
+		fmt.Fprintln(env.Stderr, "error: ktrs lint: --write-baseline and --fail-on-stale-baseline cannot be combined: the run replaces the baseline it would check")
+		return 2
+	}
+	// --write-baseline replaces the baseline: failOnStaleBaseline of ktrs.yml does not apply.
+	failOnStale = failOnStale || (settings.FailOnStaleBaseline && writeBaselinePath == nil)
 	if failOnStale && baselinePath == nil {
 		fmt.Fprintln(env.Stderr, "error: ktrs lint: --fail-on-stale-baseline (or failOnStaleBaseline of ktrs.yml) needs --baseline")
 		return 2

@@ -93,3 +93,14 @@ func (b BuiltinRules) Filter(providers []Provider) ([]Provider, error) {
 	}
 	return out, nil
 }
+
+// Validate reports an entry that names no rule set or rule of any of the rule lists (the
+// dialects' providers), before anything is linted.
+func (b BuiltinRules) Validate(providerSets ...[]Provider) error {
+	var all []Provider
+	for _, ps := range providerSets {
+		all = append(all, ps...)
+	}
+	_, err := b.Filter(all)
+	return err
+}

@@ -224,3 +224,66 @@ func TestCheckWithoutRulesSkipsTheLint(t *testing.T) {
 		t.Errorf("--fail-on-stale-baseline without a baseline: exit %d\n%s", code, stderr)
 	}
 }
+
+// A detekt task selection (ktrs.yml or --detekt-task) on a model without detekt tasks fails as
+// an unknown task would; a typo in the built-in selection fails with nothing to lint; and
+// --write-baseline with --fail-on-stale-baseline is rejected.
+func TestCheckLintOptionErrorsWithoutSources(t *testing.T) {
+	dir := t.TempDir()
+	writeModel(t, dir, map[string]any{"rootDir": dir, "gradleVersion": "9", "compilations": []any{}})
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 0 || !strings.Contains(stderr, "lint skipped") {
+		t.Fatalf("empty model: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText, DetektTasks: []string{"detekt"}}); code != 2 || !strings.Contains(stderr, "no detekt tasks") {
+		t.Errorf("--detekt-task: exit %d\n%s", code, stderr)
+	}
+	writeTree(t, dir, map[string]string{"ktrs.yml": "detektTasks: [detektMain]\n"})
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 2 || !strings.Contains(stderr, "detektMain") {
+		t.Errorf("detektTasks of ktrs.yml: exit %d\n%s", code, stderr)
+	}
+	writeTree(t, dir, map[string]string{"ktrs.yml": "builtinRules: [potential-bug]\n"})
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 2 || !strings.Contains(stderr, `"potential-bug"`) {
+		t.Errorf("typo in builtinRules: exit %d\n%s", code, stderr)
+	}
+	typo, err := lint.ParseBuiltinRules("style:NoSuchRule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, dir, map[string]string{"ktrs.yml": "builtinRules: formatting\n"})
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText}); code != 0 {
+		t.Errorf("detekt 1.x rule set: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText, BuiltinRules: &typo}); code != 2 || !strings.Contains(stderr, "style:NoSuchRule") {
+		t.Errorf("typo in --builtin-rules: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := checkIn(dir, Options{Format: FormatText, WriteBaseline: filepath.Join(dir, "b.json"), FailOnStaleBaseline: true}); code != 2 || !strings.Contains(stderr, "cannot be combined") {
+		t.Errorf("--write-baseline with --fail-on-stale-baseline: exit %d\n%s", code, stderr)
+	}
+}
+
+// Two detekt tasks in different groups lint the same file with one baseline spelled two ways:
+// it is one baseline, and the finding the two tasks report uses one entry, so an entry of count
+// 2 with one finding left is reported stale once.
+func TestCheckOverlappingTasksShareOneBaseline(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src/A.kt")
+	cfg := filepath.Join(dir, "config/detekt.yml")
+	writeTree(t, dir, map[string]string{
+		"src/A.kt":              "package com.example\n\nfun f() {\n    Thread.sleep(10)\n}\n",
+		"config/detekt.yml":     "",
+		"config/ktrs-rules.yml": "ruleSet: custom\nrules:\n  - id: NoSleep\n    message: use delay\n    match: { pattern: Thread.sleep($MS) }\n",
+		"config/baseline.json":  "{\"ktrsBaseline\": 1, \"issues\": [{\"rule\": \"custom:NoSleep\", \"file\": \"src/A.kt\", \"signature\": \"Thread.sleep(10)\", \"count\": 2}]}\n",
+	})
+	task := func(name string, buildUpon bool, baseline string) map[string]any {
+		return map[string]any{"project": ":", "task": name, "sources": []string{src}, "config": []string{cfg},
+			"buildUponDefaultConfig": buildUpon, "basePath": dir, "classpath": []string{}, "baseline": baseline}
+	}
+	writeModel(t, dir, map[string]any{"rootDir": dir, "gradleVersion": "9", "compilations": []any{}, "detekt": []any{
+		task("detekt", true, filepath.Join(dir, "config/baseline.json")),
+		task("detektAll", false, filepath.Join(dir, "src/../config/baseline.json")),
+	}})
+	code, stdout, stderr := checkIn(dir, Options{Format: FormatText, DetektTasks: []string{"detekt", "detektAll"}, FailOnStaleBaseline: true})
+	if code != 1 || strings.Contains(stdout, "NoSleep") || strings.Count(stderr, "stale baseline entry:") != 1 {
+		t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}

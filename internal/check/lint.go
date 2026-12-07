@@ -313,6 +313,14 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 		return lintPlan{}, false
 	}
 	fix := lo.fix
+	// A typo in the selection is an error even when there is nothing to lint.
+	all := lint.Providers()
+	if err := lo.builtin.Validate(all, lint.Detekt1RulesOf(all, true).Providers, lint.Detekt2Alpha7RulesOf(all).Providers); err != nil {
+		return fail("%v", err)
+	}
+	if lo.writeBaseline != "" && lo.failOnStale {
+		return fail("--write-baseline and --fail-on-stale-baseline cannot be combined: the run replaces the baseline it would check")
+	}
 	// skipped: nothing to lint, which the baseline options cannot work with.
 	skipped := func(why string) (lintPlan, bool) {
 		fmt.Fprintf(stderr, "%s: lint skipped\n", why)
@@ -390,13 +398,20 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 			}
 			continue
 		}
-		b, ok := loaded[*t.Baseline]
+		// One baseline per file, however its path is spelled (relative, `..`, symbolic links).
+		file, err := filepath.Abs(*t.Baseline)
+		if err != nil {
+			return fail("%s:%s: baseline: %v", t.Project, t.Task, err)
+		}
+		if resolved, err := filepath.EvalSymlinks(file); err == nil {
+			file = resolved
+		}
+		b, ok := loaded[file]
 		if !ok {
-			var err error
 			if b, err = lint.LoadBaseline(*t.Baseline, rootDir); err != nil {
 				return fail("%s:%s: baseline: %v", t.Project, t.Task, err)
 			}
-			loaded[*t.Baseline] = b
+			loaded[file] = b
 			baselines = append(baselines, b)
 		}
 		taskBaseline[t] = b
