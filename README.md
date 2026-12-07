@@ -160,6 +160,23 @@ or pass `-Pkestrel.bin=/path/to/kestrel` (highest priority; it bypasses platform
 downloading; `binary = "kestrel"` searches `PATH`). Unsupported platforms get an error with these
 instructions.
 
+## Agent skill for custom rules
+
+[`skills/kestrel-rules/`](skills/kestrel-rules/SKILL.md) is an Agent Skill that teaches a coding
+agent to configure kestrel and write custom rules: which tier to pick (YAML pattern, JS/TS script,
+typed, two-phase, `--base-ref`), safe auto-fixes, baselines, a pitfalls checklist, the full
+YAML and JS API reference, and a cookbook of recipes checked against the binary. Install it by
+copying the directory to where your agent loads skills. For Claude Code, that is the project's
+`.claude/skills/` or your `~/.claude/skills/`:
+
+```sh
+cp -R skills/kestrel-rules <your-project>/.claude/skills/   # this project only
+cp -R skills/kestrel-rules ~/.claude/skills/                # every project
+```
+
+The agent then uses it when you ask it to add, debug or review `kestrel.yml`,
+`kestrel-rules.yml` or `rules/*.js`.
+
 ## How the Gradle task behaves
 
 - **Generators.** `kestrelCheck` runs the source generators first (KSP and other build dependencies
