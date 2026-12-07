@@ -92,9 +92,10 @@ class KestrelHeaders {
         root.allprojects { Project p ->
             // After the Kotlin plugin's own afterEvaluate work, so that its compile tasks are complete.
             p.plugins.withId('org.jetbrains.kotlin.jvm') {
-                p.afterEvaluate {
-                    if (enabled(root, extension) && checkRequested(root)) install(p, extension)
-                }
+                // A project already evaluated (the plugin applied late, by kestrel-init.gradle)
+                // is configured now.
+                Closure configure = { if (enabled(root, extension) && checkRequested(root)) install(p, extension) }
+                if (p.state.executed) configure() else p.afterEvaluate(configure)
             }
         }
         root.gradle.taskGraph.whenReady { graph ->

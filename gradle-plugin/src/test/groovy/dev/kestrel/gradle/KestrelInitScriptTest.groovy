@@ -35,6 +35,16 @@ class KestrelInitScriptTest {
         assertTrue(result.output, result.output.contains('wrote 0 compilations'))
     }
 
+    /** A build that applies dev.kestrel itself keeps its own copy: the init script does not apply a second one. */
+    @Test void yieldsToABuildThatAppliesThePlugin() {
+        def project = consumer()
+        new File(project, 'build.gradle').text = "plugins { id 'dev.kestrel' }\nkestrel { binary = '/from/the/build' }\n"
+        def result = GradleRunner.create().withProjectDir(project).withPluginClasspath()
+            .withArguments('--init-script', INIT_SCRIPT.path, "-Dkestrel.pluginJar=${PLUGIN_JAR.path}", 'kestrelModel', '--info', '--stacktrace', '--no-watch-fs').build()
+        assertTrue(result.output, result.output.contains('wrote 0 compilations'))
+        assertTrue(result.output, result.output.contains('kestrel-init.gradle: the build applies dev.kestrel itself'))
+    }
+
     @Test void failsWithoutAJar() {
         def release = temporary.newFolder('empty-release')
         def script = new File(release, 'kestrel-init.gradle')

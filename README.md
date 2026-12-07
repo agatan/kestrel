@@ -135,7 +135,7 @@ comments on the pull request through reviewdog. The job fails with kestrel's exi
 | `gradle-args` | `--no-daemon` | Gradle arguments before `kestrelModel` |
 | `skip-model` | `false` | `true` when an earlier step wrote `build/kestrel/model.json` |
 | `paths` | `.` | What `kestrel lint` lints (lint mode) |
-| `fail-on-stale-baseline` | `auto` | `auto`: on when `.kestrel/baseline.json` exists or `args` name a `--baseline` |
+| `fail-on-stale-baseline` | `auto` | `auto`: on when the project's `.kestrel/baseline.json` exists (the working directory, or the `--base` / project directory in `args`) or `args` name a `--baseline` |
 | `cache` | `true` | Cache the release assets and restore `build/kestrel/cache` |
 | `cache-save` | `auto` | Save the check cache. `auto`: not on pull request events (they restore the entry of the base branch), otherwise yes |
 | `version` | the action's tag | The release to run (`v0.4.0`, `latest`); a branch or commit ref runs the latest release |

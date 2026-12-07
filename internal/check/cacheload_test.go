@@ -21,7 +21,7 @@ func TestLoadStoreRejectsMalformedCacheFiles(t *testing.T) {
 		return fmt.Sprintf(`{"format":%q,"files":[{"key":%q,"lint":%s}]}`, cacheFormat, key, result)
 	}
 	filesRows := func(rows string) string { return fmt.Sprintf(`{"format":%q,"files":%s}`, cacheFormat, rows) }
-	const report = `{"diagnostics":[{"path":"A.kt","range":[1,2],"factory":"F"}]}`
+	const report = `{"diagnostics":[{"path":"A.kt","range":[1,2],"factory":"F"}],"skipped":0,"failures":null,"incomplete":false}`
 	const issue = `{"issues":[{"Rule":"R","Path":"A.kt"}]}`
 	cases := []struct {
 		name, file, text string
@@ -34,12 +34,19 @@ func TestLoadStoreRejectsMalformedCacheFiles(t *testing.T) {
 		{"types no name", "types.json", session("", inputs, report), true, false},
 		{"types no report", "types.json", session("s", inputs, "null"), true, false},
 		{"types no inputs", "types.json", session("s", "{}", report), true, false},
+		{"types empty report", "types.json", session("s", inputs, "{}"), true, false},
+		{"types partial report", "types.json", session("s", inputs, `{"diagnostics":[]}`), true, false},
+		{"types empty session", "types.json", fmt.Sprintf(`{"format":%q,"sessions":[{}]}`, cacheFormat), true, false},
+		{"types partial inputs", "types.json", session("s", fmt.Sprintf(`{"environment":%q}`, k(1)), report), true, false},
 		{"types bad key", "types.json", session("s", `{"environment":"zz"}`, report), true, false},
-		{"types bad range", "types.json", session("s", inputs, `{"diagnostics":[{"path":"A.kt","range":[5,2]}]}`), true, false},
+		{"types bad range", "types.json", session("s", inputs, `{"diagnostics":[{"path":"A.kt","range":[5,2]}],"skipped":0,"failures":null,"incomplete":false}`), true, false},
 		{"types sessions not a list", "types.json", fmt.Sprintf(`{"format":%q,"sessions":{"a":1}}`, cacheFormat), true, false},
 		{"lint ok", "lint.json", lintEntry(k(1), issue), false, true},
 		{"lint bad key", "lint.json", lintEntry("x", issue), true, false},
 		{"lint no result", "lint.json", lintEntry(k(1), "null"), true, false},
+		{"lint empty result", "lint.json", lintEntry(k(1), "{}"), true, false},
+		{"lint entry without result", "lint.json", fmt.Sprintf(`{"format":%q,"files":[{"key":%q}]}`, cacheFormat, k(1)), true, false},
+		{"lint empty entry", "lint.json", fmt.Sprintf(`{"format":%q,"files":[{}]}`, cacheFormat), true, false},
 		{"lint issue without rule", "lint.json", lintEntry(k(1), `{"issues":[{"Path":"A.kt"}]}`), true, false},
 		{"lint bad edit", "lint.json", lintEntry(k(1), `{"issues":[{"Rule":"R","Path":"A.kt","Edits":[{"Start":9,"End":1}]}]}`), true, false},
 		{"lint bad fact", "lint.json", lintEntry(k(1), `{"issues":[],"facts":[{"Rule":"R"}]}`), true, false},

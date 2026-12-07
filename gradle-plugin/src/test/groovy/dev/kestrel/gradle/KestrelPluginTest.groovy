@@ -131,6 +131,16 @@ class KestrelPluginTest {
         assertNull(model().detektOmitted)
     }
 
+    @Test void detektTasksIsATopLevelKey() {
+        assertTrue(KestrelPlugin.selectsDetektTasks('builtinRules: all\ndetektTasks: [detekt]\n'))
+        assertTrue(KestrelPlugin.selectsDetektTasks('# kestrel\n---\n"detektTasks": detekt\n'))
+        assertTrue(KestrelPlugin.selectsDetektTasks('  builtinRules: all\n  detektTasks:\n    - detekt\n'))
+        assertFalse(KestrelPlugin.selectsDetektTasks('builtinRules: all\nstyle:\n  detektTasks: [detekt]\n'))
+        assertFalse(KestrelPlugin.selectsDetektTasks('  builtinRules: all\n    detektTasks: [detekt]\n'))
+        assertFalse(KestrelPlugin.selectsDetektTasks('# detektTasks: [detekt]\nbuiltinRules: all\n'))
+        assertFalse(KestrelPlugin.selectsDetektTasks(''))
+    }
+
     /**
      * The model holds the detekt tasks only when `detektTasks` of `.kestrel/config.yml` (else
      * `kestrel.yml`) selects some or `-Pkestrel.includeDetekt` is given; `builtinRules` alone does

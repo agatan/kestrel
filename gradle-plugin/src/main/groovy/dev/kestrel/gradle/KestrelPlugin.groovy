@@ -53,6 +53,11 @@ class KestrelPlugin implements Plugin<Project> {
         if (root != root.rootProject) {
             throw new GradleException("The dev.kestrel plugin must be applied to the root project, not ${root.path}")
         }
+        if (root.extensions.findByName(EXTENSION) != null) {
+            // Gradle applies a plugin class once per project, so this is a second copy of the
+            // plugin from another class loader (a build script and an init script).
+            throw new GradleException("kestrel: dev.kestrel is already applied to ${root.path} by another class loader; apply it once (kestrel-init.gradle is for builds that do not apply it)")
+        }
         def extension = root.extensions.create(EXTENSION, KestrelExtension)
         extension.version.convention(KestrelInstaller.pluginVersion())
         extension.repository.convention('agatan/kestrel')
@@ -159,9 +164,19 @@ class KestrelPlugin implements Plugin<Project> {
         typesOnly.zip(included.zip(selected) { i, s -> i || s }) { t, wanted -> t || !wanted }
     }
 
-    /** Whether a kestrel configuration file has a top-level `detektTasks` key. */
+    /**
+     * Whether a kestrel configuration file has a top-level `detektTasks` key: one at the
+     * indentation of the document's first key (a nested `detektTasks` is not one).
+     */
     static boolean selectsDetektTasks(String yaml) {
-        yaml.readLines().any { it ==~ /^(detektTasks|"detektTasks"|'detektTasks')\s*:.*/ }
+        def lines = yaml.readLines().findAll {
+            def t = it.trim()
+            t && !t.startsWith('#') && t != '---'
+        }
+        if (lines.isEmpty()) return false
+        def indent = { String line -> line.length() - line.stripLeading().length() }
+        int top = indent(lines[0])
+        lines.any { indent(it) == top && it.stripLeading() ==~ /(detektTasks|"detektTasks"|'detektTasks')\s*:.*/ }
     }
 
     static void registerModel(Project root, Provider<Boolean> detektOmitted) {

@@ -1,5 +1,5 @@
 // Applies the kestrel Gradle plugin (dev.kestrel) to the root project of a build that does not
-// apply it itself, from the plugin jar of a kestrel release:
+// apply it itself (a build that does keeps its own), from the plugin jar of a kestrel release:
 //
 //   ./gradlew --init-script kestrel-init.gradle kestrelModel
 //
@@ -21,6 +21,14 @@ initscript {
     dependencies { classpath files(jar) }
 }
 
+// After the root build script, so that a build applying dev.kestrel itself keeps its own copy
+// (a second copy from this script's class loader would collide with it).
 gradle.rootProject { Project root ->
-    root.pluginManager.apply(dev.kestrel.gradle.KestrelPlugin)
+    root.afterEvaluate {
+        if (root.pluginManager.hasPlugin('dev.kestrel') || root.tasks.names.contains('kestrelModel')) {
+            root.logger.info('kestrel-init.gradle: the build applies dev.kestrel itself; the init script does not')
+        } else {
+            root.pluginManager.apply(dev.kestrel.gradle.KestrelPlugin)
+        }
+    }
 }

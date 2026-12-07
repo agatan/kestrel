@@ -245,7 +245,7 @@ func lintCommand(env Env, args []string) (code int) {
 	}
 	if engine.RuleCount() == 0 {
 		// Nothing would be checked: never a silent pass.
-		fmt.Fprintln(env.Stderr, "error: kestrel lint: no rule to run: add custom rules (kestrel-rules.yml, --rules; rules requiring types need kestrel check) or select built-in rules (--builtin-rules all, builtinRules of kestrel.yml)")
+		fmt.Fprintln(env.Stderr, "error: kestrel lint: no rule to run: add custom rules (.kestrel/rules.yml, --rules; rules requiring types need kestrel check) or select built-in rules (--builtin-rules all, builtinRules of .kestrel/config.yml)")
 		return 2
 	}
 	for _, w := range engine.Warnings {

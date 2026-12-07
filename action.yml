@@ -42,7 +42,7 @@ inputs:
   fail-on-stale-baseline:
     description: >-
       Fail on baseline entries that suppress no finding: true, false, or auto (default: true when
-      .kestrel/baseline.json exists or args name a --baseline).
+      the project's .kestrel/baseline.json exists or args name a --baseline).
     default: auto
   cache:
     description: Cache the kestrel release assets and restore the check cache (build/kestrel/cache).
@@ -248,9 +248,27 @@ runs:
         # shellcheck disable=SC2206
         paths=($LINT_PATHS)
         set +f
+        # The project kestrel reads .kestrel/ from: --base of kestrel lint, the directory argument
+        # of kestrel check, else the working directory.
+        project=.
+        base_given=false
+        value_of=
+        for a in ${extra[@]+"${extra[@]}"}; do
+          if [ -n "$value_of" ]; then
+            if [ "$value_of" = --base ]; then project=$a; fi
+            value_of=
+            continue
+          fi
+          case "$a" in
+            --base) value_of=$a; base_given=true ;;
+            --format|--detekt-task|--base-ref|--jdk-home|--builtin-rules|--detekt-config|--baseline|--write-baseline|--config|--rules|--detekt-version) value_of=$a ;;
+            -*) ;;
+            *) if [ "$MODE" = check ]; then project=$a; fi ;;
+          esac
+        done
         if [ "$STALE" = auto ]; then
           STALE=false
-          if [ -f .kestrel/baseline.json ]; then STALE=true; fi
+          if [ -f "$project/.kestrel/baseline.json" ]; then STALE=true; fi
           for a in ${extra[@]+"${extra[@]}"}; do
             case "$a" in --baseline|--baseline=*) STALE=true ;; esac
           done
@@ -259,7 +277,7 @@ runs:
           done
         fi
         cmd=(kestrel "$MODE")
-        if [ "$MODE" = lint ]; then cmd+=(--base .); fi
+        if [ "$MODE" = lint ] && [ "$base_given" = false ]; then cmd+=(--base .); fi
         if [ "$STALE" = true ]; then cmd+=(--fail-on-stale-baseline); fi
         cmd+=(${extra[@]+"${extra[@]}"})
         if [ "$REPORTER" != none ]; then cmd+=(--format checkstyle); fi

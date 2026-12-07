@@ -521,6 +521,68 @@ type typesSession struct {
 	Report *SessionReport `json:"report"`
 }
 
+// UnmarshalJSON reads an entry of types.json: every field this format writes must be present, so
+// that `{}` or a truncated object is never taken for a clean report.
+func (e *typesSession) UnmarshalJSON(b []byte) error {
+	if err := requireKeys(b, "session", "name", "inputs", "report"); err != nil {
+		return err
+	}
+	type plain typesSession
+	var raw struct {
+		Inputs json.RawMessage `json:"inputs"`
+		Report json.RawMessage `json:"report"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	if err := requireKeys(raw.Inputs, "session inputs", "environment", "settings", "classpath", "sources", "exports", "upstream"); err != nil {
+		return err
+	}
+	if string(raw.Report) != "null" {
+		if err := requireKeys(raw.Report, "session report", "diagnostics", "skipped", "failures", "incomplete"); err != nil {
+			return err
+		}
+	}
+	return json.Unmarshal(b, (*plain)(e))
+}
+
+// UnmarshalJSON reads an entry of lint.json: its key and a result with its issues must be present.
+func (e *lintFileEntry) UnmarshalJSON(b []byte) error {
+	if err := requireKeys(b, "lint entry", "key", "lint"); err != nil {
+		return err
+	}
+	var raw struct {
+		Lint json.RawMessage `json:"lint"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	if string(raw.Lint) != "null" {
+		if err := requireKeys(raw.Lint, "lint result", "issues"); err != nil {
+			return err
+		}
+	}
+	type plain lintFileEntry
+	return json.Unmarshal(b, (*plain)(e))
+}
+
+// requireKeys fails unless b is a JSON object with every key.
+func requireKeys(b []byte, what string, keys ...string) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	if fields == nil {
+		return fmt.Errorf("%s is not an object", what)
+	}
+	for _, k := range keys {
+		if _, ok := fields[k]; !ok {
+			return fmt.Errorf("%s has no %q", what, k)
+		}
+	}
+	return nil
+}
+
 type filesFile struct {
 	Format string      `json:"format"`
 	Files  [][3]string `json:"files"`
@@ -538,9 +600,9 @@ type filesFile struct {
 func loadStore(projectDir string, warn func(string)) *store {
 	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, binaries: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
 	var types typesFile
-	if ok, err := readJSON(filepath.Join(s.dir, "types.json"), &types); err != nil {
+	if ok, err := readCache(filepath.Join(s.dir, "types.json"), &types); err != nil {
 		warn("ignoring the type-check cache: " + err.Error())
-	} else if ok && types.Format == cacheFormat {
+	} else if ok {
 		if sessions, err := types.parse(); err != nil {
 			warn("ignoring the type-check cache: types.json: " + err.Error())
 		} else {
@@ -548,9 +610,9 @@ func loadStore(projectDir string, warn func(string)) *store {
 		}
 	}
 	var lf lintCacheFile
-	if ok, err := readJSON(filepath.Join(s.dir, "lint.json"), &lf); err != nil {
+	if ok, err := readCache(filepath.Join(s.dir, "lint.json"), &lf); err != nil {
 		warn("ignoring the lint cache: " + err.Error())
-	} else if ok && lf.Format == cacheFormat {
+	} else if ok {
 		if results, err := lf.parse(); err != nil {
 			warn("ignoring the lint cache: lint.json: " + err.Error())
 		} else {
@@ -558,9 +620,9 @@ func loadStore(projectDir string, warn func(string)) *store {
 		}
 	}
 	var files filesFile
-	if ok, err := readJSON(filepath.Join(s.dir, "files.json"), &files); err != nil {
+	if ok, err := readCache(filepath.Join(s.dir, "files.json"), &files); err != nil {
 		warn("ignoring the file hash cache: " + err.Error())
-	} else if ok && files.Format == cacheFormat {
+	} else if ok {
 		if err := files.parse(s); err != nil {
 			warn("ignoring the file hash cache: files.json: " + err.Error())
 			s.files, s.binaries, s.abi = map[string]knownFile{}, map[string]knownFile{}, map[Key]Key{}
@@ -658,13 +720,24 @@ func (f *filesFile) parse(s *store) error {
 	return nil
 }
 
-func readJSON(path string, v any) (bool, error) {
+// readCache reads a cache file of this format into v; ok is false for a missing file or one of
+// another format (a miss, not an error). The fields are decoded only for this format.
+func readCache(path string, v any) (ok bool, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
+	}
+	var head struct {
+		Format string `json:"format"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	if head.Format != cacheFormat {
+		return false, nil
 	}
 	if err := json.Unmarshal(b, v); err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
