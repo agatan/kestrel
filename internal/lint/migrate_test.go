@@ -227,3 +227,25 @@ func TestFoldedScalars(t *testing.T) {
 		t.Errorf("migrated folded scalar: %q", got)
 	}
 }
+
+// Every migrated config excludes the Gradle build directories (generated sources); a top-level
+// excludes list is carried over, without duplicating them.
+func TestMigrateDetektExcludesBuildDirectories(t *testing.T) {
+	for _, c := range []struct {
+		yaml string
+		want []string
+	}{
+		{"style:\n  active: true\n", []string{"build/**", "**/build/**"}},
+		{"excludes: ['**/generated/**', '**/build/**']\n", []string{"**/generated/**", "**/build/**", "build/**"}},
+		{"excludes: '**/build/**, build/**'\n", []string{"**/build/**", "build/**"}},
+	} {
+		m := migrate(t, "", nil, c.yaml)
+		cfg := &Config{layers: []*YAML{m.Config}}
+		if got := cfg.StringList("excludes", nil); !slices.Equal(got, c.want) {
+			t.Errorf("%q: excludes %q, want %q", c.yaml, got, c.want)
+		}
+		if slices.Contains(m.Report.UnknownKeys, "excludes") {
+			t.Errorf("%q: excludes reported as unknown", c.yaml)
+		}
+	}
+}

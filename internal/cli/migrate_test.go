@@ -51,7 +51,8 @@ var migrateSource = "package com.example\n\n// FIXME: remove\n// TODO(#12): allo
 // is reported, and an existing file is kept unless --force.
 func TestMigrateDetekt(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"config/detekt.yml": migrateDetektYAML, "src/A.kt": migrateSource})
+	writeFiles(t, dir, map[string]string{"config/detekt.yml": migrateDetektYAML, "src/A.kt": migrateSource,
+		"build/generated/ksp/main/kotlin/G.kt": migrateSource, "app/build/generated/ksp/main/kotlin/H.kt": migrateSource})
 	from, out := filepath.Join(dir, "config/detekt.yml"), filepath.Join(dir, ".kestrel/config.yml")
 	args := []string{"migrate-detekt", "--from", from, "--detekt-version", "2.0.0-alpha.7", "--out", out}
 
@@ -100,7 +101,7 @@ func TestMigrateDetekt(t *testing.T) {
 	}
 
 	src := filepath.Join(dir, "src/A.kt")
-	code, report, stderr := lintIn(dir, src)
+	code, report, stderr := lintIn(dir, src, filepath.Join(dir, "build/generated/ksp/main/kotlin/G.kt"), filepath.Join(dir, "app/build/generated/ksp/main/kotlin/H.kt"))
 	for _, want := range []string{
 		"A.kt:3:1: FIXME: fix it before merging [style:ForbiddenComment]",
 		"A.kt:9:1: Line detected, which is longer than the defined maximum line length in the code style. [style:MaxLineLength]",
@@ -110,7 +111,7 @@ func TestMigrateDetekt(t *testing.T) {
 			t.Errorf("kestrel lint lacks %q: exit %d\n%s\n%s", want, code, report, stderr)
 		}
 	}
-	for _, gone := range []string{"A.kt:4:", "A.kt:10:1", "[ktlint:", "[comments:"} {
+	for _, gone := range []string{"A.kt:4:", "A.kt:10:1", "[ktlint:", "[comments:", "G.kt", "H.kt"} {
 		if strings.Contains(report, gone) {
 			t.Errorf("kestrel lint reports %q:\n%s", gone, report)
 		}

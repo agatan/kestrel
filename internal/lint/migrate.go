@@ -11,6 +11,11 @@ import (
 // `build` (maxIssues, weights) is kept for the 1.x dialect, which fails the run on it.
 var detektOnlySections = []string{"build", "config", "processors", "console-reports", "output-reports"}
 
+// migratedExcludes are in the `excludes` of every migrated config: Gradle build directories, at
+// the root and in subprojects, hold generated sources (KSP, kapt) that detekt's source sets
+// never saw.
+var migratedExcludes = []string{"build/**", "**/build/**"}
+
 // detektDialect is what a detekt release knows: its default configuration's rule sets and
 // rules, kestrel's rules for it and its rules kestrel does not implement.
 type detektDialect struct {
@@ -141,6 +146,8 @@ func MigrateDetekt(configs []*YAML, detektVersion string, custom [][2]string) (*
 		switch {
 		case k.Kind != YString:
 			m.Report.UnknownKeys = append(m.Report.UnknownKeys, yamlScalar(k))
+		case name == "excludes" && (v.Kind == YSeq || v.Kind == YString):
+			// Carried over below, with migratedExcludes.
 		case name == "build" && IsDetekt1(detektVersion):
 			putYAML(sections, name, v)
 		case slices.Contains(detektOnlySections, name):
@@ -174,6 +181,17 @@ func MigrateDetekt(configs []*YAML, detektVersion string, custom [][2]string) (*
 		}
 		putYAML(doc, "builtinRules", list)
 	}
+	excludes := &YAML{Kind: YSeq}
+	globs := (&Config{layers: []*YAML{merged}}).StringList("excludes", nil)
+	for _, g := range migratedExcludes {
+		if !slices.Contains(globs, g) {
+			globs = append(globs, g)
+		}
+	}
+	for _, g := range globs {
+		excludes.Seq = append(excludes.Seq, &YAML{Kind: YString, Str: g})
+	}
+	putYAML(doc, "excludes", excludes)
 	doc.Keys, doc.Values = append(doc.Keys, sections.Keys...), append(doc.Values, sections.Values...)
 	m.Config = doc
 	if len(plugins.Keys) > 0 {

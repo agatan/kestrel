@@ -89,7 +89,8 @@ override earlier ones): `builtinRules` for the rule sets detekt runs under the c
 with `active: false`; `ktlint` when the config has its rule set), and every rule set's and rule's
 settings as written. With `--detekt-version` the selection is that release's dialect preset
 (`builtinRules: [detekt-2.0-alpha.7, ktlint]`), and the rule sets detekt does not run keep their
-`active: false`. It reads the file back before writing it. On stderr it
+`active: false`. Its `excludes` always list `build/**` and `**/build/**`: generated sources
+(KSP, kapt) in Gradle build directories are not linted. It reads the file back before writing it. On stderr it
 reports what it left out: detekt's run settings (`config`, `processors`, the reports, and `build`
 except for detekt 1.x), rules the detekt release does not have, and the rule sets of detekt
 plugins, which stay in the file as comments to port to `.kestrel/rules.yml`
