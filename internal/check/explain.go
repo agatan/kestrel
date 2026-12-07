@@ -67,9 +67,10 @@ func missReasons(p *project.Project, st *store, fp *fingerprintSet, i int) []str
 	if old.Upstream != now.Upstream {
 		var changed []string
 		for _, j := range upstreamOf(p, i) {
+			// Without a cached entry (not checked last time) there is nothing to compare with.
 			up, ok := st.sessions[p.Sessions[j].Name]
 			in := &fp.sessions[j]
-			if !ok || up.inputs.Settings != in.Settings || up.inputs.Classpath != in.Classpath || up.inputs.Exports != in.Exports {
+			if ok && (up.inputs.Settings != in.Settings || up.inputs.Classpath != in.Classpath || up.inputs.Exports != in.Exports) {
 				changed = append(changed, p.Sessions[j].Name)
 			}
 		}

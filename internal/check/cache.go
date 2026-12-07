@@ -644,8 +644,16 @@ func writeJSON(path string, v any) error {
 	return nil
 }
 
-func (s *store) saveFiles(c *contents, b *binaries) error {
-	f := filesFile{Format: cacheFormat, Files: knownRows(c.known), Binaries: knownRows(b.known)}
+// saveFiles writes the file memo. typesCurrent: types.json describes this run's contents. When
+// it does not (the type check failed, files changed during the run, or types.json was not
+// written), the memo is pinned to the contents types.json was computed from, so
+// --explain-cache attributes the next run's misses to the right files.
+func (s *store) saveFiles(c *contents, b *binaries, typesCurrent bool) error {
+	files, bins := c.known, b.known
+	if !typesCurrent {
+		files, bins = pinned(files, s.files), pinned(bins, s.binaries)
+	}
+	f := filesFile{Format: cacheFormat, Files: knownRows(files), Binaries: knownRows(bins)}
 	seen := map[Key]bool{}
 	for p, content := range c.keys {
 		if !seen[content] {
@@ -655,6 +663,22 @@ func (s *store) saveFiles(c *contents, b *binaries) error {
 	}
 	slices.SortFunc(f.Abi, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
 	return writeJSON(filepath.Join(s.dir, "files.json"), f)
+}
+
+// pinned is known with the previous content of every path: a path whose content changed keeps
+// its previous row, a path without one is left out. Its metadata then no longer matches, so the
+// next run hashes it again.
+func pinned(known, previous map[string]knownFile) map[string]knownFile {
+	out := make(map[string]knownFile, len(known))
+	for p, k := range known {
+		if old, ok := previous[p]; ok {
+			if old.content != k.content {
+				k = old
+			}
+			out[p] = k
+		}
+	}
+	return out
 }
 
 // knownRows are the rows of a files.json table, sorted by path.

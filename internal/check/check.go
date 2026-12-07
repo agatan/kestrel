@@ -224,11 +224,6 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		fp = nil
 	} else {
 		parsed = fp.contents.trees
-		if fp.contents.read > 0 || len(fp.contents.known) != len(st.files) || fp.binaries.hashed > 0 || len(fp.binaries.known) != len(st.binaries) {
-			if err := st.saveFiles(fp.contents, fp.binaries); err != nil {
-				warn("the file hash cache was not saved: " + err.Error())
-			}
-		}
 		for i, s := range p.Sessions {
 			cached, ok := st.sessions[s.Name]
 			analyze[i] = !ok || cached.inputs != fp.sessions[i]
@@ -301,6 +296,8 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 	if changedDuringRun {
 		warn(fmt.Sprintf("%d files changed during the check (%s): the results are not cached", len(typed.a.Changed), typed.a.Changed[0]))
 	}
+	// Whether types.json describes this run's contents (the file memo is pinned otherwise).
+	typesCurrent := false
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 	} else {
@@ -322,6 +319,8 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			return 2
 		}
 		typesResult = printTypeReport(reports, out, stderr)
+		// Nothing analyzed and every session cached: types.json already describes the contents.
+		typesCurrent = fp != nil && !changedDuringRun && nAnalyzed == 0 && len(st.sessions) == n
 		if fp != nil && !changedDuringRun && (nAnalyzed > 0 || len(st.sessions) != n) {
 			// A session that was not checked has no result to reuse: whether it can be checked
 			// depends on files (build outputs of its dependencies) that its fingerprint does not
@@ -334,7 +333,14 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 			}
 			if err := st.saveTypes(entries); err != nil {
 				warn("the type-check cache was not saved: " + err.Error())
+			} else {
+				typesCurrent = true
 			}
+		}
+	}
+	if fp != nil && (fp.contents.read > 0 || len(fp.contents.known) != len(st.files) || fp.binaries.hashed > 0 || len(fp.binaries.known) != len(st.binaries)) {
+		if err := st.saveFiles(fp.contents, fp.binaries, typesCurrent); err != nil {
+			warn("the file hash cache was not saved: " + err.Error())
 		}
 	}
 	lintResult := 0

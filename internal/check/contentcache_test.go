@@ -289,3 +289,15 @@ func TestTreeKeysSkipNonRegularFiles(t *testing.T) {
 		t.Fatal("treeContent blocked on a FIFO")
 	}
 }
+
+// A memo saved while types.json was not written keeps the contents types.json was computed from:
+// a changed path keeps its previous row, a path without one is left out.
+func TestPinnedMemoKeepsTheCachedSnapshot(t *testing.T) {
+	previous := map[string]knownFile{"same": {Key{1}, Key{10}}, "changed": {Key{2}, Key{20}}}
+	known := map[string]knownFile{"same": {Key{1}, Key{10}}, "changed": {Key{3}, Key{30}}, "new": {Key{4}, Key{40}}}
+	got := pinned(known, previous)
+	want := map[string]knownFile{"same": {Key{1}, Key{10}}, "changed": {Key{2}, Key{20}}}
+	if len(got) != len(want) || got["same"] != want["same"] || got["changed"] != want["changed"] {
+		t.Fatalf("pinned = %v, want %v", got, want)
+	}
+}
