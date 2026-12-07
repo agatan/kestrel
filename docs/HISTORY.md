@@ -9,6 +9,43 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## v0.4.0: .kestrel/, GitHub Action (2026-12-07)
+
+Goal: a Kotlin/Gradle repository adopts kestrel in CI with a few lines of workflow YAML, without
+detekt's Gradle plugin or a build change.
+
+- **Project files in `.kestrel/`** (`internal/lint/layout.go`): `config.yml`, `rules.yml` (applies
+  to every linted task; `scripts:`/`lib:` relative to `.kestrel/`) and `baseline.json` (the
+  baseline without `--baseline`, for `kestrel check` and `kestrel lint`). The root `kestrel.yml`
+  and `kestrel-rules.yml` are read when the `.kestrel/` file is absent; a `kestrel-rules.yml`
+  next to a task's `detekt.yml` still applies to that task.
+- **Detekt tasks only when selected.** `kestrelModel` collects Gradle's detekt tasks only for
+  `detektTasks` of `.kestrel/config.yml` (else `kestrel.yml`) or `-Pkestrel.includeDetekt`
+  (`-Pkestrel.typesOnly` still leaves them out); the configuration file is a configuration-cache
+  input. `kestrel check` on a model without them lints the compilations with the custom rules
+  and the selected built-in rules, configured by `.kestrel/config.yml` (before: an error when
+  built-in rules were selected).
+- **Cache soundness.** `--no-stat-cache` (default under `CI=true`) hashes jars, class
+  directories, the executable and the JDK image on every run instead of trusting their recorded
+  size and mtime (sources are keyed by inode and ctime as well and stay memoized). `--base-ref`
+  lint keys include each file's repository path, so retargeting a symbolic link of a source
+  directory misses. `types.json`, `lint.json` and `files.json` with missing fields, malformed
+  keys, entries without a result or malformed ranges are ignored whole with a warning.
+- **Release assets.** `release.yml` adds `kestrel-gradle-plugin-<version>.jar`,
+  `kestrel-init.gradle` (applies the jar next to it, `-Dkestrel.pluginJar` or
+  `KESTREL_PLUGIN_JAR`) and their `.sha256`, with a smoke test of the init script. The plugin
+  installer accepted only a bare digest and rejected the `sha256sum`-format `.sha256` files
+  releases ship since v0.3.1; it accepts both now.
+- **GitHub Action** (`action.yml`, composite): resolves the release from its own ref and
+  repository (`github.action_*`, else the `_actions/<owner>/<name>/<ref>` path), downloads and
+  verifies the assets, caches them and `build/kestrel/cache` (pull requests restore only), runs
+  `kestrelModel` through the init script and `kestrel check` (or `kestrel lint`), optionally posts
+  the checkstyle report with reviewdog, and fails with kestrel's exit code after the cache save.
+
+Not run: the action end to end on GitHub (its scripts were run locally with simulated inputs and
+pass shellcheck), and the release workflow (its jar packaging and init script smoke test were run
+locally).
+
 ## Content-hash check cache (2026-12-07)
 
 A cache directory restored with `actions/cache` on a fresh CI runner missed 127 of 197 sessions

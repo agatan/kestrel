@@ -133,7 +133,7 @@ type-resolution rule at all. `kestrel check` resolves everything and therefore r
 type-resolution findings than the project's detekt (on the public corpus: Exposed 1,638 extra and 184
 missed of 594, ktor-openapi-tools 32 / 9 of 20; `scripts/public_corpus/projects.tsv`). Those
 differences are detekt 1.23's analysis gaps, not configuration differences; a project that wants
-its current pass/fail disables those rules for kestrel in `kestrel.yml` (a detekt baseline does not help:
+its current pass/fail disables those rules for kestrel in `.kestrel/config.yml` (a detekt baseline does not help:
 detekt 1.23 never reported these findings, and kestrel reads baselines but does not create them).
 
 ## Global data model

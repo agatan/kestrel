@@ -23,25 +23,27 @@ without a build step. Type information is what makes rules precise (ruleguard).
 ## Running custom rules: built-in rules are opt-in
 
 `kestrel lint` and `kestrel check` run the custom rules and, by default, no built-in detekt/ktlint
-rule, so kestrel can run next to an existing detekt job. Select built-in rules in `kestrel.yml`
-(project root; for `kestrel lint` the `--base` directory) or with `--builtin-rules` (which wins):
+rule, so kestrel can run next to an existing detekt job. Select built-in rules in
+`.kestrel/config.yml` (project root; for `kestrel lint` the `--base` directory; `kestrel.yml` at
+the root when it is absent) or with `--builtin-rules` (which wins):
 
 ```yaml
-# kestrel.yml
+# .kestrel/config.yml
 builtinRules: [potential-bugs, style:MagicNumber]   # presets: all, detekt, ktlint; true = all, false/[] = none
 ```
 
 ```sh
-kestrel lint --rules kestrel-rules.yml src/                 # custom rules only
+kestrel lint src/                                        # custom rules only (.kestrel/rules.yml)
 kestrel lint --builtin-rules detekt,ktlint src/          # plus every built-in rule
-kestrel check . --custom-only                            # custom rules only, whatever kestrel.yml selects
+kestrel check . --custom-only                            # custom rules only, whatever .kestrel/config.yml selects
 ```
 
 An entry is a preset (`all`; `detekt`: every detekt rule set; `ktlint`: the ktlint wrapper, or
 detekt 1.x's `formatting`), a rule set (`potential-bugs`) or a rule as reports print it
 (`style:MagicNumber`); one that matches no built-in rule is an error. The detekt config
 (`--config` for `kestrel lint`, the tasks' configs or `--detekt-config` for `kestrel check`)
-configures the selected built-in rules and every custom rule: `active`, `autoCorrect`,
+(under `kestrel check`, with `.kestrel/config.yml` on top) configures the selected built-in
+rules and every custom rule: `active`, `autoCorrect`,
 `excludes`/`includes`, `severity` and the rules' options, under the rule set of the rule
 (`custom` unless the rules file sets `ruleSet:`):
 
@@ -52,11 +54,12 @@ custom:
     excludes: ['**/test/**']
 ```
 
-`kestrel check` lints the files of the model's detekt tasks; a model without detekt tasks (a
-project without detekt, or exported with `-Pkestrel.typesOnly`) is linted per compilation: its
-Kotlin sources, with type resolution, so typed custom rules work without detekt at all. Their
-config is `--detekt-config`, else `detekt.yml` at the root if present; their rules are the
-`kestrel-rules.yml` next to it or at the root. Without any active rule `kestrel check` skips the
+`kestrel check` lints the files of the model's detekt tasks; a model without detekt tasks is
+linted per compilation: its Kotlin sources, with type resolution, so typed custom rules and the
+built-in rules work without detekt at all. `kestrelModel` exports the detekt tasks only when
+`detektTasks` of `.kestrel/config.yml` selects some or `-Pkestrel.includeDetekt` is given. The
+compilations' config is `.kestrel/config.yml` over `--detekt-config`, else over `detekt.yml` at
+the root if present; their rules are `.kestrel/rules.yml` (else `kestrel-rules.yml` at the root). Without any active rule `kestrel check` skips the
 lint (`no rule is active: lint skipped`), and `kestrel lint` exits 2.
 
 ### Baselines: `--write-baseline`, `--baseline`, `--fail-on-stale-baseline`
@@ -65,9 +68,9 @@ Adopting a rule on a code base with existing violations: snapshot them, fail on 
 keep the snapshot from rotting.
 
 ```sh
-kestrel check . --write-baseline kestrel-baseline.json   # write today's findings; none is reported
-kestrel check . --baseline kestrel-baseline.json --fail-on-stale-baseline
-kestrel lint --base . --rules kestrel-rules.yml --baseline kestrel-baseline.json --fail-on-stale-baseline src/
+kestrel check . --write-baseline .kestrel/baseline.json   # write today's findings; none is reported
+kestrel check . --fail-on-stale-baseline                  # .kestrel/baseline.json is the default baseline
+kestrel lint --base . --fail-on-stale-baseline src/
 ```
 
 - `--write-baseline FILE` writes every finding of the run (also those `--baseline` suppresses;
@@ -96,17 +99,18 @@ kestrel lint --base . --rules kestrel-rules.yml --baseline kestrel-baseline.json
   identical findings it covers (default 1).
 - `--baseline FILE` reads either format (detekt's when the file starts with `<`). As in
   detekt, a listed finding is not reported however often it occurs. For `kestrel check` it
-  replaces the detekt tasks' own baselines; without it the tasks' baselines apply.
-- `--fail-on-stale-baseline` (or `failOnStaleBaseline: true` in `kestrel.yml`) makes each entry
+  replaces the detekt tasks' own baselines. Without it `.kestrel/baseline.json` applies when it
+  exists, else the tasks' baselines.
+- `--fail-on-stale-baseline` (or `failOnStaleBaseline: true` in `.kestrel/config.yml`) makes each entry
   that suppressed no finding an error: `error: stale baseline entry: "custom:NoSleep"
-  "src/main/kotlin/com/example/Jobs.kt" "Thread.sleep(10)" (kestrel-baseline.json)` on stderr
+  "src/main/kotlin/com/example/Jobs.kt" "Thread.sleep(10)" (.kestrel/baseline.json)` on stderr
   (detekt ids for an XML baseline), `staleBaseline` entries in `kestrel check --format json`, and
   exit 1 even without new findings. Each entry is used by one finding: an entry of `count` 2
   with one finding left reports one stale entry. A finding `--auto-correct`/`--fix` corrected
   uses no entry (its violation is gone), so its entry is stale in the same run. Without a
   baseline, or with a baseline file that does not exist, the run exits 2. Combined with
   `--write-baseline` it exits 2 (the run replaces the baseline); `failOnStaleBaseline` of
-  `kestrel.yml` does not apply to a `--write-baseline` run. A finding several detekt tasks report
+  `.kestrel/config.yml` does not apply to a `--write-baseline` run. A finding several detekt tasks report
   for one file uses one entry.
 - The stale check is for full runs: run it on every file the baseline covers. `kestrel lint` on a
   few files (or `kestrel check --detekt-task` on some tasks) leaves the other files' entries unused
@@ -114,11 +118,13 @@ kestrel lint --base . --rules kestrel-rules.yml --baseline kestrel-baseline.json
 
 ## Design: two tiers, both configured in YAML next to detekt.yml
 
-### Tier 1 — declarative pattern rules (`kestrel-rules.yml`) — implemented
+### Tier 1 — declarative pattern rules (`.kestrel/rules.yml`) — implemented
 
-Rules live in `kestrel-rules.yml` next to the detekt config (loaded automatically by
-`kestrel check` for each detekt task's config directory, and by `kestrel lint --config
-detekt.yml` / `--base dir`), or are passed with `--rules file.yml` (repeatable).
+Rules live in `.kestrel/rules.yml` at the project root (loaded automatically for every linted
+file by `kestrel check`, and by `kestrel lint` from `--base dir`), or are passed with `--rules
+file.yml` (repeatable). A `kestrel-rules.yml` next to a detekt config is loaded for the tasks of
+that config (`kestrel check`) or for `kestrel lint --config detekt.yml`; at the root it is read
+only without `.kestrel/rules.yml`.
 
 ```yaml
 ruleSet: custom              # rule set id used in detekt.yml, @Suppress and reports (default: custom)
@@ -432,7 +438,7 @@ Tier-2 script, whose JavaScript regexes support lookaround and backreferences.
 
 For logic that patterns can't express, a rule is a JavaScript (or TypeScript) module run by the
 goja engine (pure Go) embedded in kestrel — no Node, no build step. List the scripts in
-`kestrel-rules.yml` (paths relative to the file, `*` globs in the file name), or pass a script
+`.kestrel/rules.yml` (paths relative to the file, so `.kestrel/rules/*.js`; `*` globs in the file name), or pass a script
 directly with `--rules rule.js`:
 
 ```yaml

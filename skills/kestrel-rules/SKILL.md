@@ -1,6 +1,6 @@
 ---
 name: kestrel-rules
-description: Configure the kestrel Kotlin linter and write project-specific custom rules (Tier-1 YAML patterns, Tier-2 JS/TS scripts, typed rules, cross-file two-phase rules, --base-ref change rules) with safe auto-fixes. Use when adding, debugging or reviewing kestrel.yml, kestrel-rules.yml or rules/*.js, or when porting a detekt/ktlint/ArchUnit-style convention to kestrel.
+description: Configure the kestrel Kotlin linter and write project-specific custom rules (Tier-1 YAML patterns, Tier-2 JS/TS scripts, typed rules, cross-file two-phase rules, --base-ref change rules) with safe auto-fixes. Use when adding, debugging or reviewing .kestrel/config.yml, .kestrel/rules.yml or rule scripts (also the older kestrel.yml and kestrel-rules.yml), or when porting a detekt/ktlint/ArchUnit-style convention to kestrel.
 ---
 
 # kestrel custom rules
@@ -14,7 +14,7 @@ Pick the **first** tier that can express the rule. Lower tiers run natively and 
 
 ```
 Is it a code shape (call, declaration, annotation, string, comment)?
-├─ yes → Tier 1 YAML (`kestrel-rules.yml`, `rules:`)
+├─ yes → Tier 1 YAML (`.kestrel/rules.yml`, `rules:`)
 │        ├─ needs "which function is this really" / types / overrides / annotations?
 │        │    → add `call:`, `type:`, `subtypeOf:`, `annotatedWith:`  (typed: runs only in `kestrel check`)
 │        ├─ needs a change, not a state ("new API", "default removed")?
@@ -39,29 +39,41 @@ Rules of thumb:
 
 ## 2. Quick setup
 
-Layout (rules file sits next to the detekt config, or pass `--rules`):
+Layout (everything under `.kestrel/` at the project root; `kestrel lint`: the `--base` dir):
 
 ```
 <project>/
-  kestrel.yml               # project settings (detekt-config format + kestrel keys)
-  config/detekt/detekt.yml  # detekt config (rules on/off, options, includes/excludes)
-  config/detekt/kestrel-rules.yml
-  config/detekt/rules/*.js  # Tier-2 rules
-  config/detekt/rules/lib/  # shared helpers (never registered as rules)
+  .kestrel/
+    config.yml        # project settings: kestrel keys + rule configuration (detekt-config format)
+    rules.yml         # custom rules, auto-loaded for every linted task
+    rules/*.js        # Tier-2 rules (scripts:/lib: paths are relative to .kestrel/)
+    rules/lib/        # shared helpers (never registered as rules)
+    baseline.json     # the baseline when --baseline is not given
 ```
 
-`kestrel.yml`:
+Older layouts still load: `kestrel.yml` / `kestrel-rules.yml` at the root are read when the
+`.kestrel/` file is absent, and a `kestrel-rules.yml` next to a detekt task's `detekt.yml` applies
+to that task. Do not keep both `.kestrel/config.yml` and `kestrel.yml`: the root one is ignored.
+
+`.kestrel/config.yml`:
 
 ```yaml
-detektTasks: [detekt, ':app:detektMain']   # which detekt tasks `kestrel check` lints (= --detekt-task)
+builtinRules: [style:MaxLineLength]   # default []: custom rules only; or all | detekt | ktlint | potential-bugs
+style:                                # built-in rule options, detekt.yml format (kestrel check)
+  MaxLineLength: { maxLineLength: 140 }
 excludes: ['**/generated/**', 'build/**']  # files never linted (globs relative to the root)
-builtinRules: []              # default: custom rules only; or all | detekt | ktlint | potential-bugs | style:MagicNumber
 failOnStaleBaseline: true     # stale baseline entries fail the run; needs a baseline, else exit 2
-custom:                       # rule overrides as in detekt.yml (kestrel check only)
+custom:                       # custom rule overrides as in detekt.yml (kestrel check only)
   UseInjectedClock: { clockName: clock, excludes: ['**/test/**'] }
+# detektTasks: [detekt, ':app:detektMain']  # lint these Gradle detekt tasks instead of the
+#   compilations (= --detekt-task); kestrelModel then exports the detekt tasks
 ```
 
-`kestrel-rules.yml`:
+Without `detektTasks` (the default), `kestrelModel` leaves Gradle's detekt tasks out and
+`kestrel check` lints every compilation's sources with the rules above: no detekt plugin or
+`detekt.yml` needed.
+
+`.kestrel/rules.yml`:
 
 ```yaml
 ruleSet: custom                 # id for detekt.yml, @Suppress, reports (default: custom)
@@ -74,11 +86,12 @@ rules:
     fix: "logger.info($$$ARGS)"
 ```
 
-The detekt config configures custom rules like built-ins and **wins** over the rules file:
+The rule configuration configures custom rules like built-ins and **wins** over the rules file:
 `custom: { NoPrintln: { active: false, severity: warning, autoCorrect: false, excludes: [...] } }`.
-`kestrel check` reads it from the detekt tasks (or `--detekt-config`), with kestrel.yml's rule
-overrides on top. `kestrel lint` reads only `--config detekt.yml`: a `detekt.yml` in `--base` is
-not picked up, and kestrel.yml's rule overrides do not apply (only `builtinRules` and
+`kestrel check` reads it from `.kestrel/config.yml` on top of the detekt config (the detekt
+tasks', `--detekt-config`, or `detekt.yml` at the root when the model has no detekt tasks).
+`kestrel lint` reads rule configuration only from `--config detekt.yml`: a `detekt.yml` in `--base`
+is not picked up, and `.kestrel/config.yml`'s rule options do not apply (only `builtinRules` and
 `failOnStaleBaseline` do).
 
 Commands:
@@ -98,12 +111,18 @@ kestrel check . --detekt-task detektMain --base-ref origin/main
 
 Exit codes: `0` clean, `1` findings, `2` no verdict (load error, bad option, script throw, bad git ref).
 
+CI on GitHub: the kestrel repository is a composite action (`uses: <owner>/kestrel@v0.4.0`, with
+`reporter: github-pr-review` for inline review comments). It exports the model through the
+release's init script, runs `kestrel check`, and turns on `--fail-on-stale-baseline` when
+`.kestrel/baseline.json` exists. `mode: lint` runs `kestrel lint` without Gradle.
+
 Baseline workflow:
 
 ```sh
-kestrel check . --write-baseline kestrel-baseline.json   # adopt: record current findings, report none
-kestrel check . --baseline kestrel-baseline.json --fail-on-stale-baseline   # CI: new findings or stale entries fail
-kestrel lint --base . --baseline kestrel-baseline.json --fail-on-stale-baseline src/
+kestrel check . --write-baseline .kestrel/baseline.json   # adopt: record current findings, report none
+kestrel check . --fail-on-stale-baseline                  # CI: .kestrel/baseline.json applies; new findings or stale entries fail
+kestrel lint --base . --fail-on-stale-baseline src/
+kestrel check . --baseline other.json                     # another baseline replaces .kestrel/baseline.json
 ```
 
 The baseline is kestrel's JSON (`{"kestrelBaseline": 1, "issues": [{"rule": "custom:NoSleep",
@@ -124,7 +143,7 @@ findings carry the anchor's signature, so they baseline like any other.
    near-misses: same name on an unrelated class, the call inside a lambda / nested class, a
    nullable/aliased/imported-vs-qualified spelling, a non-ASCII string, a multi-line argument list.
 4. **Run it** with the narrowest scope:
-   - syntax-only: `kestrel lint path/to/fixture` (from the dir holding `kestrel-rules.yml`, or with `--rules`);
+   - syntax-only: `kestrel lint --base fixture fixture/src` (`fixture/.kestrel/rules.yml`, or `--rules`);
    - typed: put the fixture in a module and run `kestrel check . --detekt-task <typed task>`.
    Check exit code and that each finding's `line:col` is the node you meant.
 5. **Add `fix:`** only when the edit is unambiguous. Then:
@@ -143,16 +162,17 @@ findings carry the anchor's signature, so they baseline like any other.
 
 Load & config
 - [ ] **Built-in detekt/ktlint rules are off by default**: only custom rules run unless
-  `builtinRules:` (kestrel.yml) or `--builtin-rules` selects some; `--custom-only` overrides
-  kestrel.yml. With no active rule at all, `kestrel lint` exits 2 and `kestrel check` skips the lint.
+  `builtinRules:` (`.kestrel/config.yml`) or `--builtin-rules` selects some; `--custom-only`
+  overrides it. With no active rule at all, `kestrel lint` exits 2 and `kestrel check` skips the lint.
 - [ ] **Unknown keys are load errors** (YAML rule keys, `fix:` keys, `extends` entries, and JS
   default-export keys — only `id, description, requiresTypes, active, severity, aliases, visit,
   collect, finish`). No `options`, `autoCorrect` or `meta` in a JS export; options come from
-  detekt.yml / kestrel.yml or an `extends:` instance.
+  detekt.yml / `.kestrel/config.yml` or an `extends:` instance.
 - [ ] `aliases` (YAML or JS) is a name or list of non-empty names **without commas**.
 - [ ] Rule ids are alphanumeric and start with a letter; ids are global across rules files.
-- [ ] `kestrel-rules.yml` is **auto-loaded** from the `--base`/config dir; also passing it with
-  `--rules` → "rule … is already defined by another rules file".
+- [ ] `.kestrel/rules.yml` (and a `kestrel-rules.yml` next to the detekt config) is
+  **auto-loaded**; also passing it with `--rules` → "rule … is already defined by another rules
+  file".
 - [ ] A Tier-1 matcher must name what to visit: `kind`, `pattern`, `call`, or a kind-implying key;
   otherwise load fails ("cannot tell which nodes to visit").
 - [ ] `options:` names can't be rule settings (`active, severity, includes, excludes, aliases, autoCorrect`);

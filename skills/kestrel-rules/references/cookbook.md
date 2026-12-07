@@ -8,13 +8,13 @@ harness, which is what `kestrel check` runs; under `kestrel lint` they are skipp
 Layout used below:
 
 ```
-kestrel-rules.yml
-rules/*.js
-rules/lib/tables.js
+.kestrel/rules.yml
+.kestrel/rules/*.js
+.kestrel/rules/lib/tables.js
 ```
 
 ```yaml
-# kestrel-rules.yml (header shared by all recipes)
+# .kestrel/rules.yml (header shared by all recipes; paths are relative to .kestrel/)
 ruleSet: custom
 scripts: ['rules/*.js']
 lib: ['rules/lib']
@@ -421,7 +421,7 @@ ref in shallow clones (`git fetch origin main --depth=1`), otherwise the run exi
 ## Verify any recipe
 
 ```sh
-cd fixture                                          # holds kestrel-rules.yml, rules/ and src/
+cd fixture                                          # holds .kestrel/rules.yml, .kestrel/rules/ and src/
 kestrel lint --base . src/                          # expect the listed findings, exit 1
 git init -q && git add -A && git commit -qm before  # scratch repo, to see what the fixes change
 kestrel lint --base . --auto-correct src/; git diff # exit 1 while unfixable findings remain

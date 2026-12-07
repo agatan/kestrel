@@ -1,10 +1,10 @@
 # kestrel custom rules: YAML and JS API reference
 
-Exact surface of Tier 1 (`kestrel-rules.yml`) and Tier 2 (JS/TS scripts). Unknown keys are load
+Exact surface of Tier 1 (`.kestrel/rules.yml`) and Tier 2 (JS/TS scripts). Unknown keys are load
 errors everywhere. "Typed" = needs type resolution (`kestrel check` on a detekt task with a
 classpath); typed rules are skipped under `kestrel lint`.
 
-## 1. Rules file (`kestrel-rules.yml`)
+## 1. Rules file (`.kestrel/rules.yml`)
 
 | Top-level key | Meaning |
 |---|---|
@@ -13,8 +13,11 @@ classpath); typed rules are skipped under `kestrel lint`.
 | `scripts` | script paths relative to the file; `*` globs in the file name (`rules/*.js`, `.ts`, `.mjs`, `.mts`) |
 | `lib` | directories whose files are never registered as rules |
 
-Loaded automatically next to the detekt config (`kestrel check`, `kestrel lint --config detekt.yml`,
-`--base dir`); more with `--rules file.yml|rule.js` (repeatable). The same rule id twice is an error.
+Loaded automatically: `.kestrel/rules.yml` of the project root (`kestrel check`) or `--base dir`
+(`kestrel lint`) for every linted file, plus a `kestrel-rules.yml` next to the detekt config
+(`kestrel check`'s tasks, `kestrel lint --config detekt.yml`; at the root only without
+`.kestrel/rules.yml`); more with `--rules file.yml|rule.js` (repeatable). The same rule id twice is
+an error.
 
 ### Pattern rule keys
 

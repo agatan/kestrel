@@ -22,36 +22,58 @@ diagnostics match kotlinc's; it is not yet a replacement for `compileKotlin` as 
 |---|---|
 | `./gradlew kestrelCheck` | Gradle task of the `dev.kestrel` plugin: runs the source generators (KSP, ...), exports the project model to `build/kestrel/model.json`, runs `kestrel check` |
 | `kestrel check [project-dir]` | Type check (kotlinc's diagnostics) and lint (your custom rules, plus the built-in detekt/ktlint rules you select; with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML, `--detekt-task NAME` lints only the named detekt tasks, `--base-ref origin/main` lets custom rules compare with a git revision ([CUSTOM_RULES.md](docs/CUSTOM_RULES.md#base-revision---base-ref-git-ref)), `--jdk-home DIR` picks the JDK; lint options below |
-| `kestrel lint <paths...>` | Lint files without a Gradle project (custom rules plus the selected built-in rules, configured by detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules kestrel-rules.yml`, lint options below, `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: the 2.0.0-alpha.6 defaults), `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules); unknown options and missing paths exit 2, `--` ends the options |
+| `kestrel lint <paths...>` | Lint files without a Gradle project (custom rules plus the selected built-in rules, configured by detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules FILE`, lint options below, `--detekt-version 1.23.8\|2.0.0-alpha.7` (default: the 2.0.0-alpha.6 defaults), `--base <dir>` (project directory), `--base-ref <git-ref>` (base revision for custom rules); unknown options and missing paths exit 2, `--` ends the options |
 
 Exit codes: 0 clean, 1 findings (or stale baseline entries with `--fail-on-stale-baseline`),
 2 kestrel could not give a verdict (internal error, missing build output, unchecked session, a
 bad option). A kestrel failure is never a silent pass.
 
+### Project files (`.kestrel/`)
+
+kestrel reads its project files from `.kestrel/` at the project root (for `kestrel lint`: the
+`--base` directory). None is required.
+
+| File | Contents |
+|---|---|
+| `.kestrel/config.yml` | kestrel options (`builtinRules`, `failOnStaleBaseline`, `detektTasks`, `excludes`) and, for `kestrel check`, rule configuration in detekt's format (`style: { MaxLineLength: { maxLineLength: 140 } }`) over `detekt.yml` |
+| `.kestrel/rules.yml` | Custom rules ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)). Its `scripts:` and `lib:` paths are relative to `.kestrel/`. It applies to every linted task |
+| `.kestrel/baseline.json` | The baseline when `--baseline` is not given (write it with `--write-baseline .kestrel/baseline.json`) |
+
+The root files of earlier releases are still read when the `.kestrel/` file is absent:
+`kestrel.yml` for `.kestrel/config.yml` and `kestrel-rules.yml` for `.kestrel/rules.yml`. A
+`kestrel-rules.yml` next to a detekt task's `detekt.yml` applies to that task.
+
 ### Lint options (`kestrel check` and `kestrel lint`)
 
-**Built-in rules are opt-in.** By default kestrel runs only your custom rules (`kestrel-rules.yml`,
+**Built-in rules are opt-in.** By default kestrel runs only your custom rules (`.kestrel/rules.yml`,
 `--rules`), typed ones included under `kestrel check`; detekt's and ktlint's rules run when you
 select them, so kestrel can sit next to an existing detekt job without duplicating it:
 
 ```yaml
-# kestrel.yml (project root; for kestrel lint: the --base directory)
+# .kestrel/config.yml
 builtinRules: [potential-bugs, style:MagicNumber]   # or: all | detekt | ktlint | true | false
 failOnStaleBaseline: true
+style:
+  MagicNumber:
+    ignoreNumbers: ['-1', '0', '1', '2', '100']
 ```
 
 | Option | Meaning |
 |---|---|
-| `--builtin-rules LIST` | Built-in rules that run, over `builtinRules` of `kestrel.yml`: presets `all`, `detekt` (every detekt rule set), `ktlint` (the ktlint wrapper); rule sets (`potential-bugs`); rules as reports print them (`style:MagicNumber`); comma-separated; `none` for none. A name that matches nothing is an error. The selected rules still follow the detekt config (`active`, options) |
-| `--custom-only` | Same as `--builtin-rules none` (overrides `kestrel.yml`) |
+| `--builtin-rules LIST` | Built-in rules that run, over `builtinRules` of `.kestrel/config.yml`: presets `all`, `detekt` (every detekt rule set), `ktlint` (the ktlint wrapper); rule sets (`potential-bugs`); rules as reports print them (`style:MagicNumber`); comma-separated; `none` for none. A name that matches nothing is an error. The selected rules still follow the detekt config (`active`, options) |
+| `--custom-only` | Same as `--builtin-rules none` (overrides `.kestrel/config.yml`) |
 | `--detekt-config FILE` | (`kestrel check`) the detekt config of every linted task; it configures custom rules too (`active`, `autoCorrect`, `excludes`, options). `kestrel lint` takes `--config` |
-| `--baseline FILE` | Findings the baseline lists are not reported. Reads kestrel's format and detekt's `baseline.xml`. For `kestrel check` it replaces the detekt tasks' baselines |
+| `--baseline FILE` | Findings the baseline lists are not reported. Reads kestrel's format and detekt's `baseline.xml`. Default: `.kestrel/baseline.json` when it exists. For `kestrel check` it replaces the detekt tasks' baselines |
 | `--write-baseline FILE` | Writes the run's findings (not `@Suppress`-ed ones, not those `--auto-correct`/`--fix` removed) to `FILE` and reports none of them: kestrel's format, or detekt's XML when `FILE` ends in `.xml`. Re-running with `--baseline FILE` reports nothing |
 | `--fail-on-stale-baseline` | Every baseline entry that suppressed no finding is an error (`error: stale baseline entry: ...` on stderr, `staleBaseline` in `--format json`), and the run exits 1. Needs a baseline (exit 2 without one or when the file is missing). Meant for full runs: a run over part of the project leaves the other files' entries unused |
 
-Without detekt tasks in the model (or without `detekt.yml`), `kestrel check` lints the compilations'
-Kotlin sources with type resolution, with `detekt.yml` at the root as config when it exists and
-`kestrel-rules.yml` at the root. With no rule at all `kestrel check` skips the lint; `kestrel lint` exits 2.
+Without detekt tasks in the model, `kestrel check` lints the compilations' Kotlin sources with
+type resolution: the custom rules and the selected built-in rules, configured by
+`.kestrel/config.yml` over `detekt.yml` at the root when it exists. `kestrelModel` exports the
+detekt tasks only when `detektTasks` of `.kestrel/config.yml` selects some or
+`-Pkestrel.includeDetekt` is given, so a project needs neither detekt's Gradle plugin nor its
+config. With no rule at all `kestrel check` skips the lint; `kestrel lint` exits 2. `kestrel lint`
+takes rule options from `--config` only, not from `.kestrel/config.yml`.
 
 kestrel's baseline format is JSON with one finding per line, sorted, so diffs stay readable. An
 entry is the rule, the file relative to the project and detekt's signature of the element (no
@@ -67,8 +89,8 @@ line numbers: edits elsewhere in the file keep it valid); `count` is how many fi
 ```
 
 ```sh
-kestrel check . --write-baseline kestrel-baseline.json        # snapshot today's findings
-kestrel check . --baseline kestrel-baseline.json --fail-on-stale-baseline   # CI: new findings or stale entries fail
+kestrel check . --write-baseline .kestrel/baseline.json   # snapshot today's findings
+kestrel check . --fail-on-stale-baseline                  # CI: new findings or stale entries fail
 ```
 
 Supported platforms of the released binary: macOS ARM64, Linux x86_64 and Linux ARM64 (GNU).
@@ -78,32 +100,66 @@ Gradle's own JVM when `JAVA_HOME` is unset.
 
 ## Quick start
 
-### 1. Try it without editing the project (init script)
+Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on the tag) contain
+`kestrel-<target>.tar.gz` (the `kestrel` executable only), the Gradle plugin jar
+`kestrel-gradle-plugin-<version>.jar`, the init script `kestrel-init.gradle` that applies it, and a
+`.sha256` file for each (`sha256sum -c` format). They also publish the Gradle plugin to GitHub
+Packages with the tag's version without `v`. Latest release: **v0.4.0**.
 
-Build the plugin and the binary of a checkout, then apply the plugin to any Gradle project with an
-init script (the project is not edited; this is what `scripts/public_corpus/run.sh` does):
+### 1. GitHub Actions
 
-```sh
-# in the kestrel checkout (Gradle on PATH; no wrapper is included)
-go build -o bin/kestrel ./cmd/kestrel
-gradle -p gradle-plugin jar            # gradle-plugin/build/libs/kestrel-gradle-plugin-*.jar
+The repository is a composite action. In a Kotlin/Gradle repository:
 
-cat > /tmp/kestrel-init.gradle <<'EOF'
-initscript { dependencies { classpath files('/path/to/kestrel/gradle-plugin/build/libs/kestrel-gradle-plugin-<version>.jar') } }
-rootProject { apply plugin: dev.kestrel.gradle.KestrelPlugin }
-EOF
-
-cd /path/to/your/project
-./gradlew --init-script /tmp/kestrel-init.gradle kestrelModel      # only export the model
-./gradlew --init-script /tmp/kestrel-init.gradle kestrelCheck -Pkestrel.bin=/path/to/kestrel/bin/kestrel
-/path/to/kestrel/bin/kestrel check .                               # re-check with the exported model
+```yaml
+permissions: { contents: read, pull-requests: write }
+steps:
+  - uses: actions/checkout@v5
+  - uses: actions/setup-java@v5
+    with: { distribution: temurin, java-version: '21' }
+  - uses: agatan/kestrel@v0.4.0
+    with: { reporter: github-pr-review }
 ```
 
-### 2. Add the Gradle plugin to a project
+The action downloads the release of its own tag (binary, plugin jar and init script, each checked
+with `sha256sum -c`), exports the model with `./gradlew --init-script kestrel-init.gradle
+kestrelModel` (the build is not edited), runs `kestrel check`, and posts the findings as review
+comments on the pull request through reviewdog. The job fails with kestrel's exit code. Inputs
+(all optional):
 
-Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on the tag) contain `kestrel-<target>.tar.gz`
-(the `kestrel` executable only) and its `.sha256`, and publish the Gradle plugin to GitHub Packages
-with the tag's version without `v`. Latest release: **v0.3.2**.
+| Input | Default | Meaning |
+|---|---|---|
+| `mode` | `check` | `check`: model export and `kestrel check` (needs a JDK). `lint`: `kestrel lint` on `paths`, no Gradle |
+| `reporter` | `none` | `github-pr-review` or `github-pr-check` post the findings with reviewdog |
+| `args` | | Extra arguments for `kestrel check` / `kestrel lint` (whitespace-separated) |
+| `working-directory` | `.` | The project (Gradle root) |
+| `gradle-args` | `--no-daemon` | Gradle arguments before `kestrelModel` |
+| `skip-model` | `false` | `true` when an earlier step wrote `build/kestrel/model.json` |
+| `paths` | `.` | What `kestrel lint` lints (lint mode) |
+| `fail-on-stale-baseline` | `auto` | `auto`: on when `.kestrel/baseline.json` exists or `args` name a `--baseline` |
+| `cache` | `true` | Cache the release assets and restore `build/kestrel/cache` |
+| `cache-save` | `auto` | Save the check cache. `auto`: not on pull request events (they restore the entry of the base branch), otherwise yes |
+| `version` | the action's tag | The release to run (`v0.4.0`, `latest`); a branch or commit ref runs the latest release |
+| `repository` | the action's repository | `owner/name` whose releases provide kestrel |
+| `token` | `github.token` | Downloads the release assets (for a private repository it needs read access) and posts the review |
+
+### 2. Try it without editing the project (init script)
+
+Download `kestrel-init.gradle` and `kestrel-gradle-plugin-<version>.jar` of a release into one
+directory, put the `kestrel` binary on `PATH`, and apply the plugin to any Gradle project:
+
+```sh
+cd /path/to/your/project
+./gradlew --init-script /path/to/release/kestrel-init.gradle kestrelModel   # only export the model
+kestrel check .                                                         # check the exported model
+./gradlew --init-script /path/to/release/kestrel-init.gradle kestrelCheck -Pkestrel.bin="$(command -v kestrel)"
+```
+
+The init script loads the jar next to it, else `-Dkestrel.pluginJar=PATH`, else the environment
+variable `KESTREL_PLUGIN_JAR`. Use it only for builds that do not apply `dev.kestrel` themselves.
+From a checkout: `go build -o bin/kestrel ./cmd/kestrel` and `gradle -p gradle-plugin jar` (the jar
+is in `gradle-plugin/build/libs/`, the init script is `gradle-plugin/kestrel-init.gradle`).
+
+### 3. Add the Gradle plugin to a project
 
 In **settings.gradle.kts** (keep `pluginManagement` first):
 
@@ -142,10 +198,10 @@ The binary downloader reads the Gradle property `kestrel.githubToken`, then `gpr
 environment variable `GITHUB_TOKEN`; use `kestrel.githubToken` when release access needs a different
 token from Maven package access.
 
-### 3. Run it
+### 4. Run it
 
 ```sh
-./gradlew kestrelCheck                    # [-Pkestrel.fix] [-Pkestrel.skipGenerators]
+./gradlew kestrelCheck                    # [-Pkestrel.fix] [-Pkestrel.skipGenerators] [-Pkestrel.includeDetekt]
 ./gradlew kestrelModel                    # only export build/kestrel/model.json
 kestrel check <project-dir>               # re-check with the exported model (inner loop)
 kestrel lint <paths...>                   # lint files without a project
@@ -174,8 +230,8 @@ cp -R skills/kestrel-rules <your-project>/.claude/skills/   # this project only
 cp -R skills/kestrel-rules ~/.claude/skills/                # every project
 ```
 
-The agent then uses it when you ask it to add, debug or review `kestrel.yml`,
-`kestrel-rules.yml` or `rules/*.js`.
+The agent then uses it when you ask it to add, debug or review `.kestrel/config.yml`,
+`.kestrel/rules.yml` or the rule scripts.
 
 ## How the Gradle task behaves
 
@@ -186,15 +242,17 @@ The agent then uses it when you ask it to add, debug or review `kestrel.yml`,
   have an output are disabled in kestrel builds. KSP needs compiled dependencies, so without a
   build cache hit the KSP step compiles the modules it depends on; this dominates the end-to-end
   time. `-Pkestrel.skipGenerators` runs none of it. The `kestrel` CLI itself never starts Gradle.
-- **Project settings.** `<project>/kestrel.yml` holds kestrel-only settings in detekt config format
+- **Project settings.** `.kestrel/config.yml` holds kestrel-only settings in detekt config format
   (rules on/off, parameters; overrides the detekt config) plus `excludes` (globs relative to the
   root, files not linted), `detektTasks` (the detekt tasks to lint, as `--detekt-task`),
-  `builtinRules` and `failOnStaleBaseline` (see "Lint options"). Custom rules: `kestrel-rules.yml` next to `detekt.yml`
-  ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)).
-- **Lint.** Built-in rules run only when selected (`builtinRules`). kestrel lints every detekt task with type resolution, so typed rules a project's plain
+  `builtinRules` and `failOnStaleBaseline` (see "Project files" and "Lint options"). Custom
+  rules: `.kestrel/rules.yml` ([docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md)).
+- **Lint.** Built-in rules run only when selected (`builtinRules`). `kestrelModel` leaves the
+  detekt tasks out unless `detektTasks` selects some (or `-Pkestrel.includeDetekt`): the rules
+  then lint the compilations. With detekt tasks kestrel lints every one with type resolution, so typed rules a project's plain
   `detekt` task never ran can report existing violations. To lint what CI runs, select the tasks:
   `kestrel check --detekt-task detekt` (the plain tasks, without type resolution) or
-  `--detekt-task detektMain,:app:detektTest` (names or paths), or `detektTasks` in `kestrel.yml`. detekt 1.x configs are read as detekt
+  `--detekt-task detektMain,:app:detektTest` (names or paths), or `detektTasks` in `.kestrel/config.yml`. detekt 1.x configs are read as detekt
   1.23.8. Rules shipped in detekt plugin jars (JVM) do not run; `kestrel check` warns about their
   active rules, and they can be ported as custom rules.
 - **Incremental cache** (`build/kestrel/cache/`): output and exit code are byte-identical to an
@@ -214,6 +272,10 @@ The agent then uses it when you ask it to add, debug or review `kestrel.yml`,
   Other reasons: `classpath changed: <jar or class directory>`, `settings changed`,
   `environment changed: kestrel executable or JDK`, `no cached entry`, and `typed lint results
   not cached` (the session hit, but files linted with type resolution have no cached result).
+  Jars and class directories are hashed again only when their size or modification time
+  changed. `--no-stat-cache` (the default when `CI=true`) hashes them on every run, so a restore
+  that repeats a timestamp cannot hide a changed jar. A damaged cache file is ignored with a
+  warning, never reused in part.
 - **Configuration cache.** `kestrelModelPart`, `kestrelModel`, `kestrelCheck` and the skipping of compiled
   outputs are compatible; opt in with `org.gradle.configuration-cache=true` or
   `--configuration-cache`. The consumer's own build logic must be compatible too.
@@ -231,7 +293,7 @@ Go and JDK setup, test data, heavy-command rules and the conformance suite are i
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
 (`KestrelHeadersTest` uses `bin/kestrel` or `-Pkestrel.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
-plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.3.2; override with
+plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.4.0; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
 set `kestrel { binary = "/path/to/kestrel/bin/kestrel" }`.
 

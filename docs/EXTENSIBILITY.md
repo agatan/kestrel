@@ -1,6 +1,6 @@
 # Custom rules
 
-Project rules need no build: declare them in `kestrel-rules.yml` as Kotlin code patterns with type
+Project rules need no build: declare them in `.kestrel/rules.yml` as Kotlin code patterns with type
 predicates (resolved callee, receiver/argument/expression types, annotations), or write them in
 JavaScript/TypeScript with an ESLint-like visitor API run by the embedded engine; see
 [CUSTOM_RULES.md](CUSTOM_RULES.md). Custom rules use the same configuration (`detekt.yml` under
