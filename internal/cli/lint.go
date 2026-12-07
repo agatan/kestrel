@@ -333,7 +333,7 @@ func lintCommand(env Env, args []string) (code int) {
 		fmt.Fprintf(env.Stderr, "error: writing the report: %v\n", err)
 		return 2
 	}
-	fmt.Fprintf(env.Stderr, "%d files, %d rules, %d issues in %v\n", len(files), engine.RuleCount(), len(issues), time.Since(start))
+	fmt.Fprintf(env.Stderr, "%d files, %d rules, %d issues in %v\n", len(files), engine.RuleCount(), len(issues), time.Since(start).Round(time.Millisecond))
 	if len(engine.Unsupported) > 0 {
 		fmt.Fprintf(env.Stderr, "error: %d active rules or settings are not supported (docs/GO_REWRITE.md), their findings are missing: %s\n",
 			len(engine.Unsupported), strings.Join(engine.Unsupported, ", "))

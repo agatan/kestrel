@@ -13,7 +13,7 @@ kestrel=$1
 project=$2
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-rm -rf "$project/build/kestrel/go-cache"
+rm -rf "$project/build/kestrel/cache"
 set +e
 GOMAXPROCS=1 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="$tmp/cg.out" \
     "$kestrel" check "$project" --builtin-rules all > "$tmp/out" 2> "$tmp/err"

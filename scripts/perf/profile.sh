@@ -5,7 +5,7 @@
 set -eu
 bin=$1; w=$2; out=$3; sc=${4:-cold}
 here=$(cd "$(dirname "$0")" && pwd)
-rm -rf "$w/build/kestrel/go-cache" "$out.trace"
+rm -rf "$w/build/kestrel/cache" "$out.trace"
 case $sc in
   cold) ;;
   unchanged) "$bin" check "$w" > /dev/null 2>&1 || true ;;

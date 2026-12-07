@@ -46,7 +46,7 @@ r=0
 while [ $r -lt "$rounds" ]; do
   for lb in "$@"; do
     label=${lb%%=*}; bin=${lb#*=}
-    rm -rf "$w/build/kestrel/go-cache"
+    rm -rf "$w/build/kestrel/cache"
     case $sc in
       cold) measure "$label" "$bin" ;;
       unchanged)

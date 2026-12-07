@@ -68,7 +68,8 @@ jobs:
           import os
           from pathlib import Path
           archive = Path('dist') / f"kestrel-{os.environ['TARGET']}.tar.gz"
-          archive.with_suffix(archive.suffix + '.sha256').write_text(hashlib.sha256(archive.read_bytes()).hexdigest())
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          archive.with_suffix(archive.suffix + '.sha256').write_text(f"{digest}  {archive.name}\n")
           PY
       - uses: actions/upload-artifact@v5
         with:

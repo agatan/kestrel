@@ -16,7 +16,7 @@ for p in $procs; do
   while [ "$r" -le "$reps" ]; do
     for fmt in text checkstyle json; do
       label="p$p-r$r-$fmt"
-      rm -rf "$w/build/kestrel/go-cache"
+      rm -rf "$w/build/kestrel/cache"
       GOMAXPROCS=$p "$bin" check "$w" --format=$fmt > "$o/$label.out" 2> "$o/$label.err"
       echo $? > "$o/$label.rc"
       runs=$((runs + 1))

@@ -1161,7 +1161,7 @@ the steady state is the `kestreldiff bench` column (2 KB per pass).
   type-checks and then exits 2 with an error (C5: never a pass); `--fix` and checkstyle need the
   lint. The compiler plugin emulations followed in part 2. Java modules (`module-info.java`)
   fail the check (exit 2).
-- **Cache** (`build/kestrel/go-cache`, separate from the Rust one). A session's report is reused
+- **Cache** (`build/kestrel/cache`, separate from the Rust one). A session's report is reused
   when its fingerprint is unchanged: executable, JDK, settings, its sources' contents, its
   classpath metadata, and the declaration-level key of every source it can see transitively
   (the bodies of `abi.rs`'s `drop_nodes` removed, code tokens only). Coarser than the Rust ABI
@@ -1447,7 +1447,7 @@ the steady state is the `kestreldiff bench` column (2 KB per pass).
   by settings, `kestrel.yml` (overrides and `excludes`), detekt 1.x per task, baselines, plugin jars
   (rules of detekt plugins that kestrel does not run are warned about), type resolution from the
   type check's resolution (or its own when the type check failed), `--fix`, text/JSON/checkstyle
-  output, the lint cache (`go-cache/lint.json`, keys over settings, contents and the sessions'
+  output, the lint cache (`cache/lint.json`, keys over settings, contents and the sessions'
   fingerprints). The uncached files of all groups are linted in one pool (except with `--fix`,
   where a group reads what the groups before it wrote, as in Rust). `TestCheckLintMatchesRust`
   runs a synthetic project with every feature against the Rust binary: text, JSON, checkstyle,

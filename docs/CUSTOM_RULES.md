@@ -926,7 +926,7 @@ API:
   per lint group (the detekt tasks with identical settings, linted by one engine). Two tasks
   with different detekt configs therefore do not share an index.
 - Cache: under `kestrel check`, the facts of a file are stored with its cached lint result (the
-  `facts` of the file's entry in `build/kestrel/go-cache/lint.json`). The cache key covers the file
+  `facts` of the file's entry in `build/kestrel/cache/lint.json`). The cache key covers the file
   content and the rule scripts. An incremental run collects only the changed files, then
   `finish` runs over cached and fresh facts.
 - Not in v1: auto-correct from `finish` (findings only), and `ctx.semantic` in `finish`.

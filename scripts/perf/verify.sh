@@ -34,19 +34,19 @@ edit() { python3 -I "$here/edit.py" "$w" "$1" || exit 1; }
 
 for side in base cand; do
   if [ $side = base ]; then bin=$base; else bin=$cand; fi
-  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" cold
+  rm -rf "$w/build/kestrel/cache"; run $side "$bin" cold
   run $side "$bin" unchanged
   run $side "$bin" unchanged-cs --checkstyle
   run $side "$bin" unchanged-json --format=json
   edit sig; run $side "$bin" sig
   edit body; run $side "$bin" sigbody
-  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" sigbody-uncached
+  rm -rf "$w/build/kestrel/cache"; run $side "$bin" sigbody-uncached
   run $side "$bin" sigbody-cs --checkstyle
-  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" sigbody-cs-uncached --checkstyle
+  rm -rf "$w/build/kestrel/cache"; run $side "$bin" sigbody-cs-uncached --checkstyle
   run $side "$bin" sigbody-json --format=json
-  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" sigbody-json-uncached --format=json
+  rm -rf "$w/build/kestrel/cache"; run $side "$bin" sigbody-json-uncached --format=json
   edit sig; edit body; run $side "$bin" revert
-  rm -rf "$w/build/kestrel/go-cache"; run $side "$bin" revert-uncached
+  rm -rf "$w/build/kestrel/cache"; run $side "$bin" revert-uncached
 done
 if ! cmp -s "$o/edit-target.orig" "$target"; then echo "EDIT not reverted: $target"; fail=1; fi
 

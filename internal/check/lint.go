@@ -766,7 +766,7 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 	tLint := time.Now()
 	var allIssues []lint.Issue
 	results := make([][]*fileLint, 0, len(groups))
-	nFiles, nLinted, fixedFiles, nTyped := 0, 0, 0, 0
+	nFiles, fixedFiles, nTyped, nTypedFresh, nPipelined := 0, 0, 0, 0, 0
 	skipped := map[string]int{}
 	failed := false
 	// The uncached files of every group, linted in one pool (groups are small and many: one
@@ -789,7 +789,6 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 				dirtyOf[gi] = append(dirtyOf[gi], i)
 			}
 		}
-		nLinted += len(dirty)
 		var groupTyped *typedAnalysis
 		if g.typed {
 			groupTyped = typed
@@ -838,7 +837,8 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 		next := 0
 		for i := range g.files {
 			r := cached[gi][i]
-			if r == nil {
+			isFresh := r == nil
+			if isFresh {
 				r = fresh[next]
 				next++
 			}
@@ -847,6 +847,12 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 					skipped[r.Skipped]++
 				} else {
 					nTyped++
+					if isFresh {
+						nTypedFresh++
+						if _, _, ok := pl.result(gi, i, typed); ok {
+							nPipelined++
+						}
+					}
 				}
 			}
 			issues = append(issues, r.Issues...)
@@ -917,7 +923,9 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 		fmt.Fprintf(stderr, "warning: %d files linted without type resolution (%s); rules requiring types are skipped for them\n", skipped[r], r)
 	}
 	if slices.ContainsFunc(groups, func(g *lintGroup) bool { return g.typed }) {
-		fmt.Fprintf(stderr, "%d files linted with type resolution (%d not cached) in %v\n", nTyped, nLinted, time.Since(tLint))
+		// The pipelined files were linted during body resolution, before tLint.
+		fmt.Fprintf(stderr, "%d files linted with type resolution (%d not cached, %d of them during body resolution); %v after type resolution\n",
+			nTyped, nTypedFresh, nPipelined, time.Since(tLint).Round(time.Millisecond))
 	}
 	out.Lint(allIssues)
 	corrected := 0
@@ -926,7 +934,7 @@ func runLint(plan lintPlan, cached [][]*fileLint, res resolution, modelPath stri
 			corrected++
 		}
 	}
-	fmt.Fprintf(stderr, "%d detekt tasks, %d files, %d issues (%d auto-corrected, %d files rewritten) in %v\n", plan.nTasks, nFiles, len(allIssues), corrected, fixedFiles, time.Since(t0))
+	fmt.Fprintf(stderr, "%d detekt tasks, %d files, %d issues (%d auto-corrected, %d files rewritten) in %v\n", plan.nTasks, nFiles, len(allIssues), corrected, fixedFiles, time.Since(t0).Round(time.Millisecond))
 	if lo.writeBaseline != "" {
 		n, err := lint.WriteBaseline(lo.writeBaseline, plan.rootDir, toBaseline, write)
 		if err != nil {

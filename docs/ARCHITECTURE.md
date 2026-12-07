@@ -187,7 +187,7 @@ Parallelism uses goroutines at file granularity. Results are deterministic: diag
 by (file, offset, id) before output.
 
 `kestrel check` is incremental (`internal/check`: `check.go`, `cache.go`; cache in
-`<project>/build/kestrel/go-cache/`): each session has a fingerprint (kestrel executable, JDK image,
+`<project>/build/kestrel/cache/`): each session has a fingerprint (kestrel executable, JDK image,
 compilation settings, source contents, binary classpath metadata, and what it can see of the declarations of its dependencies and
 friends, transitively: members, classes, type aliases and imports by the names it mentions,
 `abi.go`), and each linted file a key (task group settings incl.

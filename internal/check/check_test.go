@@ -222,7 +222,7 @@ func TestDamagedCacheIsAMiss(t *testing.T) {
 	requireJdk(t)
 	dir, _ := writeProject(t, "package lib\n\nfun answer(): Int { return 42 }\n")
 	code, out, _ := runCheck(t, dir, FormatText)
-	path := filepath.Join(dir, "build/kestrel/go-cache/types.json")
+	path := filepath.Join(dir, "build/kestrel/cache/types.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestCacheWritesDoNotFollowSymlinks(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cache := filepath.Join(dir, "build/kestrel/go-cache")
+	cache := filepath.Join(dir, "build/kestrel/cache")
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -72,7 +72,7 @@ export default {
 	if !strings.Contains(cold, "FakeUsers.kt:3:1") || !strings.Contains(cold, finding) || strings.Count(cold, "DuplicateTableName") != 1 {
 		t.Fatalf("cold run:\n%s", cold)
 	}
-	cache, err := os.ReadFile(filepath.Join(dir, "build/kestrel/go-cache/lint.json"))
+	cache, err := os.ReadFile(filepath.Join(dir, "build/kestrel/cache/lint.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ export default {
 	if marked == string(cache) {
 		t.Fatalf("no fact of Users.kt in the lint cache:\n%s", cache)
 	}
-	write(filepath.Join(dir, "build/kestrel/go-cache/lint.json"), marked)
+	write(filepath.Join(dir, "build/kestrel/cache/lint.json"), marked)
 	write(fake, "package com.example.b\n\nimport com.example.a.Users\n\nobject FakeUsers : Table(\"users\")\n")
 	if got := run(); !strings.Contains(got, "FakeUsers.kt:5:1") || !strings.Contains(got, "users is already defined by CachedUsers in :module-a") {
 		t.Errorf("incremental run did not finish over the cached fact of Users.kt:\n%s", got)

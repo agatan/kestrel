@@ -19,12 +19,12 @@ import (
 	"github.com/agatan/kestrel/internal/syntax"
 )
 
-// The persistent cache of `kestrel check` (`<project>/build/kestrel/go-cache/`; the name kept the
-// caches of the former Rust kestrel, build/kestrel/cache, apart). A session's type-check report is reused only when
-// its fingerprint is unchanged: the fingerprint covers the kestrel executable, the JDK image, the
-// compilation's settings, the contents of its Kotlin and Java sources, the metadata of its
-// binary classpath, and the declaration-level text (abiKey; Java sources: their content) of
-// the sources of the sessions it depends on, transitively. File metadata (device, inode, size,
+// The persistent cache of `kestrel check` (`<project>/build/kestrel/cache/`). A session's
+// type-check report is reused only when its fingerprint is unchanged: the fingerprint covers
+// the kestrel executable, the JDK image, the compilation's settings, the contents of its Kotlin
+// and Java sources, the metadata of its binary classpath, and the declaration-level text
+// (abiKey; Java sources: their content) of the sources of the sessions it depends on,
+// transitively. File metadata (device, inode, size,
 // modification and change times) stands for the contents of jars, class directories and the
 // executable, as in Gradle's up-to-date checks.
 
@@ -384,7 +384,7 @@ type filesFile struct {
 // loadStore loads the cache of a project directory. An unreadable cache file is reported and
 // treated as empty (the results are recomputed).
 func loadStore(projectDir string, warn func(string)) *store {
-	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "go-cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
+	s := &store{dir: filepath.Join(projectDir, "build", "kestrel", "cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
 	var types typesFile
 	if ok, err := readJSON(filepath.Join(s.dir, "types.json"), &types); err != nil {
 		warn("ignoring the type-check cache: " + err.Error())

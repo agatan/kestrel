@@ -33,7 +33,7 @@ for w in "$@"; do
     for side in base cand; do
       if [ $side = base ]; then bin=$base; else bin=$cand; fi
       for step in cold warm; do
-        [ $step = cold ] && rm -rf "$w/build/kestrel/go-cache"
+        [ $step = cold ] && rm -rf "$w/build/kestrel/cache"
         f="$d/$step-$side-$fmt"
         "$bin" check "$w" --format=$fmt > "$f.out" 2> "$f.err"
         echo $? > "$f.rc"
@@ -85,7 +85,7 @@ PY
     then
       echo "FIX skipped ($side): the copy has links leading outside it"; fail=1; continue
     fi
-    rm -rf "$c/build/kestrel/go-cache"
+    rm -rf "$c/build/kestrel/cache"
     # The model names files by absolute path: point it at the copy (both spellings of the
     # workload's path), and never run --fix while it still names the original (that would
     # rewrite the workload itself) or when the rewrite failed.

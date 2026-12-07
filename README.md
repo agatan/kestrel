@@ -103,7 +103,7 @@ cd /path/to/your/project
 
 Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on the tag) contain `kestrel-<target>.tar.gz`
 (the `kestrel` executable only) and its `.sha256`, and publish the Gradle plugin to GitHub Packages
-with the tag's version without `v`. Latest release: **v0.1.17**.
+with the tag's version without `v`. Latest release: **v0.3.1**.
 
 In **settings.gradle.kts** (keep `pluginManagement` first):
 
@@ -197,7 +197,7 @@ The agent then uses it when you ask it to add, debug or review `kestrel.yml`,
   `--detekt-task detektMain,:app:detektTest` (names or paths), or `detektTasks` in `kestrel.yml`. detekt 1.x configs are read as detekt
   1.23.8. Rules shipped in detekt plugin jars (JVM) do not run; `kestrel check` warns about their
   active rules, and they can be ported as custom rules.
-- **Incremental cache** (`build/kestrel/go-cache/`): output and exit code are byte-identical to an
+- **Incremental cache** (`build/kestrel/cache/`): output and exit code are byte-identical to an
   uncached run; a session is re-analyzed only when its sources or the declarations of a
   compilation it depends on change.
 - **Configuration cache.** `kestrelModelPart`, `kestrelModel`, `kestrelCheck` and the skipping of compiled
@@ -217,7 +217,7 @@ Go and JDK setup, test data, heavy-command rules and the conformance suite are i
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
 (`KestrelHeadersTest` uses `bin/kestrel` or `-Pkestrel.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
-plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.3.0; override with
+plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.3.1; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
 set `kestrel { binary = "/path/to/kestrel/bin/kestrel" }`.
 

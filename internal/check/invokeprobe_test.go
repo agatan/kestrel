@@ -69,7 +69,7 @@ fun missing() = notThere(1) + Holder({ "" }, { 0 }).unknown(2)
 	run := func(verify bool) (int, string) {
 		defer func(v bool) { calls.VerifyTowerFusion = v }(calls.VerifyTowerFusion)
 		calls.VerifyTowerFusion = verify
-		if err := os.RemoveAll(filepath.Join(dir, "build/kestrel/go-cache")); err != nil {
+		if err := os.RemoveAll(filepath.Join(dir, "build/kestrel/cache")); err != nil {
 			t.Fatal(err)
 		}
 		var out, errOut bytes.Buffer

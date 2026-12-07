@@ -35,7 +35,7 @@ for i in range(n):
     if not os.path.isdir(copy_dir):
         subprocess.run(['cp', '-cR', pilot, copy_dir], check=True)
         shutil.rmtree(os.path.join(copy_dir, '.git'), ignore_errors=True)
-        shutil.rmtree(os.path.join(copy_dir, 'build/kestrel/go-cache'), ignore_errors=True)
+        shutil.rmtree(os.path.join(copy_dir, 'build/kestrel/cache'), ignore_errors=True)
     compilations += [prefixed(c, copy_dir, i) for c in model['compilations']]
     detekt += [prefixed(d, copy_dir, i) for d in model['detekt']]
 
