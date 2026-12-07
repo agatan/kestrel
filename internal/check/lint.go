@@ -40,9 +40,11 @@ type lintOptions struct {
 	writeBaseline string
 	// failOnStale: unused baseline entries fail the lint (--fail-on-stale-baseline).
 	failOnStale bool
-	// project is .kestrel/config.yml: rule configuration over the detekt config, excludes, and
-	// detektVersion, the dialect of tasks whose model has no detekt version.
+	// project is .kestrel/config.yml: rule configuration over the detekt config, excludes.
 	project *lint.ProjectFile
+	// detektVersion is the dialect of tasks whose model has no detekt version (a dialect preset
+	// of builtinRules, legacy detektVersion of .kestrel/config.yml; "": 2.0.0-alpha.6).
+	detektVersion string
 }
 
 // lintPlan is the prepared lint stage.
@@ -227,8 +229,8 @@ const (
 	dialectDetekt2Alpha7
 )
 
-// detekt1Dialect is the dialect of t's detekt version; fallback (detektVersion of
-// .kestrel/config.yml, "": detekt 2.0.0-alpha.6) is the version of a task the model has none for
+// detekt1Dialect is the dialect of t's detekt version; fallback (lintOptions.detektVersion,
+// "": detekt 2.0.0-alpha.6) is the version of a task the model has none for
 // (the compilations' sources, older models). A 1.x fallback has detekt-formatting, as
 // `kestrel lint --detekt-version 1.x` does.
 func detekt1Dialect(t *project.DetektTask, fallback string) (dialect, error) {
@@ -469,7 +471,7 @@ func prepareLint(detekt []project.DetektTask, selection []string, rootDir string
 	}
 	var groups []*keyed
 	for _, t := range tasks {
-		d, err := detekt1Dialect(t, lo.project.Settings.DetektVersion)
+		d, err := detekt1Dialect(t, lo.detektVersion)
 		if err != nil {
 			return fail("%v", err)
 		}

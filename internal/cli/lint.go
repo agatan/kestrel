@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -139,22 +140,26 @@ func lintCommand(env Env, args []string) (code int) {
 		baseDir = c
 	}
 	// .kestrel/config.yml in the base directory: the kestrel options (builtinRules,
-	// failOnStaleBaseline, detektVersion, excludes) and rule configuration over --config.
+	// failOnStaleBaseline, excludes, legacy detektVersion) and rule configuration over --config.
 	project, err := lint.LoadProjectFile(baseDir)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
 	}
 	settings := project.Settings
-	if detektVersion == nil && settings.DetektVersion != "" {
-		detektVersion = &settings.DetektVersion
-	}
-	// Custom rules only unless built-in rules are selected (--builtin-rules over kestrel.yml).
+	// Custom rules only unless built-in rules are selected (--builtin-rules over .kestrel/config.yml).
 	selection := settings.BuiltinRules
 	if builtinRules != nil {
 		if selection, err = lint.ParseBuiltinRules(*builtinRules); err != nil {
 			fmt.Fprintf(env.Stderr, "error: --builtin-rules: %v\n", err)
 			return 2
+		}
+	}
+	// The dialect: --detekt-version (legacy), else the selection's dialect preset, else
+	// .kestrel/config.yml's.
+	if detektVersion == nil {
+		if v := cmp.Or(selection.DetektVersion(), settings.DetektVersion); v != "" {
+			detektVersion = &v
 		}
 	}
 	builtin := !selection.None()

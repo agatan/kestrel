@@ -7,7 +7,8 @@ import (
 )
 
 // kestrel lint takes the rule configuration from .kestrel/config.yml without --config (over it
-// with one), its detektVersion (under --detekt-version) and its excludes.
+// with one), its dialect (a builtinRules preset or legacy detektVersion, under --detekt-version)
+// and its excludes.
 func TestLintReadsRuleConfigurationFromKestrelConfig(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -41,23 +42,39 @@ func TestLintReadsRuleConfigurationFromKestrelConfig(t *testing.T) {
 		t.Fatalf("excludes: exit %d\n%s\n%s", code, report, stderr)
 	}
 	// The rule set ForEachOnRange reports in is the dialect's.
-	for _, tc := range []struct{ config, flag, want string }{
+	// The rule set ForEachOnRange reports in is the dialect's: a dialect preset of builtinRules
+	// (of .kestrel/config.yml or --builtin-rules), legacy detektVersion, --detekt-version.
+	for _, tc := range []struct{ config, flags, want string }{
 		{"builtinRules: [performance]\n", "", "[performance:ForEachOnRange]"},
+		{"builtinRules: [detekt]\n", "", "[performance:ForEachOnRange]"},
+		{"builtinRules: [detekt-2.0-alpha.7]\n", "", "[standard-library:ForEachOnRange]"},
+		{"builtinRules: [detekt-2.0-alpha.6]\n", "", "[performance:ForEachOnRange]"},
+		{"builtinRules: [detekt-1.x, ktlint]\n", "", "[performance:ForEachOnRange]"},
+		{"builtinRules: [detekt-2.0-alpha.7]\n", "--detekt-version 2.0.0-alpha.6", "[performance:ForEachOnRange]"},
+		{"builtinRules: [performance]\n", "--builtin-rules detekt-2.0-alpha.7", "[standard-library:ForEachOnRange]"},
+		{"builtinRules: [detekt-2.0-alpha.7]\n", "--builtin-rules standard-library", "[standard-library:ForEachOnRange]"},
+		{"detektVersion: 2.0.0-alpha.7\nbuiltinRules: [detekt-2.0-alpha.7]\n", "", "[standard-library:ForEachOnRange]"},
 		{"detektVersion: 2.0.0-alpha.7\nbuiltinRules: [standard-library]\n", "", "[standard-library:ForEachOnRange]"},
-		{"detektVersion: 2.0.0-alpha.7\nbuiltinRules: [performance]\n", "2.0.0-alpha.6", "[performance:ForEachOnRange]"},
+		{"detektVersion: 2.0.0-alpha.7\nbuiltinRules: [performance]\n", "--detekt-version 2.0.0-alpha.6", "[performance:ForEachOnRange]"},
 		{"detektVersion: 1.23.8\nbuiltinRules: [performance]\n", "", "[performance:ForEachOnRange]"},
 	} {
 		config(tc.config)
-		args := []string{filepath.Join(dir, "src/R.kt")}
-		if tc.flag != "" {
-			args = append([]string{"--detekt-version", tc.flag}, args...)
-		}
+		args := append(strings.Fields(tc.flags), filepath.Join(dir, "src/R.kt"))
 		if code, report, stderr := lintIn(dir, args...); code != 1 || !strings.Contains(report, tc.want) {
-			t.Errorf("%s --detekt-version %q: exit %d\n%s\n%s", tc.config, tc.flag, code, report, stderr)
+			t.Errorf("%s %s: exit %d\n%s\n%s", tc.config, tc.flags, code, report, stderr)
 		}
 	}
-	config("detektVersion: latest\n")
-	if code, _, stderr := lintIn(dir, file); code != 2 || !strings.Contains(stderr, "detektVersion") {
-		t.Errorf("bad detektVersion: exit %d\n%s", code, stderr)
+	// One dialect: conflicting presets, or a preset and a detektVersion of another dialect, exit 2.
+	for _, tc := range []struct{ config, flags, want string }{
+		{"detektVersion: latest\n", "", "detektVersion"},
+		{"builtinRules: [detekt-1.x, detekt-2.0-alpha.7]\n", "", "builtinRules: built-in rule selection: detekt-1.x and detekt-2.0-alpha.7 select different detekt dialects"},
+		{"detektVersion: 1.23.8\nbuiltinRules: [detekt-2.0-alpha.7]\n", "", "detektVersion: 1.23.8 selects a different dialect than detekt-2.0-alpha.7"},
+		{"", "--builtin-rules detekt-2.0-alpha.6,detekt-2.0-alpha.7", "--builtin-rules: built-in rule selection: detekt-2.0-alpha.6 and detekt-2.0-alpha.7"},
+	} {
+		config(tc.config)
+		args := append(strings.Fields(tc.flags), file)
+		if code, _, stderr := lintIn(dir, args...); code != 2 || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s %s: exit %d\n%s", tc.config, tc.flags, code, stderr)
+		}
 	}
 }

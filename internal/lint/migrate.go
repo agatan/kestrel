@@ -109,7 +109,7 @@ type DetektMigration struct {
 
 // MigrateDetekt turns detekt configs (later ones override earlier ones, as detekt layers
 // `config.setFrom(...)`) into a .kestrel/config.yml for the dialect of detektVersion ("": detekt
-// 2.0.0-alpha.6, the default dialect; else written as detektVersion). custom are the
+// 2.0.0-alpha.6, the default dialect; else written as its dialect preset). custom are the
 // [rule set, rule] of the project's custom rules, whose configuration is carried over too.
 func MigrateDetekt(configs []*YAML, detektVersion string, custom [][2]string) (*DetektMigration, error) {
 	var merged *YAML
@@ -161,10 +161,10 @@ func MigrateDetekt(configs []*YAML, detektVersion string, custom [][2]string) (*
 		}
 	}
 	m.Report.BuiltinRules = builtinRulesOf(d, merged)
-	doc := &YAML{Kind: YMap}
 	if detektVersion != "" {
-		putYAML(doc, "detektVersion", &YAML{Kind: YString, Str: detektVersion})
+		m.Report.BuiltinRules = dialectBuiltinRules(detektVersion, m.Report.BuiltinRules)
 	}
+	doc := &YAML{Kind: YMap}
 	if len(m.Report.BuiltinRules) == 0 {
 		putYAML(doc, "builtinRules", &YAML{Kind: YBool, Bool: false})
 	} else {
@@ -267,6 +267,17 @@ func builtinRulesOf(d *detektDialect, config *YAML) []string {
 		}
 	}
 	if ktlint {
+		out = append(out, "ktlint")
+	}
+	return out
+}
+
+// dialectBuiltinRules is selection (builtinRulesOf) with detekt's rule sets selected by the
+// dialect preset of detektVersion. The rule sets selection leaves out are those with
+// `active: false`, which the generated config keeps, so the preset runs the same rules.
+func dialectBuiltinRules(detektVersion string, selection []string) []string {
+	out := []string{DialectPreset(detektVersion)}
+	if slices.Contains(selection, "ktlint") {
 		out = append(out, "ktlint")
 	}
 	return out

@@ -132,3 +132,72 @@ func TestProjectSettingsDetektVersion(t *testing.T) {
 		}
 	}
 }
+
+// A dialect preset selects what `detekt` selects, and the dialect; presets of two dialects are
+// an error, the same one twice is not.
+func TestBuiltinRulesDialectPresets(t *testing.T) {
+	providers := Providers()
+	detekt, _ := ParseBuiltinRules("detekt")
+	want, err := detekt.Filter(providers)
+	if err != nil || detekt.DetektVersion() != "" {
+		t.Fatalf("detekt: %v %q", err, detekt.DetektVersion())
+	}
+	for preset, version := range map[string]string{"detekt-1.x": "1.x", "detekt-2.0-alpha.6": "2.0.0-alpha.6", "detekt-2.0-alpha.7": "2.0.0-alpha.7"} {
+		sel, err := ParseBuiltinRules(preset + ",ktlint," + preset)
+		if err != nil || sel.DetektVersion() != version || DialectPreset(version) != preset {
+			t.Errorf("%s: %q %v", preset, sel.DetektVersion(), err)
+			continue
+		}
+		only, _ := ParseBuiltinRules(preset)
+		if got, err := only.Filter(providers); err != nil || len(got) != len(want) {
+			t.Errorf("%s selects %d rules, detekt %d: %v", preset, len(got), len(want), err)
+		}
+		if err := only.Validate(Detekt1RulesOf(providers, true).Providers); err != nil {
+			t.Errorf("%s against 1.x rules: %v", preset, err)
+		}
+	}
+	for v, preset := range map[string]string{"1.23.8": "detekt-1.x", "2.0.0-alpha.5": "detekt-2.0-alpha.6", "2.0.0-alpha.6": "detekt-2.0-alpha.6", "2.0.0-alpha.7": "detekt-2.0-alpha.7", "2.0.0": "detekt-2.0-alpha.7"} {
+		if got := DialectPreset(v); got != preset {
+			t.Errorf("DialectPreset(%s) = %s", v, got)
+		}
+	}
+	if _, err := ParseBuiltinRules("detekt-1.x,potential-bugs,detekt-2.0-alpha.7"); err == nil || !strings.Contains(err.Error(), "different detekt dialects") {
+		t.Errorf("conflicting presets: %v", err)
+	}
+	if sel, err := ParseBuiltinRules("detekt-2.0"); err == nil {
+		if _, err = sel.Filter(providers); err == nil {
+			t.Error("detekt-2.0 accepted")
+		}
+	}
+}
+
+// builtinRules' dialect preset is the dialect; the legacy detektVersion key still selects one
+// alone and must agree with a preset.
+func TestProjectSettingsDialectPreset(t *testing.T) {
+	for text, want := range map[string]string{
+		"builtinRules: [detekt-2.0-alpha.7, ktlint]":                       "2.0.0-alpha.7",
+		"builtinRules: [detekt-1.x]":                                       "1.x",
+		"builtinRules: detekt-2.0-alpha.6":                                 "2.0.0-alpha.6",
+		"builtinRules: [detekt]":                                           "",
+		"detektVersion: 2.0.0-alpha.7\nbuiltinRules: [style]":              "2.0.0-alpha.7",
+		"detektVersion: 1.23.8\nbuiltinRules: [detekt-1.x]":                "1.x",
+		"detektVersion: 2.0.0-alpha.8\nbuiltinRules: [detekt-2.0-alpha.7]": "2.0.0-alpha.7",
+	} {
+		cfg, err := ParseConfig(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, err := ProjectSettingsOf(cfg); err != nil || s.DetektVersion != want {
+			t.Errorf("%q: %q %v", text, s.DetektVersion, err)
+		}
+	}
+	for _, bad := range []string{"detektVersion: 1.23.8\nbuiltinRules: [detekt-2.0-alpha.7]", "detektVersion: 2.0.0-alpha.7\nbuiltinRules: [detekt-2.0-alpha.6]", "builtinRules: [detekt-1.x, detekt-2.0-alpha.6]"} {
+		cfg, err := ParseConfig(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ProjectSettingsOf(cfg); err == nil || !strings.Contains(err.Error(), "dialect") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

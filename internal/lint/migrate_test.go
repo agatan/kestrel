@@ -111,7 +111,8 @@ example-plugin:
 func TestMigrateDetektAlpha7(t *testing.T) {
 	m := migrate(t, "2.0.0-alpha.7", nil, alpha7DetektYAML)
 	r := m.Report
-	wantSets := []string{"complexity", "coroutines", "empty-blocks", "exceptions", "naming", "performance", "potential-bugs", "standard-library", "style", "ktlint"}
+	// The dialect preset selects detekt's rule sets; those detekt does not run keep active: false.
+	wantSets := []string{"detekt-2.0-alpha.7", "ktlint"}
 	if !slices.Equal(r.BuiltinRules, wantSets) {
 		t.Errorf("builtinRules: %v", r.BuiltinRules)
 	}
@@ -128,6 +129,9 @@ func TestMigrateDetektAlpha7(t *testing.T) {
 	s, err := ProjectSettingsOf(cfg)
 	if err != nil || s.DetektVersion != "2.0.0-alpha.7" || s.BuiltinRules.String() != strings.Join(wantSets, ",") {
 		t.Fatalf("settings %+v %v\n%s", s, err, text)
+	}
+	if cfg.Has("detektVersion") || cfg.Sub("comments").Bool("active", true) {
+		t.Errorf("detektVersion written, or comments not off:\n%s", text)
 	}
 	if got := cfg.Sub("style").Sub("ForbiddenComment").String("allowedPatterns", ""); got != `(?i)^\s*(?!TODO\(#\d+\))TODO: "x"` {
 		t.Errorf("regex: %q", got)
@@ -166,7 +170,7 @@ func TestMigrateDetektBuiltinRules(t *testing.T) {
 // 1.x run on it.
 func TestMigrateDetekt1(t *testing.T) {
 	m := migrate(t, "1.23.8", nil, "build:\n  maxIssues: 5\nformatting:\n  android: true\nstyle:\n  UnusedPrivateMember:\n    active: true\n")
-	if !slices.Equal(m.Report.BuiltinRules, []string{"detekt", "ktlint"}) || len(m.Report.UnknownRules) > 0 || slices.Contains(m.Report.Dropped, "build") {
+	if !slices.Equal(m.Report.BuiltinRules, []string{"detekt-1.x", "ktlint"}) || len(m.Report.UnknownRules) > 0 || slices.Contains(m.Report.Dropped, "build") {
 		t.Errorf("report: %+v", m.Report)
 	}
 	_, cfg := renderMigration(t, m)

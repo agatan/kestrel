@@ -60,14 +60,14 @@ func TestMigrateDetekt(t *testing.T) {
 		t.Fatalf("--dry-run: exit %d, wrote %v\n%s", code, fileExists(out), stderr)
 	}
 	for _, want := range []string{
-		"detektVersion: '2.0.0-alpha.7'\n", "builtinRules:\n  - complexity\n", "    maxLineLength: 140\n",
+		"builtinRules:\n  - detekt-2.0-alpha.7\n", "comments:\n  active: false\n", "    maxLineLength: 140\n",
 		`    allowedPatterns: '(?i)^\s*(?!TODO\(#\d+\))TODO:'` + "\n", "# example-plugin:\n#   NoFoo:\n",
 	} {
 		if !strings.Contains(printed, want) {
 			t.Errorf("config lacks %q:\n%s", want, printed)
 		}
 	}
-	for _, gone := range []string{"NoSuchRule", "console-reports", "maxIssues", "  - comments", "ktlint\n"} {
+	for _, gone := range []string{"detektVersion", "NoSuchRule", "console-reports", "maxIssues", "  - comments", "ktlint\n"} {
 		if strings.Contains(printed, gone) {
 			t.Errorf("config has %q:\n%s", gone, printed)
 		}

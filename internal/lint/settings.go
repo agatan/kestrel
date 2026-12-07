@@ -15,14 +15,15 @@ const ProjectConfigName = ConfigDir + "/" + configFile
 // ProjectSettings are the kestrel options of .kestrel/config.yml (not rule configuration).
 type ProjectSettings struct {
 	// BuiltinRules are the built-in rules that run (`builtinRules`: a list of presets, rule sets
-	// and rules, or true for all, false for none; default none: custom rules only).
+	// and rules, or true for all, false for none; default none: custom rules only). A dialect
+	// preset (detekt-2.0-alpha.7) also selects DetektVersion.
 	BuiltinRules BuiltinRules
 	// FailOnStaleBaseline: baseline entries that suppressed no finding fail the run
 	// (`failOnStaleBaseline`, default false; --fail-on-stale-baseline).
 	FailOnStaleBaseline bool
-	// DetektVersion is the detekt release whose config dialect the rule configuration is read in
-	// (`detektVersion`: 1.x, 2.0.0-alpha.6, 2.0.0-alpha.7, ...; "": the model's version under
-	// `kestrel check`, else 2.0.0-alpha.6). --detekt-version of `kestrel lint` overrides it.
+	// DetektVersion is the detekt release whose config dialect the rule configuration is read in:
+	// the dialect preset of builtinRules, else the legacy `detektVersion` key (1.23.8,
+	// 2.0.0-alpha.7); "": the model's version under `kestrel check`, else 2.0.0-alpha.6.
 	DetektVersion string
 }
 
@@ -59,7 +60,7 @@ func ProjectSettingsOf(cfg *Config) (ProjectSettings, error) {
 				s.BuiltinRules, err = NewBuiltinRules(entries)
 			}
 		default:
-			err = fmt.Errorf("must be a list of presets (all, detekt, ktlint), rule sets and ruleSet:RuleId, or true/false")
+			err = fmt.Errorf("must be a list of presets (all, detekt, detekt-2.0-alpha.7, ktlint, ...), rule sets and ruleSet:RuleId, or true/false")
 		}
 		if err != nil {
 			return s, fmt.Errorf("builtinRules: %w", err)
@@ -79,7 +80,13 @@ func ProjectSettingsOf(cfg *Config) (ProjectSettings, error) {
 		if err := ValidDetektVersion(str); err != nil {
 			return s, fmt.Errorf("detektVersion: %w", err)
 		}
+		if p := s.BuiltinRules.DetektVersion(); p != "" && DialectPreset(p) != DialectPreset(str) {
+			return s, fmt.Errorf("detektVersion: %s selects a different dialect than %s of builtinRules; remove detektVersion (legacy)", str, DialectPreset(p))
+		}
 		s.DetektVersion = str
+	}
+	if p := s.BuiltinRules.DetektVersion(); p != "" {
+		s.DetektVersion = p
 	}
 	return s, nil
 }

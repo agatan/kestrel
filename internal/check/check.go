@@ -150,8 +150,10 @@ func run(dir string, o Options, out *Output, stderr io.Writer) (code int) {
 		if lo.baseline == "" {
 			lo.baseline = lint.DefaultBaseline(model.RootDir)
 		}
+		lo.detektVersion = settings.DetektVersion
 		if o.BuiltinRules != nil {
 			lo.builtin = *o.BuiltinRules
+			lo.detektVersion = cmp.Or(o.BuiltinRules.DetektVersion(), lo.detektVersion)
 		}
 		// --write-baseline replaces the baseline: failOnStaleBaseline of kestrel.yml does not apply
 		// to that run (the flag together with it is an error).
